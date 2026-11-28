@@ -88,7 +88,7 @@ BEGIN
   PERFORM romax_extract_private.validate_proposal(c->'proposal');
   IF j.source_mime IN ('text/plain','application/vnd.openxmlformats-officedocument.wordprocessingml.document') THEN
    IF c->>'kind' NOT IN ('requested_service','scope','technical_requirement','exclusion','risk','missing_information','deliverable')
-   OR EXISTS(SELECT 1 FROM jsonb_object_keys(c->'proposal') k WHERE k NOT IN ('description','flags'))
+   OR EXISTS(SELECT 1 FROM jsonb_object_keys(c->'proposal') AS proposal_keys(field_name) WHERE proposal_keys.field_name NOT IN ('description','flags'))
    OR c->'proposal'->'flags' IS DISTINCT FROM '[]'::jsonb
    OR c->'proposal'->>'description' IS DISTINCT FROM (p_evidence->((c->>'evidence_ordinal')::int-1)->>'excerpt')
    OR ((p_evidence->((c->>'evidence_ordinal')::int-1)->'location') ? 'table')
