@@ -38,7 +38,7 @@ function ReviewRun({org,op,job}:{org:string;op:string;job:ExtractionJob}){
   {page.loading?<p role="status" className="text-sm">Cargando resultados…</p>:page.failed?<p role="alert" className="text-sm">No se pudo consultar el resultado. Comprueba permisos o configuración.</p>:!page.rows.length?<p className="text-sm">No hay registros en esta página. No equivale a una extracción completa.</p>:tab==='candidates'?candidatePage.rows.map(c=><article key={c.ordinal} className="space-y-2 rounded border p-3 text-sm">
     <div className="flex flex-wrap gap-2"><Badge variant="outline">{kindLabels[c.kind]}</Badge><Badge variant="outline">{decisionLabels[c.decision]}</Badge></div>
     <p className="whitespace-pre-wrap break-words font-medium">{(c.correction??c.proposal).description}</p>
-    {c.correction&&<p className="break-words text-xs text-muted-foreground">Propuesta original: {c.proposal.description}</p>}
+    {c.correction&&<p className="break-words text-xs text-muted-foreground">Corrección manual · Propuesta original: {c.proposal.description}</p>}
     <p>Cantidad: {(c.correction??c.proposal).quantity??'No confirmada'} · Unidad: {(c.correction??c.proposal).unit_raw??'No informada'}</p>
     {(c.correction??c.proposal).code_raw&&<p>Código: {(c.correction??c.proposal).code_raw}</p>}
     {(c.correction??c.proposal).specification&&<p className="whitespace-pre-wrap break-words">{(c.correction??c.proposal).specification}</p>}
