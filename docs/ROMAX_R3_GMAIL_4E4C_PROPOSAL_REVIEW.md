@@ -37,3 +37,22 @@ El CI de 4E.3C [46193215400](https://github.com/AlexisCasas/assetlink-connect-84
 [Workflow 46198589669](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/actions/runs/46198589669), SHA `40bfd3f50eb22278251c42364d455b41224d260c`: Database, Edge, Frontend y Extraction sandbox aprobados; 3.179 aserciones pgTAP en 44 archivos, concurrencia de revisión con dos sesiones PASS y asesores de seguridad locales ejecutados. La ejecución [46198542170](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/actions/runs/46198542170) también aprobó los cuatro jobs. El Preview de Vercel del SHA `ebc53ce0b7ad9f7d3086b83047b513292c476ea9` quedó READY; es evidencia de build, no de funcionamiento contra Cloud. El HEAD posterior debe contar con su propia ejecución.
 
 La cobertura automatizada nueva incluye pruebas de contrato frontend y pgTAP, pero no sustituye una prueba interactiva de recarga y manejo de errores en navegador. No se declara el conjunto C01–C25 íntegramente validado: faltan QA funcional de interfaz y verificación de todos sus casos bajo un esquema aislado. Las dependencias apiladas siguen abiertas, por lo que el PR permanece en borrador sin merge. No activar el flag en Cloud.
+
+## Preparación Cloud para QA — en curso
+
+Autorizada expresamente por el propietario. En OneFacility (`hplchnsseylngjopgbtl`) se aplicaron los blobs exactos del SHA `eed7a873b41e40558e8fbf74d3cfa16e78c08328`, con estas versiones del historial Cloud:
+
+| Repositorio | Cloud | Migración |
+|---|---|---|
+| 20261128220000 | 20261128230410 | 4E.1 extracción |
+| 20261128223000 | 20261128230420 | 4E.3C DOCX/TXT |
+| 20261128224000 | 20261128230429 | 4E.4AB evidencia |
+| 20261128224733 | 20261128230437 | 4E.4C revisión |
+
+Las seis tablas privadas tienen RLS y no conceden DML a `anon` o `authenticated`. Los wrappers públicos son invoker; las RPC de lectura/revisión autenticadas existen, la revisión antigua no es ejecutable por `service_role` y el actor se deriva de `auth.uid()`. El asesor Cloud mantiene 144 avisos históricos de funciones públicas definer y un aviso de contraseñas filtradas; el aviso informativo de RLS sin política subió de 10 a 16 por las seis tablas privadas sin acceso directo. No se cambiaron esos controles históricos.
+
+Antes y después de cada migración, las huellas de oportunidades (5), adjuntos (2) y análisis (3) coincidieron. También se registraron 9 partidas de análisis, 3 revisiones, 4 auditorías Gmail, 6 intentos y 19 eventos documentales. Ante fallo de migración se detiene la secuencia y se inspeccionan el historial y los objetos efectivos antes de una reparación específica; no se ejecuta reset ni borrado sobre producción.
+
+Variable `VITE_ROMAX_EXTRACTION_REVIEW_ENABLED=true` creada solo para Preview de `feature/romax-r3-gmail-4e4c`, sin cambiar Production. El redeploy `dpl_Qedsx7U8gZsv2wv2e55dYqEDftLj` para `eed7a873` está READY; Vercel Authentication protege la URL y aún no se ha verificado la aplicación autenticada ni el flag en el bundle. El despliegue productivo anterior es `dpl_5yPrNT5eZ6iG42XwJh2qsyfMKRDr`, SHA `9117364a087871e3d84b2b21ca070d3f8effff47`.
+
+El fixture sintético está preparado localmente pero **todavía no existe en Cloud**. El conector disponible no expone carga de Storage y la CLI local no tiene sesión; el dashboard de Supabase pide inicio de sesión. No se insertarán metadatos de cuarentena que apunten a un objeto inexistente. La oportunidad reservada se identificará como `QA-R3-GMAIL-4E4C`; la creación y comprobación de RPC quedan pendientes de cargar el objeto sintético privado. No declarar `PREPARE_4E4C_QA=PASS` ni QA visual PASS todavía. El motor continúa desactivado y el PR no tiene merge.
