@@ -130,3 +130,7 @@ Los CI de 4E.3C [46193215400](https://github.com/AlexisCasas/assetlink-connect-8
 ## Preparación Cloud de QA 4E.4C — parcial
 
 El propietario autorizó y se aplicaron las cuatro migraciones acumuladas de extracción en Cloud, con correspondencia de versiones y controles en [revisión 4E.4C](ROMAX_R3_GMAIL_4E4C_PROPOSAL_REVIEW.md). RLS y permisos privados verificados; datos anteriores sin cambios en las huellas comprobadas. Flag `true` únicamente para Preview de la rama 4E.4C y redeploy READY. Falta cargar el documento sintético al bucket privado, insertar el fixture controlado y comprobar RPC y QA visual; no se declara PREPARE PASS. Producción no se desplegó, motor inactivo, PR sin merge, 4E.4D no iniciado.
+
+## Fixture sintético 4E.4C preparado
+
+La oportunidad `QA-R3-GMAIL-4E4C` y dos ejecuciones sintéticas con cinco propuestas pendientes están registradas. El documento de 225 bytes existe en Storage privado; RPC con rol autorizado y controles transaccionales reversibles verificados. Los datos operativos anteriores conservan sus huellas. Falta comprobar el Preview autenticado y realizar QA por el propietario; ver [detalles y matriz](ROMAX_R3_GMAIL_4E4C_PROPOSAL_REVIEW.md). Sin motor, merge ni despliegue productivo.

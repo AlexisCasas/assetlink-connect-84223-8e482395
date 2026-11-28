@@ -56,3 +56,31 @@ Antes y después de cada migración, las huellas de oportunidades (5), adjuntos 
 Variable `VITE_ROMAX_EXTRACTION_REVIEW_ENABLED=true` creada solo para Preview de `feature/romax-r3-gmail-4e4c`, sin cambiar Production. El redeploy `dpl_Qedsx7U8gZsv2wv2e55dYqEDftLj` para `eed7a873` está READY; Vercel Authentication protege la URL y aún no se ha verificado la aplicación autenticada ni el flag en el bundle. El despliegue productivo anterior es `dpl_5yPrNT5eZ6iG42XwJh2qsyfMKRDr`, SHA `9117364a087871e3d84b2b21ca070d3f8effff47`.
 
 El fixture sintético está preparado localmente pero **todavía no existe en Cloud**. El conector disponible no expone carga de Storage y la CLI local no tiene sesión; el dashboard de Supabase pide inicio de sesión. No se insertarán metadatos de cuarentena que apunten a un objeto inexistente. La oportunidad reservada se identificará como `QA-R3-GMAIL-4E4C`; la creación y comprobación de RPC quedan pendientes de cargar el objeto sintético privado. No declarar `PREPARE_4E4C_QA=PASS` ni QA visual PASS todavía. El motor continúa desactivado y el PR no tiene merge.
+
+## Fixture sintético y QA pendiente del propietario
+
+Se cargó un archivo sintético de 225 bytes al bucket privado, SHA-256 `f32097f88849d9e01abc4200890e30a941effef474f26f0e119fbea7ea656230`. El dashboard creó además marcadores de carpeta bajo el prefijo QA. El fixture se insertó de forma atómica después de comprobar el objeto y sin alterar restricciones. Referencias para control y futura limpieza autorizada:
+
+- Oportunidad `QA-R3-GMAIL-4E4C`: `06385fc1-c22a-462d-b0f2-685249e245c0`.
+- Documento sintético `QA-R3-GMAIL-4E4C.txt`: `f2c5521b-601a-473a-bd6c-32e80e1fb759`; intento `7e19f2e3-2ee2-4445-9034-666bc06e5d89`.
+- Ejecución completa generación 1: `e00f74a6-7624-40bc-b608-954014da677c`, cuatro candidatos pendientes. Ejecución parcial generación 2: `9046b5ba-cdbf-4c94-8fc8-7bf97862843a`, un candidato pendiente.
+- Las ejecuciones son registros administrativos sintéticos: no se ejecutó el motor ni se interpretó un documento real. El documento permanece en cuarentena sin escaneo y no debe usarse para probar descarga o detección Gmail.
+
+Con la identidad del owner activo y rol autenticado, las RPC de trabajos, candidatos, evidencia y contadores devolvieron las dos ejecuciones y 4+1 pendientes. Una transacción revertida verificó aceptación, reintento idéntico, conflicto de clave, versión obsoleta, motivo obligatorio, generación incorrecta y reconocimiento de ejecución parcial; después quedaron cero eventos persistentes. Las huellas de las cinco oportunidades, dos adjuntos, tres análisis, nueve partidas, tres revisiones, cuatro auditorías Gmail, seis intentos y 19 eventos documentales preexistentes coinciden con la línea base. El nuevo evento documental pertenece solo al fixture. No existe análisis técnico de la oportunidad QA.
+
+Ruta prevista: iniciar sesión con el usuario autorizado de ROMAX → **Solicitudes comerciales** → buscar `QA-R3-GMAIL-4E4C` → abrir detalle → **Documentos** → **Extracción de información técnica** → consultar la ejecución completa o parcial. No usar «Detectar adjuntos» ni «Descargar» en el fixture.
+
+| QA | Acción y resultado esperado |
+|---|---|
+| Q01–Q02 | Abrir la oportunidad y consultar las ejecuciones: candidatos y evidencia visibles. |
+| Q03 | Aceptar luminarias: aceptada. |
+| Q04–Q05 | Corregir tubería de 25 a 30 m con justificación: corregida y original conservado; sin justificación se bloquea. |
+| Q06–Q07 | Rechazar pintura con motivo: rechazada; sin motivo se bloquea. |
+| Q08–Q10 | Ver historial y contadores; recargar: actor, fecha, versión y decisiones persisten. |
+| Q11 | Reconsiderar: nueva versión auditada. |
+| Q12 | Revisar la ejecución parcial: exige reconocimiento explícito. |
+| Q13 | Dejar accesorios pendientes: el contador no indica revisión completa. |
+| Q14 | Revisar el mismo candidato en dos pestañas: la segunda recibe conflicto de versión. |
+| Q15 | Consultar análisis técnico: la revisión no lo modifica. |
+
+La ejecución [46200000752](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/actions/runs/46200000752) aprobó los cuatro jobs del SHA documental `e6e5f5fa5cfc19e8073db2c87ca78dde7fead9da`. El Preview de ese SHA está READY. La protección Vercel solicita inicio de sesión; todavía falta comprobar la aplicación autenticada y el flag incorporado en su build. QA visual sigue pendiente; no declarar PREPARE PASS hasta verificar ese control y el Preview del HEAD vigente.
