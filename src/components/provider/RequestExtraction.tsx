@@ -1,7 +1,8 @@
 import {useEffect,useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
-import {loadJobs,loadCandidates,loadEvidence} from './romaxExtractionApi';
+import {loadJobs,loadCandidates,loadEvidence,loadReviewCounts,type ReviewCounts} from './romaxExtractionApi';
+import ExtractionReview from './ExtractionReview';
 import {canExtract,statusLabels,kindLabels,decisionLabels,reasonLabels,locationLabel,latestJobs,type ExtractionJob,type Evidence,type Candidate} from './romaxExtraction';
 import type {Attachment} from './romaxRequestList';
 type Props={organizationId:string;opportunityId:string;attachments:Attachment[];owner:boolean};
@@ -12,6 +13,8 @@ function ReviewRun({org,op,job}:{org:string;op:string;job:ExtractionJob}){
  const [after,setAfter]=useState(0),[history,setHistory]=useState<number[]>([]);
  const [candidatePage,setCandidates]=useState<Page<Candidate>>(empty),[evidencePage,setEvidence]=useState<Page<Evidence>>(empty);
  const [reload,setReload]=useState(0);
+ const [counts,setCounts]=useState<ReviewCounts|null>(null);
+ useEffect(()=>{let active=true;if(job.run_id)void loadReviewCounts(org,op,job.run_id).then(v=>{if(active)setCounts(v);}).catch(()=>{if(active)setCounts(null);});return()=>{active=false;};},[org,op,job.run_id,reload]);
  useEffect(()=>{
   if(!job.run_id)return;
   const ctrl=new AbortController();
@@ -29,7 +32,8 @@ function ReviewRun({org,op,job}:{org:string;op:string;job:ExtractionJob}){
  return <div className="space-y-3 rounded border p-3">
   <h4 className="font-medium">Resultado de extracción · generación {job.generation}</h4>
   {job.status==='partial'&&<p role="note" className="rounded bg-amber-500/10 p-2 text-sm">Resultado parcial. La ausencia de un dato no significa que el documento no lo contenga. Requiere revisión adicional.</p>}
-  <p className="text-xs text-muted-foreground">Consulta de solo lectura. La validación de propuestas y la incorporación al análisis se habilitarán en un incremento posterior.</p>
+  <p className="text-xs text-muted-foreground">Las decisiones se conservan por propuesta. La incorporación al análisis técnico aún no está habilitada.</p>
+  {counts?<p className="text-sm">Pendientes: {counts.pending} · Aceptadas: {counts.accepted} · Corregidas: {counts.corrected} · Rechazadas: {counts.rejected}</p>:<p className="text-sm">Contadores no disponibles.</p>}
   <div className="flex flex-wrap gap-2"><Button size="sm" variant={tab==='candidates'?'default':'outline'} onClick={()=>changeTab('candidates')}>Propuestas</Button><Button size="sm" variant={tab==='evidence'?'default':'outline'} onClick={()=>changeTab('evidence')}>Toda la evidencia</Button><Button size="sm" variant="outline" onClick={()=>{setCandidates(empty());setEvidence(empty());setReload(n=>n+1);}}>Actualizar</Button></div>
   {page.loading?<p role="status" className="text-sm">Cargando resultados…</p>:page.failed?<p role="alert" className="text-sm">No se pudo consultar el resultado. Comprueba permisos o configuración.</p>:!page.rows.length?<p className="text-sm">No hay registros en esta página. No equivale a una extracción completa.</p>:tab==='candidates'?candidatePage.rows.map(c=><article key={c.ordinal} className="space-y-2 rounded border p-3 text-sm">
     <div className="flex flex-wrap gap-2"><Badge variant="outline">{kindLabels[c.kind]}</Badge><Badge variant="outline">{decisionLabels[c.decision]}</Badge></div>
@@ -41,6 +45,7 @@ function ReviewRun({org,op,job}:{org:string;op:string;job:ExtractionJob}){
     {!!c.proposal.flags?.length&&<p className="break-words text-xs text-amber-700 dark:text-amber-400">Revisar: {c.proposal.flags.join(', ')}</p>}
     <p className="text-xs text-muted-foreground">{locationLabel(c.location)} · Revisión {c.revision}</p>
     <details><summary className="cursor-pointer text-sm">Ver evidencia literal</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-2 text-xs">{c.excerpt}</pre></details>
+    <ExtractionReview key={`${c.ordinal}-${c.revision}`} org={org} op={op} job={job} candidate={c} onSaved={()=>setReload(n=>n+1)} />
    </article>):evidencePage.rows.map(e=><article key={e.ordinal} className="rounded border p-3"><p className="text-xs text-muted-foreground">{locationLabel(e.location)}</p><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">{e.excerpt}</pre></article>)}
   <div className="flex gap-2"><Button size="sm" variant="outline" disabled={!history.length||page.loading} onClick={()=>{setAfter(history[history.length-1]);setHistory(h=>h.slice(0,-1));setCandidates(empty());setEvidence(empty());}}>Anterior</Button><Button size="sm" variant="outline" disabled={page.loading||page.failed||page.rows.length!==50} onClick={()=>{setHistory(h=>[...h,after]);setAfter(page.rows[page.rows.length-1].ordinal);setCandidates(empty());setEvidence(empty());}}>Siguiente</Button></div>
  </div>;

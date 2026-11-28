@@ -1,7 +1,7 @@
 name: ROMAX R3-GMAIL.1 OAuth QA
 on:
   pull_request:
-    branches: ["productization/mvp", "feature/romax-r3-gmail-2-1", "feature/romax-r3-gmail-3", "docs/romax-functional-replanning-20261128", "docs/romax-r3-sol-2-design", "docs/romax-r3-gmail-4-design", "feature/romax-r3-gmail-4a", "feature/romax-r3-gmail-4b", "feature/romax-r3-gmail-4c1", "feature/romax-r3-gmail-4c3-4d", "docs/romax-r3-gmail-4e-design", "feature/romax-r3-gmail-4e1", "feature/romax-r3-gmail-4e2", "feature/romax-r3-gmail-4e3a", "feature/romax-r3-gmail-4e3b", "feature/romax-r3-gmail-4e3c"]
+    branches: ["productization/mvp", "feature/romax-r3-gmail-2-1", "feature/romax-r3-gmail-3", "docs/romax-functional-replanning-20261128", "docs/romax-r3-sol-2-design", "docs/romax-r3-gmail-4-design", "feature/romax-r3-gmail-4a", "feature/romax-r3-gmail-4b", "feature/romax-r3-gmail-4c1", "feature/romax-r3-gmail-4c3-4d", "docs/romax-r3-gmail-4e-design", "feature/romax-r3-gmail-4e1", "feature/romax-r3-gmail-4e2", "feature/romax-r3-gmail-4e3a", "feature/romax-r3-gmail-4e3b", "feature/romax-r3-gmail-4e3c", "feature/romax-r3-gmail-4e4ab"]
     paths:
       - "supabase/**"
       - "workers/romax-extraction/**"
@@ -10,6 +10,9 @@ on:
       - "src/components/provider/RequestDetail.tsx"
       - "src/components/provider/RequestDocuments.tsx"
       - "src/components/provider/RequestExtraction.tsx"
+      - "src/components/provider/ExtractionReview.tsx"
+      - "tests/romax-r3-gmail-4e4c.test.ts"
+      - "scripts/qa/romax_gmail4e4c_concurrency.sh"
       - "src/components/provider/romaxExtraction.ts"
       - "src/components/provider/romaxExtractionApi.ts"
       - "tests/romax-r3-gmail-4e4ab.test.ts"
@@ -84,6 +87,8 @@ jobs:
         run: bash scripts/qa/romax_gmail4c1_concurrency.sh
       - name: Extraction queue concurrency (local only)
         run: bash scripts/qa/romax_gmail4e1_concurrency.sh
+      - name: Human review concurrent transactions (local only)
+        run: bash scripts/qa/romax_gmail4e4c_concurrency.sh
       - name: Install CLI with security advisors
         uses: supabase/setup-cli@v1
         with:
@@ -124,8 +129,8 @@ jobs:
           assert.equal(diagnostics.length,expected.length);
           expected.forEach((prefix,i)=>assert.ok(diagnostics[i].startsWith(prefix),diagnostics[i]));
           JS
-      - run: npx eslint src/components/provider/GmailConnectionPanel.tsx src/pages/GmailCallback.tsx src/components/provider/OpportunitiesView.tsx src/components/provider/RequestDetail.tsx src/components/provider/romaxRequestList.ts src/components/provider/RequestEnrichment.tsx src/components/provider/romaxEnrichment.ts src/components/provider/RequestDocuments.tsx src/components/provider/romaxDocuments.ts src/components/provider/RequestExtraction.tsx src/components/provider/romaxExtraction.ts src/components/provider/romaxExtractionApi.ts
-      - run: node --experimental-strip-types --test tests/romax-gmail-import-policy.test.ts tests/romax-r3-sol-1.test.ts tests/romax-r3-sol-2.test.ts tests/romax-r3-gmail-4d.test.ts tests/romax-r3-gmail-4e4ab.test.ts
+      - run: npx eslint src/components/provider/GmailConnectionPanel.tsx src/pages/GmailCallback.tsx src/components/provider/OpportunitiesView.tsx src/components/provider/RequestDetail.tsx src/components/provider/romaxRequestList.ts src/components/provider/RequestEnrichment.tsx src/components/provider/romaxEnrichment.ts src/components/provider/RequestDocuments.tsx src/components/provider/romaxDocuments.ts src/components/provider/RequestExtraction.tsx src/components/provider/ExtractionReview.tsx src/components/provider/romaxExtraction.ts src/components/provider/romaxExtractionApi.ts
+      - run: node --experimental-strip-types --test tests/romax-gmail-import-policy.test.ts tests/romax-r3-sol-1.test.ts tests/romax-r3-sol-2.test.ts tests/romax-r3-gmail-4d.test.ts tests/romax-r3-gmail-4e4ab.test.ts tests/romax-r3-gmail-4e4c.test.ts
       - run: npm run build
 
   extraction-sandbox:
