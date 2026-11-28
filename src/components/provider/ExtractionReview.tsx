@@ -13,11 +13,12 @@ export default function ExtractionReview({org,op,job,candidate,onSaved}:{org:str
  const changed=()=>{setRequest(null);setError('');};
  const submit=async()=>{
   if(sending.current||!action||!job.run_id)return;
+  if(action==='corrected'&&(!draft.description?.trim()||(draft.quantity!=null&&draft.quantity!==''&&!/^[0-9]{1,12}(\.[0-9]{1,8})?$/.test(draft.quantity)))){setError('Revisa la descripción y la cantidad: usa un número no negativo con punto decimal.');return;}
   if((action==='corrected'||action==='rejected')&&!reason.trim()){setError('Indica una justificación.');return;}
   if(job.status==='partial'&&!ack){setError('Confirma que revisaste la cobertura parcial.');return;}
   const id=request??crypto.randomUUID();sending.current=true;setRequest(id);setBusy(true);setError('');
   try{await saveReview({p_org:org,p_op:op,p_doc:job.attachment_id,p_generation:job.generation,p_run:job.run_id,p_candidate:candidate.ordinal,p_expected:candidate.revision,p_request:id,p_decision:action,p_correction:action==='corrected'?draft:null,p_reason:reason.trim()||null,p_partial_ack:ack});setAction(null);setRequest(null);onSaved();}
-  catch(e){setError(e instanceof Error&&e.message==='conflict'?'La propuesta cambió en otra sesión. Actualiza los resultados antes de volver a revisar.':'No se pudo guardar. Puedes reintentar la misma operación.');}finally{sending.current=false;setBusy(false);}
+  catch(e){setError(e instanceof Error&&e.message==='conflict'?'La propuesta cambió en otra sesión. Actualiza los resultados antes de volver a revisar.':e instanceof Error&&e.message==='invalid'?'Revisa los valores y la justificación antes de volver a guardar.':'No se pudo guardar. Puedes reintentar la misma operación.');}finally{sending.current=false;setBusy(false);}
  };
  const history=async(before:number,append:boolean)=>{if(!job.run_id||historyBusy)return;setHistoryOpen(true);setHistoryBusy(true);try{const rows=await loadReviewHistory(org,op,job.run_id,candidate.ordinal,before);setEvents(old=>append?[...old,...rows]:rows);setMore(rows.length===50);}catch{setError('No se pudo cargar el historial.');}finally{setHistoryBusy(false);}};
  return <div className="space-y-2">

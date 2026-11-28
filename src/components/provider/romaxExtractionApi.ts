@@ -14,7 +14,7 @@ export async function loadEvidence(org:string,op:string,run:string,after:number,
 type ReviewArgs={p_org:string;p_op:string;p_doc:string;p_generation:number;p_run:string;p_candidate:number;p_expected:number;p_request:string;p_decision:string;p_correction:unknown;p_reason:string|null;p_partial_ack:boolean};
 type RpcResult={data:unknown;error:{code?:string}|null};
 type ReviewClient={rpc:(name:string,args:Record<string,unknown>)=>PromiseLike<RpcResult>};
-async function reviewRpc(name:string,args:Record<string,unknown>){const {data,error}=await (supabase as unknown as ReviewClient).rpc(name,args);if(error)throw new Error(error.code==='40001'?'conflict':'unavailable');return data;}
+async function reviewRpc(name:string,args:Record<string,unknown>){const {data,error}=await (supabase as unknown as ReviewClient).rpc(name,args);if(error)throw new Error(error.code==='40001'?'conflict':error.code==='22023'?'invalid':'unavailable');return data;}
 export async function saveReview(args:ReviewArgs){return reviewRpc('romax_extract_review_human',args);}
 export type ReviewCounts={pending:number;accepted:number;corrected:number;rejected:number};
 export async function loadReviewCounts(org:string,op:string,run:string):Promise<ReviewCounts>{
