@@ -84,3 +84,7 @@ Ruta prevista: iniciar sesión con el usuario autorizado de ROMAX → **Solicitu
 | Q15 | Consultar análisis técnico: la revisión no lo modifica. |
 
 La ejecución [46200000752](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/actions/runs/46200000752) aprobó los cuatro jobs del SHA documental `e6e5f5fa5cfc19e8073db2c87ca78dde7fead9da`. El Preview de ese SHA está READY. La protección Vercel solicita inicio de sesión; todavía falta comprobar la aplicación autenticada y el flag incorporado en su build. QA visual sigue pendiente; no declarar PREPARE PASS hasta verificar ese control y el Preview del HEAD vigente.
+
+## Verificación de acceso al Preview
+
+Con el usuario autorizado de ROMAX se comprobó en el Preview del SHA `7a5877536d884efb9e74d7992565f27c0f12abc7` la ruta Oportunidades → Solicitudes registradas → `QA-R3-GMAIL-4E4C` → Documentos. La interfaz de extracción está visible: generación 1 muestra cuatro pendientes y generación 2 muestra un pendiente, aviso de cobertura parcial y evidencia literal. No se realizaron decisiones en la interfaz. El flag de rama está incorporado y funcional; el propietario debe ejecutar Q03–Q15 y confirmar los resultados. [CI 46200349971](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/actions/runs/46200349971) aprobó los cuatro jobs para ese SHA. El Preview está protegido por autenticación de Vercel y de OneFacility.

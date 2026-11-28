@@ -134,3 +134,5 @@ El propietario autorizó y se aplicaron las cuatro migraciones acumuladas de ext
 ## Fixture sintético 4E.4C preparado
 
 La oportunidad `QA-R3-GMAIL-4E4C` y dos ejecuciones sintéticas con cinco propuestas pendientes están registradas. El documento de 225 bytes existe en Storage privado; RPC con rol autorizado y controles transaccionales reversibles verificados. Los datos operativos anteriores conservan sus huellas. Falta comprobar el Preview autenticado y realizar QA por el propietario; ver [detalles y matriz](ROMAX_R3_GMAIL_4E4C_PROPOSAL_REVIEW.md). Sin motor, merge ni despliegue productivo.
+
+La oportunidad y ambas ejecuciones QA fueron visibles en el Preview autenticado; los cinco candidatos permanecen pendientes. Preparación técnica verificada; QA interactivo del propietario sigue pendiente. Ver [evidencia y matriz](ROMAX_R3_GMAIL_4E4C_PROPOSAL_REVIEW.md).
