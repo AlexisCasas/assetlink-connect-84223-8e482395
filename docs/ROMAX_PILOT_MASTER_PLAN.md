@@ -575,3 +575,8 @@ Owner approved X01–X12, no pending decisions; GitHub-only migration/tests/CI. 
 ## R3-GMAIL.4E.3B — lector PDF restringido
 
 4E.3A CI 46191722285 4/4 PASS. PDF synthetic reader uses pypdf 7.2.0 pinned wheel SHA-256 (PyPI 26/11/2026), offline image build; strict classic xref subset, rejects active objects, forms/annotations/embedded files, encrypted/unsafe files and bounded stream inflation. Literal page/block text and deterministic explicit heading candidates; table-like/unknown text is evidence only, partial coverage; image-only no_text, mixed pages partial. No OCR, no quantity inference or rendering, no real files/live adapters. Independent output contract and synthetic digest-only broker, 15 new tests in Docker. Production image/host and DB recovery gates remain. See [PDF design](ROMAX_R3_GMAIL_4E3B_PDF.md).
+
+
+## R3-GMAIL.4E.3C — Word/TXT extraction
+
+4E.3B CI 46192412607 4/4 PASS (48 accumulated sandbox/reader tests). Restricted DOCX and TXT readers reuse isolated synthetic broker, ZIP/XML guards and deterministic heading classifier. DOCX literal body paragraphs and table/row/cell/paragraph evidence; tables remain review-only; no invented page numbers. TXT UTF-8/BOM and UTF-16 BOM with physical line references, strict decoding; binary/control rejection. No Word engine, field execution or links; unsupported structures fail closed. Repository-only additive migration extends MIME and location contract and tests; no Cloud, real files, UI or deployment. 19 Python and 17 pgTAP new tests, CI pending. Legacy DOC, complex Word layouts, legacy text encodings, real compatibility and operational gates pending. See [design](ROMAX_R3_GMAIL_4E3C_TEXT.md).

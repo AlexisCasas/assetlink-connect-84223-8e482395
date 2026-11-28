@@ -52,7 +52,7 @@ def xml(data):
     except (expat.ExpatError,ET.ParseError,ValueError,LookupError):
         fail()
 
-def read_parts(data):
+def read_parts(data, allowed=PART):
     if not isinstance(data,bytes) or len(data)>MAX_FILE: fail("limit")
     if not data.startswith(b"PK\x03\x04"): fail("unsupported_format")
     try:
@@ -63,7 +63,7 @@ def read_parts(data):
             for i in infos:
                 name=i.filename
                 if i.flag_bits&1: fail("encrypted")
-                if name in seen or not PART.fullmatch(name) or i.is_dir() or i.orig_filename!=name:
+                if name in seen or not allowed.fullmatch(name) or i.is_dir() or i.orig_filename!=name:
                     fail()
                 seen.add(name)
                 if i.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED) or (i.external_attr>>16)&0o170000==0o120000:
