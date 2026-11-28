@@ -122,6 +122,13 @@ def classify_heading(line):
         if m:
             return kind
     return None
+def unknown_heading(line):
+    # Conservative boundary: unknown short label or uppercase heading, never inherit
+    # the last section across a likely new section.
+    prefix=line.split(":",1)[0].strip()
+    return (":" in line and 1<=len(prefix)<=80 and bool(re.search(r"[A-Za-zÀ-ÿ]",prefix))) or (
+        len(line)<=100 and any(c.isalpha() for c in line) and line.isupper())
+
 def looks_table(line):
     # Spacing, pipe or tab separators; multiple numeric columns are ambiguous.
     return bool(re.search(r"\t|\|[^\n]*\|| {3,}|\b\d+(?:[.,]\d+)?\s+(?:und|glb|m2|m3|kg|m)\s+\d",line,re.I))
@@ -177,6 +184,11 @@ def extract(data):
                 if heading is not None: category=heading
                 # Unknown sections and tables stay literal; no fabricated table structure.
                 if looks_table(line):
+                    category=None
+                    partial=True
+                    continue
+                if heading is None and unknown_heading(line):
+                    category=None
                     partial=True
                     continue
                 if category is None:

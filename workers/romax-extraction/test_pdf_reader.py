@@ -61,6 +61,16 @@ class PdfTests(unittest.TestCase):
         self.assertEqual(r["status"],"partial",r)
         self.assertEqual(len(r["evidence"]),4)
         self.assertEqual(len(r["candidates"]),1)
+    def test_unknown_heading_breaks_classification(self):
+        r=self.run_pdf(document([["Alcance: Trabajo ficticio","Precios: Condiciones comerciales","No clasificar esto","Entregables: Informe"]]))
+        self.assertEqual(r["status"],"partial",r)
+        self.assertEqual([c["kind"] for c in r["candidates"]],["scope","deliverable"])
+        self.assertEqual(len(r["evidence"]),4)
+    def test_table_breaks_classification_until_known_heading(self):
+        r=self.run_pdf(document([["Alcance: Trabajo ficticio","Partida | Und | Metrado | Precio","Fila sin separadores","Seguridad: Usar proteccion"]]))
+        self.assertEqual(r["status"],"partial",r)
+        self.assertEqual([c["kind"] for c in r["candidates"]],["scope","risk"])
+        self.assertEqual(len(r["evidence"]),4)
     def test_image_only_ocr(self):
         r=self.run_pdf(document([[]],image=True))
         self.assertEqual(r,{"status":"unsupported","reason":"no_text","evidence":[],"candidates":[]})
