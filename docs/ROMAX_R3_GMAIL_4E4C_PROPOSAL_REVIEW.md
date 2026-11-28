@@ -1,0 +1,33 @@
+# R3-GMAIL.4E.4C — evaluación inicial (implementación pendiente)
+
+Estado: **NO-GO**. Este documento registra una inspección inicial; no se ha implementado ni validado 4E.4C. No habilitar el flag ni aplicar migraciones Cloud.
+
+## Base y evidencia
+
+- Rama base `feature/romax-r3-gmail-4e4ab`, HEAD `c77e2e24e45f32c072ac55439069abe4926c9907`; PR #132–#149 abiertos al momento de la consulta.
+- [CI de la base](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/actions/runs/46193354393): éxito en el HEAD indicado. No es evidencia de 4E.4C.
+- Pruebas frontend acumuladas de la base: 31 aprobadas, mediante `node --experimental-strip-types --test` sobre las suites Gmail, SOL.1, SOL.2, 4D y 4E.4AB.
+- Cloud OneFacility: consulta de migraciones y catálogo en modo lectura; no existen RPC `romax_extract%` en el catálogo consultado. La extracción de esta rama no es compatible con el esquema Cloud actual. No activar el flag.
+- Asesor Cloud: hallazgos preexistentes incluyen funciones `SECURITY DEFINER` ejecutables por usuarios autenticados y protección de contraseñas filtradas desactivada. No se evaluó cada hallazgo individualmente ni se cambió configuración.
+
+## Arquitectura y puntos por resolver
+
+La fundación 4E.1 ya dispone de jobs, runs, evidencias, candidatos, eventos append-only y recibos idempotentes con RLS y sin DML directo. La lectura de candidatos obtiene la última revisión. `romax_extract_private.review` serializa transiciones, valida ámbito, usa versión esperada y recibos; su wrapper actual es exclusivo de `service_role` y recibe un actor como argumento. El flujo de navegador requiere un límite autenticado que derive el actor en el servidor. Los eventos existentes no almacenan justificación ni identificador de operación; el contrato tampoco presenta historial ni contadores globales. La extensión debe preservar los eventos existentes, no permitir que la ruta anterior evada las nuevas garantías y comprobar el documento y generación de forma inequívoca.
+
+La interfaz 4E.4AB es de consulta paginada, conserva evidencia literal y muestra la revisión actual. No tiene acciones, historial ni contadores globales. Las propuestas se validan con `validate_proposal`; no hay incorporación al análisis técnico en este incremento.
+
+## Pendientes
+
+Implementar y probar migración, contrato autenticado, interfaz, historial, justificaciones, idempotencia, concurrencia y escenarios C01–C25; actualizar workflow y ejecutar sus cuatro jobs en el HEAD del PR. La máquina local no dispone de Docker ni CLI instalada globalmente; el CI aislado puede suministrar la validación de PostgreSQL y sandbox. La CLI ejecutada con `npx` generó un nombre de migración anterior a la migración 4E.4AB por diferencia de reloj; se eliminó el archivo vacío y debe asegurarse orden posterior antes de generar el cambio real.
+
+No se creó PR ni Preview, no se hizo merge ni se modificaron Cloud, producción, secretos o documentos reales. Permanecen pendientes ClamAV, validación profunda, reconciliación de huérfanos, recuperación de leases, alojamiento seguro del motor y activación real. 4E.4D continúa fuera de alcance.
+
+## Implementación candidata — PR #150
+
+La migración `20261128224733_romax_r3_gmail_4e4c_proposal_review.sql` amplía los eventos existentes con justificación y operación, conservando nulos para eventos históricos. El wrapper público `romax_extract_review_human` es SECURITY INVOKER; la función privada deriva el actor de `auth.uid()`, valida membresía y organización, vincula documento, generación, ejecución y candidato, valida el contrato de propuesta y usa el mismo bloqueo, control de revisión y recibos. La justificación participa en el hash idempotente y en el no-op. Las concesiones de la antigua escritura de servicio se revocan para impedir una vía sin justificación. La reconsideración explícita crea una nueva versión; una operación idéntica con versión vigente puede ser no-op. Los originales y evidencias no se modifican.
+
+`romax_extract_review_summary` cuenta por ejecución completa; `romax_extract_review_history` pagina por revisión y devuelve actor, decisión, corrección, justificación, fecha y operación. La interfaz agrega aceptación explícita del original, corrección, rechazo, evidencia, confirmación de resultado parcial, historial, contadores, reintento con el mismo identificador y mensajes de conflicto. No escribe el análisis técnico. El flag existente sigue exigiendo el literal `true` y no se cambia en configuración.
+
+Validación local: 33 pruebas acumuladas inicialmente y una prueba adicional del flag; ESLint y build Vite aprobados. TypeScript informa los mismos tres errores preexistentes de `src/pages/Index.tsx`, sin diagnósticos nuevos. La suite pgTAP amplía el fixture sintético y el workflow incluye una prueba con dos sesiones PostgreSQL. Los resultados de CI del HEAD deben verificarse antes de cerrar; esta sección no constituye una aprobación funcional.
+
+El CI de 4E.3C [46193215400](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/actions/runs/46193215400) y el de 4E.4AB [46193354393](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/actions/runs/46193354393) terminaron en éxito. [PR #150](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/pull/150) permanece en borrador mientras se validan el nuevo HEAD y los escenarios pendientes. El documento anterior registra la inspección inicial y su estado NO-GO, no el resultado final de este candidato.

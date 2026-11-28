@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
-SELECT plan(76);
+SELECT plan(78);
 INSERT INTO auth.users(id,email) VALUES ('e4e10000-0000-4000-8000-000000000002','extract-owner@qa.invalid'),('e4e10000-0000-4000-8000-000000000003','extract-manager@qa.invalid'),('e4e10000-0000-4000-8000-000000000007','extract-outsider@qa.invalid');
 INSERT INTO public.organizations(id,name,organization_type,status) VALUES ('e4e10000-0000-4000-8000-000000000001','Synthetic extraction','provider_company','active'),('e4e10000-0000-4000-8000-000000000006','Synthetic foreign','provider_company','active');
 INSERT INTO public.organization_members(organization_id,user_id,role,is_active) VALUES ('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000002','owner',true),('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000003','manager',true),('e4e10000-0000-4000-8000-000000000006','e4e10000-0000-4000-8000-000000000007','owner',true);
@@ -88,6 +88,9 @@ SELECT is(jsonb_array_length(public.romax_extract_read_jobs('e4e10000-0000-4000-
 SELECT is((public.romax_extract_read_candidates('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'run_id')::uuid FROM qa_extract WHERE name='r1'),0,50)->0->>'revision'),'2','latest review visible');
 SELECT ok(NOT (public.romax_extract_read_jobs('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',0,50)::text LIKE '%quarantine/%'),'private path absent');
 SELECT throws_ok($q$SELECT public.romax_extract_read_candidates('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000005',(SELECT (v->>'run_id')::uuid FROM qa_extract WHERE name='r1'),0,50)$q$,'42501',NULL,'foreign opportunity evidence denied');
+RESET ROLE;
+INSERT INTO romax_extract_private.candidates(run_id,ordinal,evidence_ordinal,kind,proposal) VALUES((SELECT (v->>'run_id')::uuid FROM qa_extract WHERE name='r1'),2,1,'item','{"description":"Second synthetic item"}');
+SET LOCAL ROLE authenticated;
 SELECT ok(NOT has_function_privilege('service_role','public.romax_extract_review(uuid,uuid,uuid,uuid,integer,integer,uuid,text,jsonb,boolean)','EXECUTE'),'legacy review retired');
 SELECT ok(NOT has_function_privilege('anon','public.romax_extract_review_human(uuid,uuid,uuid,integer,uuid,integer,integer,uuid,text,jsonb,text,boolean)','EXECUTE'),'anonymous denied');
 SELECT is((public.romax_extract_review_human('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004','e4e10000-0000-4000-8000-000000000010',1,(SELECT (v->>'run_id')::uuid FROM qa_extract WHERE name='r1'),1,2,'e4e10000-0000-4000-8000-000000000090','accepted',NULL,NULL,false))->>'revision','3','C01 acceptance');
@@ -100,6 +103,8 @@ SELECT is((public.romax_extract_review_human('e4e10000-0000-4000-8000-0000000000
 SELECT is((public.romax_extract_read_candidates('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'run_id')::uuid FROM qa_extract WHERE name='r1'),0,50)->0->'proposal'->>'description'),'Synthetic item','C06 original');
 SELECT is((public.romax_extract_read_candidates('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'run_id')::uuid FROM qa_extract WHERE name='r1'),0,50)->0->>'excerpt'),'Synthetic requirement','C07 evidence');
 SELECT is((public.romax_extract_review_summary('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'run_id')::uuid FROM qa_extract WHERE name='r1'))->>'rejected'),'1','C21 counts');
+SELECT is((public.romax_extract_review_summary('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'run_id')::uuid FROM qa_extract WHERE name='r1'))->>'pending'),'1','C09 partial review preserves pending count');
+SELECT is((public.romax_extract_read_candidates('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'run_id')::uuid FROM qa_extract WHERE name='r1'),0,50)->1->>'decision'),'pending','C09 second proposal remains pending');
 SELECT is(jsonb_array_length(public.romax_extract_review_history('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'run_id')::uuid FROM qa_extract WHERE name='r1'),1,2147483647,50)),5,'C08 history');
 SELECT throws_ok($q$SELECT public.romax_extract_review_human('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004','e4e10000-0000-4000-8000-000000000010',1,(SELECT (v->>'run_id')::uuid FROM qa_extract WHERE name='r1'),1,5,'e4e10000-0000-4000-8000-000000000097','corrected','{"description":"x","quantity":"1,2"}'::jsonb,'reason',false)$q$,'22023',NULL,'C05 invalid correction');
 SELECT throws_ok($q$SELECT public.romax_extract_review_human('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004','e4e10000-0000-4000-8000-000000000011',1,(SELECT (v->>'run_id')::uuid FROM qa_extract WHERE name='r1'),1,5,'e4e10000-0000-4000-8000-000000000098','accepted',NULL,NULL,false)$q$,'42501',NULL,'C19 wrong document');
