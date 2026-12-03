@@ -122,3 +122,17 @@ Owner approved X01–X12, no pending decisions; GitHub-only migration/tests/CI. 
 ## R3-GMAIL.4E.4AB — consulta documental y centralizador
 
 4E.3C correctivo ea2ebfd qualified ambiguous SQL alias; CI 46193215400 pending at branch creation. UI read-only behind VITE_ROMAX_EXTRACTION_REVIEW_ENABLED=true (default OFF; ROMAX only); scoped authenticated read RPCs, per-document eligibility/status, paginated run generations, candidate provenance/decision and independent evidence-only blocks, safe React literal rendering. New read_evidence RPC with tenant/role scope and 50-row cap; no direct table access or operational actions. 6 frontend tests and 7 additional pgTAP assertions. No queue submission, worker polling/activation, review writes or analysis adoption until 4E.4C/D and operational gates. No Cloud, real documents, merge or production. Migration timestamp provisional (CLI unavailable). See [4E.4AB design](ROMAX_R3_GMAIL_4E4AB_REVIEW.md).
+
+## R3-GMAIL.4E.4C — candidato en revisión
+
+Los CI de 4E.3C [46193215400](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/actions/runs/46193215400) y 4E.4AB [46193354393](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/actions/runs/46193354393) aprobaron sus HEAD respectivos. [PR #150](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/pull/150) agrega revisión humana auditada en repositorio; su CI y QA funcional deben verificarse para el HEAD final. Flag apagado por defecto, sin migración Cloud ni análisis automático. Ver [contrato y limitaciones](ROMAX_R3_GMAIL_4E4C_PROPOSAL_REVIEW.md). ClamAV, validación profunda, huérfanos, recuperación de leases, alojamiento seguro y activación siguen pendientes; 4E.4D no iniciado.
+
+## Preparación Cloud de QA 4E.4C — parcial
+
+El propietario autorizó y se aplicaron las cuatro migraciones acumuladas de extracción en Cloud, con correspondencia de versiones y controles en [revisión 4E.4C](ROMAX_R3_GMAIL_4E4C_PROPOSAL_REVIEW.md). RLS y permisos privados verificados; datos anteriores sin cambios en las huellas comprobadas. Flag `true` únicamente para Preview de la rama 4E.4C y redeploy READY. Falta cargar el documento sintético al bucket privado, insertar el fixture controlado y comprobar RPC y QA visual; no se declara PREPARE PASS. Producción no se desplegó, motor inactivo, PR sin merge, 4E.4D no iniciado.
+
+## Fixture sintético 4E.4C preparado
+
+La oportunidad `QA-R3-GMAIL-4E4C` y dos ejecuciones sintéticas con cinco propuestas pendientes están registradas. El documento de 225 bytes existe en Storage privado; RPC con rol autorizado y controles transaccionales reversibles verificados. Los datos operativos anteriores conservan sus huellas. Falta comprobar el Preview autenticado y realizar QA por el propietario; ver [detalles y matriz](ROMAX_R3_GMAIL_4E4C_PROPOSAL_REVIEW.md). Sin motor, merge ni despliegue productivo.
+
+La oportunidad y ambas ejecuciones QA fueron visibles en el Preview autenticado; los cinco candidatos permanecen pendientes. Preparación técnica verificada; QA interactivo del propietario sigue pendiente. Ver [evidencia y matriz](ROMAX_R3_GMAIL_4E4C_PROPOSAL_REVIEW.md).
