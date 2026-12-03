@@ -33,3 +33,8 @@ No se ha aplicado ninguna migración de este PR a Cloud; requiere CI, homologaci
 
 
 La rama de este PR tiene variables Preview propias para la función Gmail QA y la revisión de extracción. La función Gmail QA conserva su CORS previo, limitado al origen estable del PR #150; por tanto, Gmail desde el nuevo origen no se considera verificado ni habilitado. No se modificó el CORS ni se cambió el alias estable anterior.
+
+
+## Integración antimalware en evaluación
+
+Se introduce un cliente para un daemon ClamAV en socket Unix privado, limitado a bytes y hash comprobados, con identidad de proceso, límites, tiempo máximo y rechazo de respuestas desconocidas o firmas obsoletas. La prueba de CI usa ClamAV real, base oficial y el archivo de prueba EICAR generado en memoria; no sustituye una implantación operativa, actualización de firmas ni la revisión del entorno aislado. No se conecta al endpoint de inicio ni se procesa ningún documento real. El estado del piloto permanece NO-GO.

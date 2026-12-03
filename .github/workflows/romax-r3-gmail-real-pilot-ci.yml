@@ -143,3 +143,38 @@ jobs:
           python3 -m unittest -v test_text_reader.py
           test -z "$(docker ps -aq --filter name=romax-qa-)"
           echo ROMAX_GMAIL4E3C_TEXT=PASS
+
+  real-antimalware-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install ClamAV and official signatures
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y clamav-daemon clamav-freshclam
+          sudo systemctl stop clamav-freshclam clamav-daemon 2>/dev/null || true
+          mkdir -m 700 "$RUNNER_TEMP/romax-av"
+          sudo mkdir -p "$RUNNER_TEMP/romax-av-db"
+          printf 'DatabaseDirectory %s\nDatabaseOwner root\nDatabaseMirror database.clamav.net\n' "$RUNNER_TEMP/romax-av-db" | sudo tee "$RUNNER_TEMP/romax-freshclam.conf" >/dev/null
+          sudo freshclam --config-file="$RUNNER_TEMP/romax-freshclam.conf"
+          sudo chmod -R a+rX "$RUNNER_TEMP/romax-av-db"
+      - name: Real ClamAV clean, EICAR, freshness and failure tests
+        working-directory: workers/romax-extraction
+        run: |
+          set -euo pipefail
+          export ROMAX_CLAMD_SOCKET="$RUNNER_TEMP/romax-av/clamd.sock"
+          printf 'DatabaseDirectory %s\nLocalSocket %s\nLocalSocketMode 600\nForeground yes\nStreamMaxLength 12M\n' "$RUNNER_TEMP/romax-av-db" "$ROMAX_CLAMD_SOCKET" > "$RUNNER_TEMP/romax-clamd.conf"
+          clamd --config-file="$RUNNER_TEMP/romax-clamd.conf" &
+          daemon=$!
+          trap 'kill "$daemon" 2>/dev/null || true; wait "$daemon" 2>/dev/null || true' EXIT
+          for i in $(seq 1 120); do
+            [ -S "$ROMAX_CLAMD_SOCKET" ] && break
+            kill -0 "$daemon" || exit 1
+            sleep 1
+          done
+          test -S "$ROMAX_CLAMD_SOCKET"
+          python3 -m unittest -v test_clamav_integration.py
