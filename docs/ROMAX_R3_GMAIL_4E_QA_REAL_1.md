@@ -37,4 +37,4 @@ La rama de este PR tiene variables Preview propias para la función Gmail QA y l
 
 ## Integración antimalware en evaluación
 
-Se introduce un cliente para un daemon ClamAV en socket Unix privado, limitado a bytes y hash comprobados, con identidad de proceso, límites, tiempo máximo y rechazo de respuestas desconocidas o firmas obsoletas. La prueba de CI usa ClamAV real, base oficial y el archivo de prueba EICAR generado en memoria; no sustituye una implantación operativa, actualización de firmas ni la revisión del entorno aislado. No se conecta al endpoint de inicio ni se procesa ningún documento real. El estado del piloto permanece NO-GO.
+Se introduce un cliente para ClamAV por socket Unix privado, con comprobación de identidad del proceso, hash, límites y antigüedad de firmas. La prueba integrada usa ClamAV real con firmas oficiales antes de ejecutar el lector TXT aislado. Acepta únicamente hashes de fixtures, carece de adaptadores Cloud y verifica EICAR, indisponibilidad y contenido corrupto. No constituye activación del piloto ni validación operativa para documentos reales.
