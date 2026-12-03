@@ -3,7 +3,7 @@ import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
 import {loadJobs,loadCandidates,loadEvidence,loadReviewCounts,type ReviewCounts} from './romaxExtractionApi';
 import ExtractionReview from './ExtractionReview';
-import {canExtract,statusLabels,kindLabels,decisionLabels,reasonLabels,locationLabel,latestJobs,type ExtractionJob,type Evidence,type Candidate} from './romaxExtraction';
+import {canExtract,statusLabels,kindLabels,decisionLabels,decisionStyles,reasonLabels,locationLabel,latestJobs,type ExtractionJob,type Evidence,type Candidate} from './romaxExtraction';
 import type {Attachment} from './romaxRequestList';
 type Props={organizationId:string;opportunityId:string;attachments:Attachment[];owner:boolean};
 type Page<T>={rows:T[];loading:boolean;failed:boolean};
@@ -35,8 +35,8 @@ function ReviewRun({org,op,job}:{org:string;op:string;job:ExtractionJob}){
   <p className="text-xs text-muted-foreground">Las decisiones se conservan por propuesta. La incorporación al análisis técnico aún no está habilitada.</p>
   {counts?<p className="text-sm">Pendientes: {counts.pending} · Aceptadas: {counts.accepted} · Corregidas: {counts.corrected} · Rechazadas: {counts.rejected}</p>:<p className="text-sm">Contadores no disponibles.</p>}
   <div className="flex flex-wrap gap-2"><Button size="sm" variant={tab==='candidates'?'default':'outline'} onClick={()=>changeTab('candidates')}>Propuestas</Button><Button size="sm" variant={tab==='evidence'?'default':'outline'} onClick={()=>changeTab('evidence')}>Toda la evidencia</Button><Button size="sm" variant="outline" onClick={()=>{setCandidates(empty());setEvidence(empty());setReload(n=>n+1);}}>Actualizar</Button></div>
-  {page.loading?<p role="status" className="text-sm">Cargando resultados…</p>:page.failed?<p role="alert" className="text-sm">No se pudo consultar el resultado. Comprueba permisos o configuración.</p>:!page.rows.length?<p className="text-sm">No hay registros en esta página. No equivale a una extracción completa.</p>:tab==='candidates'?candidatePage.rows.map(c=><article key={c.ordinal} className="space-y-2 rounded border p-3 text-sm">
-    <div className="flex flex-wrap gap-2"><Badge variant="outline">{kindLabels[c.kind]}</Badge><Badge variant="outline">{decisionLabels[c.decision]}</Badge></div>
+  {page.loading?<p role="status" className="text-sm">Cargando resultados…</p>:page.failed?<p role="alert" className="text-sm">No se pudo consultar el resultado. Comprueba permisos o configuración.</p>:!page.rows.length?<p className="text-sm">No hay registros en esta página. No equivale a una extracción completa.</p>:tab==='candidates'?candidatePage.rows.map(c=><article key={c.ordinal} className={`space-y-2 rounded border p-3 text-sm ${decisionStyles[c.decision]}`}>
+    <div className="flex flex-wrap gap-2"><Badge variant="outline">{kindLabels[c.kind]}</Badge><Badge variant="outline" className={decisionStyles[c.decision]}>{decisionLabels[c.decision]}</Badge></div>
     <p className="whitespace-pre-wrap break-words font-medium">{(c.correction??c.proposal).description}</p>
     {c.correction&&<p className="break-words text-xs text-muted-foreground">Corrección manual · Propuesta original: {c.proposal.description}</p>}
     <p>Cantidad: {(c.correction??c.proposal).quantity??'No confirmada'} · Unidad: {(c.correction??c.proposal).unit_raw??'No informada'}</p>
@@ -71,9 +71,10 @@ export default function RequestExtraction({organizationId,opportunityId,attachme
    <div className="space-y-1">{[...docMap.values()].map(a=><div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-muted/40 p-2 text-sm"><span className="min-w-0 break-all">{a.filename}</span><Badge variant="outline">{latest.has(a.id)?statusLabels[latest.get(a.id)!.status]:canExtract(a)?'Sin ejecución en esta página':'No elegible'}</Badge></div>)}</div>
    <h4 className="text-sm font-medium">Centralizador de ejecuciones · página {offset/50+1}</h4>
    {!jobs.length&&<p className="text-sm text-muted-foreground">No hay ejecuciones visibles en esta página.</p>}
-   {jobs.map(j=><div key={j.job_id} className="space-y-2 rounded border p-3 text-sm"><div className="flex flex-wrap gap-2"><Badge variant="outline">{statusLabels[j.status]}</Badge><span>Generación {j.generation} · Intentos {j.attempts}</span></div><p className="break-words font-medium">{docMap.get(j.attachment_id)?.filename}</p><p className="text-xs text-muted-foreground">{j.created_at} · {j.parser_version}</p>{j.error_code&&<p className="text-xs">{reasonLabels[j.error_code]??'Motivo no reconocido'}</p>}{j.run_id&&['succeeded','partial'].includes(j.status)&&<Button size="sm" variant="outline" onClick={()=>setSelected(j.job_id)}>Consultar resultado</Button>}</div>)}
+   {!!jobs.length&&<label className="block text-sm">Generación<select className="mt-1 block w-full rounded border bg-background p-2" value={selected??''} onChange={e=>setSelected(e.target.value||null)}><option value="">Selecciona una generación</option>{jobs.map(j=><option key={j.job_id} value={j.job_id}>{docMap.get(j.attachment_id)?.filename} · generación {j.generation} · {statusLabels[j.status]}</option>)}</select></label>}
+   {active&&<p className="text-xs text-muted-foreground">{active.created_at} · {active.parser_version} · Intentos {active.attempts}{active.error_code&&` · ${reasonLabels[active.error_code]??'Motivo no reconocido'}`}</p>}
    <div className="flex gap-2"><Button size="sm" variant="outline" disabled={offset===0} onClick={()=>{setPage(empty());setSelected(null);setOffset(n=>Math.max(0,n-50));}}>Anterior</Button><Button size="sm" variant="outline" disabled={page.rows.length!==50||offset>=100000} onClick={()=>{setPage(empty());setSelected(null);setOffset(n=>n+50);}}>Siguiente</Button></div>
-   {active&&<ReviewRun key={active.job_id} org={organizationId} op={opportunityId} job={active}/>}
+   {active?.run_id&&['succeeded','partial'].includes(active.status)&&<ReviewRun key={active.job_id} org={organizationId} op={opportunityId} job={active}/>}
   </>}
  </section>;
 }
