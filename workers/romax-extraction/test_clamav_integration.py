@@ -8,7 +8,7 @@ from clamav_guard import ScanFailure, scan
 class RealClamAVTests(unittest.TestCase):
     def setUp(self):
         self.path = os.environ["ROMAX_CLAMD_SOCKET"]
-        self.uid = os.getuid()
+        self.uid = int(os.environ["ROMAX_CLAMD_UID"])
 
     def run_scan(self, data, **kw):
         return scan(data, hashlib.sha256(data).hexdigest(), socket_path=self.path,

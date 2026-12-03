@@ -12,7 +12,7 @@ class SecurePipelineTests(unittest.TestCase):
     def setUp(self):
         self.socket = os.environ["ROMAX_CLAMD_SOCKET"]
         self.image = os.environ["ROMAX_QA_TXT_IMAGE_ID"]
-        self.uid = os.getuid()
+        self.uid = int(os.environ["ROMAX_CLAMD_UID"])
         self.good = b"Objeto: Servicio ficticio\nAlcance: Inspeccion sintetica\n"
         self.invalid = b"\x00\x01\x00"
         self.eicar = b"X5O!P%@AP[4" + b"\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
