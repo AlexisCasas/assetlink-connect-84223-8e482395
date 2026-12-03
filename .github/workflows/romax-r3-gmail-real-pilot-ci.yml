@@ -1,0 +1,145 @@
+name: ROMAX real pilot CI
+on:
+  push:
+    branches: ["feature/romax-r3-gmail-4e-qa-real-1"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  edge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.4.5
+      - name: Verify QA and production source parity
+        run: |
+          cmp supabase/functions/romax-gmail-connection/preview.ts supabase/functions/romax-gmail-connection-qa/preview.ts
+          cmp supabase/functions/romax-gmail-connection/handler.ts supabase/functions/romax-gmail-connection-qa/handler.ts
+          cmp supabase/functions/romax-gmail-connection/import.ts supabase/functions/romax-gmail-connection-qa/import.ts
+          cmp supabase/functions/romax-gmail-connection/crypto.ts supabase/functions/romax-gmail-connection-qa/crypto.ts
+          cmp supabase/functions/romax-gmail-connection/attachments.ts supabase/functions/romax-gmail-connection-qa/attachments.ts
+          cmp supabase/functions/romax-gmail-connection/quarantine.ts supabase/functions/romax-gmail-connection-qa/quarantine.ts
+      - run: deno check --node-modules-dir=none supabase/functions/romax-gmail-connection/index.ts supabase/functions/romax-gmail-connection-qa/index.ts
+      - run: deno test --node-modules-dir=none supabase/functions/romax-gmail-connection/crypto.test.ts supabase/functions/romax-gmail-connection/handler.test.ts supabase/functions/romax-gmail-connection/preview.test.ts supabase/functions/romax-gmail-connection/import.test.ts supabase/functions/romax-gmail-connection/attachments.test.ts supabase/functions/romax-gmail-connection/quarantine.test.ts
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: "2.79.0"
+      - name: Verify isolated context and canonical migration
+        run: |
+          set -euo pipefail
+          test ! -f supabase/.temp/project-ref
+          test -f supabase/migrations/20261127205522_romax_r3_gmail_connection.sql
+          test -f supabase/tests/romax_r3_gmail_connection.test.sql
+          supabase --version
+      - run: supabase start
+      - run: supabase test db
+      - name: Gmail import concurrent transaction QA (local only)
+        run: bash scripts/qa/romax_gmail_import_concurrency.sh
+      - name: SOL2 concurrent review QA (local only)
+        run: bash scripts/qa/romax_sol2_concurrency.sh
+      - name: Gmail attachment metadata concurrent discovery (local only)
+        run: bash scripts/qa/romax_gmail4a_concurrency.sh
+      - name: Quarantine reservation concurrency (local only)
+        run: bash scripts/qa/romax_gmail4c1_concurrency.sh
+      - name: Extraction queue concurrency (local only)
+        run: bash scripts/qa/romax_gmail4e1_concurrency.sh
+      - name: Human review concurrent transactions (local only)
+        run: bash scripts/qa/romax_gmail4e4c_concurrency.sh
+      - name: Install CLI with security advisors
+        uses: supabase/setup-cli@v1
+        with:
+          version: "2.81.3"
+      - name: Security advisors on disposable local stack
+        run: |
+          set -euo pipefail
+          test ! -f supabase/.temp/project-ref
+          supabase db advisors --help
+          supabase db advisors --local --type security --level info --fail-on none
+      - if: always()
+        run: supabase stop --no-backup
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: TypeScript no new diagnostics
+        run: |
+          set +e
+          npx tsc --noEmit -p tsconfig.app.json --pretty false > /tmp/romax-gmail-tsc.log 2>&1
+          result=$?
+          set -e
+          if [ "$result" -eq 0 ]; then exit 0; fi
+          cat /tmp/romax-gmail-tsc.log
+          test "$(git hash-object src/pages/Index.tsx)" = "c1cac2b37bfb357c16d5f821cd9cbda067c5429b"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const diagnostics=readFileSync('/tmp/romax-gmail-tsc.log','utf8').split('\n').filter(x=>x.includes('error TS'));
+          const expected=['src/pages/Index.tsx(42,24): error TS2322:','src/pages/Index.tsx(43,26): error TS2322:','src/pages/Index.tsx(59,26): error TS2322:'];
+          assert.equal(diagnostics.length,expected.length);
+          expected.forEach((prefix,i)=>assert.ok(diagnostics[i].startsWith(prefix),diagnostics[i]));
+          JS
+      - run: npx eslint src/components/provider/GmailConnectionPanel.tsx src/pages/GmailCallback.tsx src/components/provider/OpportunitiesView.tsx src/components/provider/RequestDetail.tsx src/components/provider/romaxRequestList.ts src/components/provider/RequestEnrichment.tsx src/components/provider/romaxEnrichment.ts src/components/provider/RequestDocuments.tsx src/components/provider/romaxDocuments.ts src/components/provider/RequestExtraction.tsx src/components/provider/ExtractionReview.tsx src/components/provider/romaxExtraction.ts src/components/provider/romaxExtractionApi.ts
+      - run: node --experimental-strip-types --test tests/romax-gmail-import-policy.test.ts tests/romax-r3-sol-1.test.ts tests/romax-r3-sol-2.test.ts tests/romax-r3-gmail-4d.test.ts tests/romax-r3-gmail-4e4ab.test.ts tests/romax-r3-gmail-4e4c.test.ts
+      - run: npm run build
+
+  extraction-sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build synthetic worker from immutable base for this run
+        run: |
+          set -euo pipefail
+          docker pull python:3.12-slim-bookworm
+          base=$(docker image inspect python:3.12-slim-bookworm --format '{{index .RepoDigests 0}}')
+          [[ "$base" =~ ^(python|docker.io/library/python)@sha256:[a-f0-9]{64}$ ]]
+          echo "Resolved QA base: $base"
+          docker build --network=none --build-arg BASE_IMAGE="$base" --iidfile /tmp/romax-worker-iid workers/romax-extraction
+          docker build --network=none --build-arg BASE_IMAGE="$base" -f workers/romax-extraction/Dockerfile.xlsx --iidfile /tmp/romax-xlsx-iid workers/romax-extraction
+          python3 -m pip download --require-hashes --only-binary=:all: --no-deps -r workers/romax-extraction/requirements.pdf.lock -d workers/romax-extraction/.qa-pdf-wheels
+          docker build --network=none --build-arg BASE_IMAGE="$base" -f workers/romax-extraction/Dockerfile.pdf --iidfile /tmp/romax-pdf-iid workers/romax-extraction
+          rm -rf workers/romax-extraction/.qa-pdf-wheels
+          docker build --network=none --build-arg BASE_IMAGE="$base" -f workers/romax-extraction/Dockerfile.docx --iidfile /tmp/romax-docx-iid workers/romax-extraction
+          docker build --network=none --build-arg BASE_IMAGE="$base" -f workers/romax-extraction/Dockerfile.txt --iidfile /tmp/romax-txt-iid workers/romax-extraction
+      - name: Synthetic broker and actual container isolation tests
+        working-directory: workers/romax-extraction
+        run: |
+          set -euo pipefail
+          export ROMAX_QA_IMAGE_ID=$(cat /tmp/romax-worker-iid)
+          export ROMAX_QA_SENTINEL_SECRET=synthetic-not-for-worker
+          python3 -m unittest -v test_broker.py
+          test -z "$(docker ps -aq --filter name=romax-qa-)"
+          echo ROMAX_GMAIL4E2_SANDBOX=PASS
+          export ROMAX_QA_XLSX_IMAGE_ID=$(cat /tmp/romax-xlsx-iid)
+          python3 -m unittest -v test_xlsx_reader.py
+          test -z "$(docker ps -aq --filter name=romax-qa-)"
+          echo ROMAX_GMAIL4E3A_XLSX=PASS
+          export ROMAX_QA_PDF_IMAGE_ID=$(cat /tmp/romax-pdf-iid)
+          python3 -m unittest -v test_pdf_reader.py
+          test -z "$(docker ps -aq --filter name=romax-qa-)"
+          echo ROMAX_GMAIL4E3B_PDF=PASS
+          export ROMAX_QA_DOCX_IMAGE_ID=$(cat /tmp/romax-docx-iid)
+          export ROMAX_QA_TXT_IMAGE_ID=$(cat /tmp/romax-txt-iid)
+          python3 -m unittest -v test_text_reader.py
+          test -z "$(docker ps -aq --filter name=romax-qa-)"
+          echo ROMAX_GMAIL4E3C_TEXT=PASS

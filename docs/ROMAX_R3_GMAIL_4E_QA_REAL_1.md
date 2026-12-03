@@ -30,3 +30,6 @@ La consulta de Gmail, solo lectura, abarcó 02/12 00:00 a 04/12 00:00 hora Lima,
 La UI muestra pendiente/bloqueado/no compatible y no presenta ningún documento como aprobado basándose solo en metadatos. El inicio por RPC se niega por defecto tras comprobar identidad, pertenencia de propietario y alcance. El antiguo enqueue de servicio sigue siendo un contrato de infraestructura y **no** es una autorización para conectar un broker real. Faltan scanner y validación profunda, infraestructura de ejecución aislada, allowlist ROMAX en servidor, selección individual, transporte autenticado, recuperación completa, pruebas REAL04–REAL18 y QA visual del propietario. No declarar PASS_READY_FOR_MANUAL_QA.
 
 No se ha aplicado ninguna migración de este PR a Cloud; requiere CI, homologación, respaldo y recuperación. No se cambió CORS ni el origen de Gmail QA. Una nueva rama Preview requiere configuración de variable por rama y CORS verificado; el alias previo de #150 no debe modificarse. No se activa procesamiento real en producción.
+
+
+La rama de este PR tiene variables Preview propias para la función Gmail QA y la revisión de extracción. La función Gmail QA conserva su CORS previo, limitado al origen estable del PR #150; por tanto, Gmail desde el nuevo origen no se considera verificado ni habilitado. No se modificó el CORS ni se cambió el alias estable anterior.
