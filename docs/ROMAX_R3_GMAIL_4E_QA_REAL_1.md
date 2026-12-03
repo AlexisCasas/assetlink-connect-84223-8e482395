@@ -1,0 +1,32 @@
+# R3-GMAIL.4E-QA-REAL.1 — piloto documental
+
+Estado: **BLOCKED / NO-GO para documentos reales**. Este incremento prepara una protección de servidor y una presentación honesta del estado de validación; no despliega un motor real ni afirma que exista escaneo antimalware. Depende del PR #150 y de la cadena abierta desde #132.
+
+## Cierre anterior
+
+El propietario confirmó de forma general que las pruebas manuales realizadas en la interfaz del PR #150 fueron satisfactorias. No se recibieron resultados individuales para cada escenario: no se asigna PASS individual. HEAD 7aab5b40952a92ffd398c1d366af15193b864218, [Actions 47225717130](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/actions/runs/47225717130) 4/4 PASS. Cloud tiene las migraciones 4E.1–4E.4C con versiones homologadas por contenido; la migración de observaciones opcionales aún no se aplicó. Las decisiones sintéticas siguen siendo una aceptada, una corregida, una rechazada y una pendiente en generación completa y otra pendiente en generación parcial. Preview de #150 READY en ese HEAD.
+
+## Auditoría
+
+El worker y broker de 4E.2 son pruebas aisladas de CI: únicamente fixtures, sin adaptador de red de Supabase ni servicio instalado. Los lectores de XLSX/PDF/DOCX/TXT son subconjuntos conservadores, probados con fixtures; no implican compatibilidad ni seguridad demostrada con documentos de clientes. La cuarentena privada conserva hash, tamaño y procedencia; no existe veredicto antimalware conectado. El contrato 4E.1 admite fuentes con escaneo pendiente, por lo que jamás debe conectarse directamente a un worker real. Hay jobs/generaciones, claims con lease, reintentos limitados, idempotencia, resultados, evidencia literal, revisión y aislamiento por organización; falta una integración real verificada que gestione operaciones de fondo, revocaciones, recuperación y auditoría de intentos. Vercel aloja la interfaz, pero no se identificó un host aislado aprovisionado ni una integración antimalware verificada. No se procesaron documentos reales.
+
+## Decisiones REAL-D01 a REAL-D10
+
+- D01: lanzamiento exclusivamente manual y por propietario autorizado; sin procesamiento automático.
+- D02: selección explícita de un documento y ámbito organizacional validado en servidor.
+- D03: sin escáner y veredicto confiable vinculados al hash y versión, bloquear.
+- D04: servicio antimalware indisponible, detección o resultado desconocido implica bloqueo.
+- D05: validación profunda y límites de recursos deben aprobarse antes del parser.
+- D06: worker aislado dedicado, imagen inmutable verificada, sin credenciales ni red innecesaria; aún no instalado.
+- D07: jobs con lease limitado, idempotencia y recuperación auditada; completar integración antes de activar.
+- D08: preservar original y evidencia; ninguna modificación automática del análisis o cotización.
+- D09: flag de interfaz no concede autorización; la nueva operación del servidor rechaza incluso al propietario hasta nuevo cambio revisado.
+- D10: desactivar cerrando la operación en servidor; el presente guardado ya está cerrado. Rollback de la migración pendiente: revocar acceso y retirar únicamente las dos funciones nuevas mediante otra migración, sin tocar datos ni migraciones históricas.
+
+## Alcance y pendientes
+
+La consulta de Gmail, solo lectura, abarcó 02/12 00:00 a 04/12 00:00 hora Lima, con adjuntos y exclusión de spam, papelera y promociones. Hay 61 resultados brutos; incluyen respuestas, visitas y comunicaciones administrativas, por lo que no son 61 solicitudes elegibles. Se requiere clasificación comercial y selección manual por el propietario; no se guardan en GitHub cuerpos, identificadores ni nombres reales. No hubo importación masiva, descarga ni análisis de archivos reales.
+
+La UI muestra pendiente/bloqueado/no compatible y no presenta ningún documento como aprobado basándose solo en metadatos. El inicio por RPC se niega por defecto tras comprobar identidad, pertenencia de propietario y alcance. El antiguo enqueue de servicio sigue siendo un contrato de infraestructura y **no** es una autorización para conectar un broker real. Faltan scanner y validación profunda, infraestructura de ejecución aislada, allowlist ROMAX en servidor, selección individual, transporte autenticado, recuperación completa, pruebas REAL04–REAL18 y QA visual del propietario. No declarar PASS_READY_FOR_MANUAL_QA.
+
+No se ha aplicado ninguna migración de este PR a Cloud; requiere CI, homologación, respaldo y recuperación. No se cambió CORS ni el origen de Gmail QA. Una nueva rama Preview requiere configuración de variable por rama y CORS verificado; el alias previo de #150 no debe modificarse. No se activa procesamiento real en producción.

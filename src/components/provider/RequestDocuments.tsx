@@ -4,7 +4,7 @@ import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
 import {gmailConnection,downloadUnscannedDocument} from './GmailConnectionPanel';
 import {dateLabel,type Attachment,type Opportunity} from './romaxRequestList';
-import {canRetain,canDownloadUnscanned,documentStatus,documentFilename,selectionWithinLimit} from './romaxDocuments';
+import {canRetain,canDownloadUnscanned,documentStatus,documentFilename,selectionWithinLimit,realPilotDocumentStatus} from './romaxDocuments';
 type Props={organizationId:string;opportunity:Opportunity;attachments:Attachment[];gmailAllowed:boolean;extractionAllowed?:boolean;onChanged:()=>Promise<void>};
 export default function RequestDocuments({organizationId,opportunity,attachments,gmailAllowed,extractionAllowed=false,onChanged}:Props){
  const [selected,setSelected]=useState<string[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[ack,setAck]=useState<string|null>(null);
@@ -41,9 +41,11 @@ export default function RequestDocuments({organizationId,opportunity,attachments
    {!rows.length&&<p className="text-sm">No hay documentos registrados. Detectar adjuntos no descarga archivos.</p>}
    {rows.map(a=><div key={a.id} className="space-y-2 rounded border p-3 text-sm">
      <div className="flex items-start gap-2">{owner&&canRetain(a)&&<input aria-label={'Seleccionar '+a.filename} type="checkbox" checked={selected.includes(a.id)} disabled={busy} onChange={e=>setSelected(old=>e.target.checked?[...old,a.id]:old.filter(x=>x!==a.id))}/>}<div className="min-w-0 flex-1"><p className="break-words font-medium">{a.filename}</p><p className="text-xs text-muted-foreground">{a.mime_type||'Tipo no informado'} · {a.size_bytes==null?'Tamaño desconocido':(a.size_bytes/1048576).toFixed(2)+' MiB'} · {a.source_direction==='incoming'?'Recibido':a.source_direction==='outgoing'?'Enviado por ROMAX':'Origen no determinado'}{a.source_received_at?' · '+dateLabel(a.source_received_at):''}</p></div><Badge variant="outline">{documentStatus(a)}</Badge></div>
+     {extractionAllowed&&<p className="text-xs">{realPilotDocumentStatus(a)==='blocked'?'Validación documental: bloqueado':realPilotDocumentStatus(a)==='unsupported'?'Validación documental: formato o tamaño no compatible':'Validación documental: pendiente de antimalware y validación estructural'}</p>}
      {owner&&canDownloadUnscanned(a)&&<>{ack===a.id?<div className="space-y-2 rounded bg-muted p-2"><p>Confirmo que deseo descargar este archivo sin escaneo ni validación estructural profunda. Puede contener contenido peligroso. En Office, usa la vista protegida y no habilites contenido activo ni vínculos externos.</p><div className="flex flex-wrap gap-2"><Button size="sm" disabled={busy} onClick={()=>void run('download',a)}>Aceptar riesgo y descargar</Button><Button size="sm" variant="outline" disabled={busy} onClick={()=>setAck(null)}>Cancelar</Button></div></div>:<Button size="sm" variant="outline" disabled={busy} onClick={()=>setAck(a.id)}>Descargar sin escaneo</Button>}</>}
      {a.availability_status==='quarantined'&&!canDownloadUnscanned(a)&&<p className="text-xs text-muted-foreground">En cuarentena. Documento no elegible para descarga en el piloto.</p>}
    </div>)}
+   {extractionAllowed&&owner&&<div role="note" className="space-y-2 rounded border p-3 text-sm"><p>La extracción real aún no está disponible: falta validar el servicio antimalware y el entorno aislado de procesamiento.</p><Button size="sm" disabled>Extraer información técnica</Button></div>}
    {extractionAllowed&&<RequestExtraction key={organizationId+':'+opportunity.id} organizationId={organizationId} opportunityId={opportunity.id} attachments={rows} owner={owner}/>}
    <p role="status" className="text-sm">{busy?'Procesando documentos…':message}</p>
  </section>;

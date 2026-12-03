@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
-SELECT plan(80);
+SELECT plan(84);
 INSERT INTO auth.users(id,email) VALUES ('e4e10000-0000-4000-8000-000000000002','extract-owner@qa.invalid'),('e4e10000-0000-4000-8000-000000000003','extract-manager@qa.invalid'),('e4e10000-0000-4000-8000-000000000007','extract-outsider@qa.invalid');
 INSERT INTO public.organizations(id,name,organization_type,status) VALUES ('e4e10000-0000-4000-8000-000000000001','Synthetic extraction','provider_company','active'),('e4e10000-0000-4000-8000-000000000006','Synthetic foreign','provider_company','active');
 INSERT INTO public.organization_members(organization_id,user_id,role,is_active) VALUES ('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000002','owner',true),('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000003','manager',true),('e4e10000-0000-4000-8000-000000000006','e4e10000-0000-4000-8000-000000000007','owner',true);
@@ -91,6 +91,12 @@ SELECT throws_ok($q$SELECT public.romax_extract_read_candidates('e4e10000-0000-4
 RESET ROLE;
 INSERT INTO romax_extract_private.candidates(run_id,ordinal,evidence_ordinal,kind,proposal) VALUES((SELECT (v->>'run_id')::uuid FROM qa_extract WHERE name='r1'),2,1,'item','{"description":"Second synthetic item"}');
 SET LOCAL ROLE authenticated;
+SELECT ok(NOT has_function_privilege('anon','public.romax_extract_real_pilot_start(uuid,uuid,uuid)','EXECUTE'),'real pilot anonymous denied');
+SELECT throws_ok($q$SELECT public.romax_extract_real_pilot_start('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004','e4e10000-0000-4000-8000-000000000010')$q$,'42501',NULL,'real pilot manager denied');
+SELECT set_config('request.jwt.claim.sub','e4e10000-0000-4000-8000-000000000002',true);
+SELECT throws_ok($q$SELECT public.romax_extract_real_pilot_start('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004','e4e10000-0000-4000-8000-000000000010')$q$,'55000','Real document pilot unavailable','real pilot owner fails closed');
+SELECT throws_ok($q$SELECT public.romax_extract_real_pilot_start('e4e10000-0000-4000-8000-000000000006','e4e10000-0000-4000-8000-000000000004','e4e10000-0000-4000-8000-000000000010')$q$,'42501',NULL,'real pilot cross-tenant denied');
+SELECT set_config('request.jwt.claim.sub','e4e10000-0000-4000-8000-000000000003',true);
 SELECT ok(NOT has_function_privilege('service_role','public.romax_extract_review(uuid,uuid,uuid,uuid,integer,integer,uuid,text,jsonb,boolean)','EXECUTE'),'legacy review retired');
 SELECT ok(NOT has_function_privilege('anon','public.romax_extract_review_human(uuid,uuid,uuid,integer,uuid,integer,integer,uuid,text,jsonb,text,boolean)','EXECUTE'),'anonymous denied');
 SELECT is((public.romax_extract_review_human('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004','e4e10000-0000-4000-8000-000000000010',1,(SELECT (v->>'run_id')::uuid FROM qa_extract WHERE name='r1'),1,2,'e4e10000-0000-4000-8000-000000000090','accepted',NULL,NULL,false))->>'revision','3','C01 acceptance');
