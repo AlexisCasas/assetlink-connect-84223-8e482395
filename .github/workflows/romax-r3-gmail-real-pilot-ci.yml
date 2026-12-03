@@ -157,14 +157,16 @@ jobs:
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y clamav-daemon clamav-freshclam
           sudo systemctl stop clamav-freshclam clamav-daemon 2>/dev/null || true
-          mkdir -m 700 "$RUNNER_TEMP/romax-av"
+          sudo mkdir -p /run/clamav/romax-qa
+          sudo chown "$(id -u):$(id -g)" /run/clamav/romax-qa
+          chmod 700 /run/clamav/romax-qa
           sudo freshclam --stdout
           sudo chmod -R a+rX /var/lib/clamav
       - name: Real ClamAV clean, EICAR, freshness and failure tests
         working-directory: workers/romax-extraction
         run: |
           set -euo pipefail
-          export ROMAX_CLAMD_SOCKET="$RUNNER_TEMP/romax-av/clamd.sock"
+          export ROMAX_CLAMD_SOCKET="/run/clamav/romax-qa/clamd.sock"
           printf 'DatabaseDirectory %s\nLocalSocket %s\nLocalSocketMode 600\nForeground yes\nStreamMaxLength 12M\nMaxScanSize 40M\nMaxFileSize 10M\nMaxRecursion 10\nMaxFiles 1000\nAlertExceedsMax yes\nAlertEncrypted yes\n' /var/lib/clamav "$ROMAX_CLAMD_SOCKET" > "$RUNNER_TEMP/romax-clamd.conf"
           clamd --config-file="$RUNNER_TEMP/romax-clamd.conf" &
           daemon=$!
