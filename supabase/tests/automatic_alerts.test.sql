@@ -315,8 +315,8 @@ EXCEPTION WHEN OTHERS THEN
     END IF;
   END LOOP;
   RAISE;
-END $;
-DO $
+END $$;
+DO $$
 DECLARE i integer; v_result text; v_skipped integer := 0; v_ok integer := 0; BEGIN
   FOR i IN 1..10 LOOP
     SELECT result INTO v_result FROM dblink_get_result('alerts_c' || i) AS t(result text);
@@ -332,7 +332,7 @@ EXCEPTION WHEN OTHERS THEN
     END IF;
   END LOOP;
   RAISE;
-END $;
+END $$;
 SELECT ok(current_setting('pgtap.concurrency_ok')::integer >= 1, 'at least one of the 10 concurrent runs actually executed');
 -- NOTA: NO afirmamos aquí "al menos una de las 10 quedó skipped". Es una
 -- carrera real entre 10 conexiones async: si no llegan a solaparse en el
