@@ -304,10 +304,19 @@ DO $$
 DECLARE i integer; BEGIN
   FOR i IN 1..10 LOOP
     PERFORM dblink_connect('alerts_c' || i, 'host=host.docker.internal port=54322 dbname=postgres user=postgres password=postgres');
+    PERFORM dblink_exec('alerts_c' || i, 'SET statement_timeout = ''30s''');
+    PERFORM dblink_exec('alerts_c' || i, 'SET lock_timeout = ''10s''');
     PERFORM dblink_send_query('alerts_c' || i, 'SELECT public.run_automatic_alert_generation()');
   END LOOP;
-END $$;
-DO $$
+EXCEPTION WHEN OTHERS THEN
+  FOR i IN 1..10 LOOP
+    IF ('alerts_c' || i) = ANY(coalesce(dblink_get_connections(), ARRAY[]::text[])) THEN
+      PERFORM dblink_disconnect('alerts_c' || i);
+    END IF;
+  END LOOP;
+  RAISE;
+END $;
+DO $
 DECLARE i integer; v_result text; v_skipped integer := 0; v_ok integer := 0; BEGIN
   FOR i IN 1..10 LOOP
     SELECT result INTO v_result FROM dblink_get_result('alerts_c' || i) AS t(result text);
@@ -316,7 +325,14 @@ DECLARE i integer; v_result text; v_skipped integer := 0; v_ok integer := 0; BEG
   END LOOP;
   PERFORM set_config('pgtap.concurrency_ok', v_ok::text, false);
   PERFORM set_config('pgtap.concurrency_skipped', v_skipped::text, false);
-END $$;
+EXCEPTION WHEN OTHERS THEN
+  FOR i IN 1..10 LOOP
+    IF ('alerts_c' || i) = ANY(coalesce(dblink_get_connections(), ARRAY[]::text[])) THEN
+      PERFORM dblink_disconnect('alerts_c' || i);
+    END IF;
+  END LOOP;
+  RAISE;
+END $;
 SELECT ok(current_setting('pgtap.concurrency_ok')::integer >= 1, 'at least one of the 10 concurrent runs actually executed');
 -- NOTA: NO afirmamos aquí "al menos una de las 10 quedó skipped". Es una
 -- carrera real entre 10 conexiones async: si no llegan a solaparse en el
@@ -345,6 +361,8 @@ SELECT is((SELECT count(*) FROM public.organization_notifications), :n_before_co
 -- documentado más arriba.
 -- =========================================================================
 SELECT dblink_connect('alerts_lockholder', 'host=host.docker.internal port=54322 dbname=postgres user=postgres password=postgres');
+SELECT dblink_exec('alerts_lockholder', 'SET statement_timeout = ''30s''');
+SELECT dblink_exec('alerts_lockholder', 'SET idle_in_transaction_session_timeout = ''60s''');
 SELECT dblink_exec('alerts_lockholder', 'BEGIN');
 SELECT locked AS lockholder_locked FROM dblink('alerts_lockholder', 'SELECT pg_try_advisory_xact_lock(728471001)') AS t(locked boolean) \gset
 SELECT ok(:'lockholder_locked'::boolean, 'test setup: the external dblink session successfully acquired the advisory lock');

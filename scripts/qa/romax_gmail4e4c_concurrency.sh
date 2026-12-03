@@ -3,7 +3,15 @@ set -euo pipefail
 test ! -f supabase/.temp/project-ref
 DB='postgresql://postgres:postgres@127.0.0.1:54322/postgres'
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+cleanup() {
+ for pid in "${a:-}" "${b:-}"; do
+  if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+ done
+ rm -rf "$tmp"
+}
+trap cleanup EXIT
+psql() { command timeout --signal=TERM --kill-after=5s 60s psql "$@"; }
+export PGOPTIONS='-c statement_timeout=30000 -c lock_timeout=10000'
 job=$(psql "$DB" -Atc "SELECT id FROM romax_extract_private.jobs WHERE attachment_id='e4e10000-0000-4000-8000-000000000010'")
 lease=$(psql "$DB" -Atc "SELECT lease_token FROM romax_extract_private.jobs WHERE id='$job'")
 psql "$DB" -v ON_ERROR_STOP=1 -At <<SQL > /dev/null

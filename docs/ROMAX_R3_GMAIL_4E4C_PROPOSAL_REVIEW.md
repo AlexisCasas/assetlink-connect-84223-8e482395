@@ -92,3 +92,12 @@ Con el usuario autorizado de ROMAX se comprobó en el Preview del SHA `7a5877536
 ## QA Gmail y correctivo UX — 2026-12-01
 
 Propietario confirma sincronización mediante alias estable de rama y seis pruebas manuales de regresión Gmail PASS; acceso a oportunidad sintética Q01 PASS. Captura confirma acceso a sección de extracción y generación parcial visible, motor operativo desactivado. Archivo sintético descargado contiene cinco conceptos previstos; decisiones de propuestas todavía no verificadas. El propietario aprobó GMAIL-UX-01/02: vista comercial por defecto, filtros Todas/Excluidos y decodificación de entidades comunes/númericas como texto React, sin HTML activo. Se conservan conversaciones vinculadas y casos de revisión; no se cambia clasificación, importación, tokens ni datos del servidor. Los contadores corresponden a páginas cargadas. Pendientes CI del nuevo HEAD, QA visual de ambos correctivos y Q02–Q15. Sin merge ni producción.
+
+
+## Seguimiento UX y homologación (2026-12-03)
+
+Los correctivos preliminares se recuperaron en `0d36fe57a09ac1aaeaba317fc9bd021e5d95374a`; [Actions 47224706435](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/actions/runs/47224706435) aprobó frontend, edge, database y sandbox. El Preview estable construyó ese commit. La validación visual y funcional completa aún está pendiente de sesión autenticada. El motor documental permanece desactivado.
+
+Cloud registra las cuatro migraciones de extracción con versiones 20261128230410, 20261128230420, 20261128230429 y 20261128230437. Sus contenidos tienen el mismo MD5 que los archivos de GitHub al normalizar CRLF a LF; no se han reaplicado ni modificado registros. Las decisiones sintéticas siguen siendo una aceptada, una corregida, una rechazada y una pendiente en la generación completa; la parcial tiene una pendiente. La migración de observación opcional sigue pendiente de los controles de liberación. El PR #151 está fusionado en productization/mvp; la cadena abierta se remonta al #132.
+
+La prueba local de alertas usaba conexiones dblink a un puerto fijo, y al redirigirlas a una base aislada se observó espera por bloqueo de transacción. Las pruebas mantienen la concurrencia real y agregan límites de espera y limpieza; requieren CI del nuevo commit. Los tres diagnósticos TypeScript en Index.tsx corresponden al mismo archivo anterior a este lote y se controlan con la comprobación de línea base existente.
