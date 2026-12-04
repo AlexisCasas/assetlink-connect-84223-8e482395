@@ -42,9 +42,14 @@ Se introduce un cliente para ClamAV por socket Unix privado, con comprobación d
 
 ## Integración sintética de cola y cuarentena
 
-Se añade un coordinador de pruebas sin adaptadores Cloud ni credenciales. Valida scope, lease, perfil, ruta exacta de cuarentena, tamaño y hash antes de consultar bytes sintéticos; ejecuta ClamAV y el lector aislado antes de cerrar con el mismo lease. Ante caída del escáner retorna reintento sin resultados; ante una respuesta final incierta reenvía la misma operación solo cuando el cierre es terminal e idempotente. La operación retry no se reenvía automáticamente porque su primera aplicación libera el lease. Las pruebas usan puertos sintéticos de cola/Storage junto con ClamAV y contenedores reales en CI; no demuestran integración Supabase operativa. Sigue prohibido conectar este coordinador a Cloud o documentos reales.
+Se añade un coordinador de pruebas sin adaptadores Cloud ni credenciales. Valida scope, lease, perfil, ruta exacta de cuarentena, tamaño y hash antes de consultar bytes sintéticos; ejecuta ClamAV y el lector aislado antes de cerrar con el mismo lease. Ante caída del escáner retorna reintento sin resultados; ante una respuesta final incierta reenvía la misma operación solo cuando el cierre es terminal e idempotente. El reenvío de retry se habilita únicamente después de incorporar los recibos transaccionales descritos más abajo. Las pruebas usan puertos sintéticos de cola/Storage junto con ClamAV y contenedores reales en CI; no demuestran integración Supabase operativa. Sigue prohibido conectar este coordinador a Cloud o documentos reales.
 
 
 ## Autorización preparada, sin activación
 
 La migración aún no aplicada en Cloud añade una lista privada de organización y propietario, inicialmente vacía y sin acceso directo por roles de aplicación. La operación verifica membresía de propietario activo, habilitación y caducidad, y finalmente permanece cerrada incluso para un propietario autorizado. Las pruebas sintéticas cubren usuario ausente, habilitación desactivada y vencida, acceso directo denegado y aislamiento organizacional. El contrato antiguo de servicio no consulta esta lista, por lo que no debe conectarse a un worker real hasta integrar una barrera única y realizar pruebas de seguridad.
+
+
+## Recuperación idempotente de reintentos (en revisión)
+
+La migración no aplicada incorpora recibos inmutables de reintento vinculados a trabajo, lease y hash del resultado. En la misma transacción se registra el recibo y se vuelve a encolar; una repetición exacta devuelve la respuesta original sin volver a modificar la cola, incluso después de un nuevo claim. Un contenido diferente para el mismo lease se rechaza. Las pruebas pgTAP y del coordinador sintético deben pasar en CI; la ejecución real, el despliegue y la recuperación de procesos siguen deshabilitados.

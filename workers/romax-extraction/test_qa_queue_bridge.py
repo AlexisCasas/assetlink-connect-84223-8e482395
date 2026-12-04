@@ -70,10 +70,11 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(payload["reason"],"worker_error")
         self.assertEqual(payload["evidence"],[])
         self.assertEqual(payload["candidates"],[])
-    def test_retry_result_is_not_replayed_after_uncertain_finish(self):
+    def test_retry_result_replays_same_lease_and_payload_after_lost_response(self):
         self.control.lose_first=True
-        with self.assertRaises(TimeoutError):
-            self.bridge("/nonexistent/romax-clamd.sock").execute(self.scope)
-        self.assertEqual(len(self.control.finishes),1)
+        result=self.bridge("/nonexistent/romax-clamd.sock").execute(self.scope)
+        self.assertEqual(result["status"],"retry")
+        self.assertEqual(len(self.control.finishes),2)
+        self.assertEqual(self.control.finishes[0],self.control.finishes[1])
 
 if __name__=="__main__": unittest.main()

@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
-SELECT plan(88);
+SELECT plan(91);
 INSERT INTO auth.users(id,email) VALUES ('e4e10000-0000-4000-8000-000000000002','extract-owner@qa.invalid'),('e4e10000-0000-4000-8000-000000000003','extract-manager@qa.invalid'),('e4e10000-0000-4000-8000-000000000007','extract-outsider@qa.invalid');
 INSERT INTO public.organizations(id,name,organization_type,status) VALUES ('e4e10000-0000-4000-8000-000000000001','Synthetic extraction','provider_company','active'),('e4e10000-0000-4000-8000-000000000006','Synthetic foreign','provider_company','active');
 INSERT INTO public.organization_members(organization_id,user_id,role,is_active) VALUES ('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000002','owner',true),('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000003','manager',true),('e4e10000-0000-4000-8000-000000000006','e4e10000-0000-4000-8000-000000000007','owner',true);
@@ -18,7 +18,7 @@ INSERT INTO storage.objects(bucket_id,name,metadata) SELECT 'romax-request-attac
 
 CREATE TEMP TABLE qa_extract(name text PRIMARY KEY,v jsonb);
 GRANT ALL ON qa_extract TO service_role,authenticated;
-SELECT is((SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='romax_extract_private' AND c.relkind='r' AND c.relrowsecurity),7::bigint,'all seven extraction tables RLS');
+SELECT is((SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='romax_extract_private' AND c.relkind='r' AND c.relrowsecurity),8::bigint,'all eight extraction tables RLS');
 SELECT ok(NOT has_table_privilege('service_role','romax_extract_private.jobs','INSERT'),'service cannot bypass job RPC');
 SELECT ok(NOT has_table_privilege('authenticated','romax_extract_private.evidence_blocks','SELECT'),'no direct evidence access');
 SELECT ok(NOT has_function_privilege('authenticated','public.romax_extract_enqueue(uuid,uuid,uuid,uuid,text,text,uuid,boolean,boolean)','EXECUTE'),'enqueue service-only');
@@ -61,7 +61,10 @@ SELECT throws_ok($q$SELECT public.romax_extract_review('e4e10000-0000-4000-8000-
 SET LOCAL ROLE service_role;
 INSERT INTO qa_extract VALUES('l2',public.romax_extract_claim('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_extract WHERE name='j2')));
 SELECT is((public.romax_extract_finish('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_extract WHERE name='j2'),(SELECT (v->>'lease')::uuid FROM qa_extract WHERE name='l2'),'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','retry','timeout','[]'::jsonb,'[]'::jsonb))->>'status','queued','transient retry queued');
+SELECT is((public.romax_extract_finish('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_extract WHERE name='j2'),(SELECT (v->>'lease')::uuid FROM qa_extract WHERE name='l2'),'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','retry','timeout','[]'::jsonb,'[]'::jsonb))->>'unchanged','true','retry exact replay is idempotent');
+SELECT throws_ok($q$SELECT public.romax_extract_finish('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_extract WHERE name='j2'),(SELECT (v->>'lease')::uuid FROM qa_extract WHERE name='l2'),'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','retry','worker_error','[]'::jsonb,'[]'::jsonb)$q$,'40001',NULL,'retry changed payload rejected');
 INSERT INTO qa_extract VALUES('l2b',public.romax_extract_claim('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_extract WHERE name='j2')));
+SELECT is((public.romax_extract_finish('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_extract WHERE name='j2'),(SELECT (v->>'lease')::uuid FROM qa_extract WHERE name='l2'),'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','retry','timeout','[]'::jsonb,'[]'::jsonb))->>'unchanged','true','old retry replay does not disturb new lease');
 SELECT throws_ok($q$SELECT public.romax_extract_finish('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_extract WHERE name='j2'),(SELECT (v->>'lease')::uuid FROM qa_extract WHERE name='l2'),'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','partial','limit','[{"location":{"sheet":"Example","sheet_index":1,"cells":"B7:D7"},"excerpt":"Synthetic row"}]'::jsonb,'[{"kind":"item","evidence_ordinal":1,"proposal":{"description":"Synthetic item","quantity":"12","unit_raw":"und","flags":[]}}]'::jsonb)$q$,'40001',NULL,'stale lease fenced');
 INSERT INTO qa_extract VALUES('r2',public.romax_extract_finish('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_extract WHERE name='j2'),(SELECT (v->>'lease')::uuid FROM qa_extract WHERE name='l2b'),'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','partial','limit','[{"location":{"sheet":"Example","sheet_index":1,"cells":"B7:D7"},"excerpt":"Synthetic row"}]'::jsonb,'[{"kind":"item","evidence_ordinal":1,"proposal":{"description":"Synthetic item","quantity":"12","unit_raw":"und","flags":[]}}]'::jsonb));
 SELECT is((SELECT v->>'status' FROM qa_extract WHERE name='r2'),'partial','partial explicit');

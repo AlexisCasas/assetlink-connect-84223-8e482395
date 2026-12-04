@@ -59,8 +59,6 @@ class SyntheticQueueBridge:
         try:
             return self.control.finish(scope,claim["lease"],digest,result)
         except (TimeoutError, ConnectionError):
-            # Terminal finish is idempotent by lease and output hash. Retry is
-            # not: its first application clears the lease, so surface ambiguity.
-            if result["status"] == "retry":
-                raise
+            # The database retry receipt and terminal run fence both replay
+            # the exact same lease and payload without another queue mutation.
             return self.control.finish(scope,claim["lease"],digest,result)
