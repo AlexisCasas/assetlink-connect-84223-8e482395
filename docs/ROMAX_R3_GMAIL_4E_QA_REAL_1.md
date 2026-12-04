@@ -68,3 +68,22 @@ Actions crea una instancia Supabase efímera, carga únicamente un TXT sintétic
 ### Origen separado para el Preview del piloto
 
 El endpoint propuesto para PR #152 permanece sin desplegar y falla cerrado: solo responde al preflight del origen exacto y rechaza todas las acciones. No accede a Gmail, Storage ni service-role. Gmail QA aún no está operativo desde este origen; el PR anterior y producción no se modificaron. Ver [decisión serverless](./ROMAX_R3_GMAIL_4E_QA_REAL_1C_SERVERLESS.md).
+
+
+## Corte 2026-12-04 — publicación segura y piloto real (auditoría de controles)
+
+**Separación de entregables:** (A) publicación segura de capacidades ya aprobadas en `productization/mvp` y (B) piloto documental real exclusivamente en Preview, con activación individual y fail-closed. La aprobación del propietario para avanzar en ambos frentes **no sustituye** los controles técnicos de liberación.
+
+**Verificación real (conectores GitHub, Vercel y Supabase, solo lectura):**
+
+- Producción `https://one-facility.vercel.app`: deployment `dpl_5yPrNT5eZ6iG42XwJh2qsyfMKRDr`, READY, rama `productization/mvp`, SHA `9117364a087871e3d84b2b21ca070d3f8effff47`.
+- GitHub: PR #132–#150 y #152 OPEN/DRAFT con bases sucesivas; #151 MERGED. La cadena no está aprobada para fusionarse en bloque. #152 depende directamente de #150. No promover Preview directamente a Production ni mezclar variables Gmail QA con Production.
+- Supabase Cloud `hplchnsseylngjopgbtl`: versiones canónicas de extracción 4E1/4E3C/4E4AB/4E4C registradas. Las migraciones posteriores de observación opcional (#150) y del piloto (#152) no figuran en la lista. Lectura SQL confirma que la función privada `review_human` existe pero que `romax_extract_private.pilot_approvals` y `romax_extract_private.scan_attestations` no existen. No se ejecutó DDL ni se alteraron decisiones QA.
+- Supabase security advisors consultados, con avisos INFO `rls_enabled_no_policy` en tablas privadas; evaluar según acceso por RPC/servicio antes de tratar como incidentes. La verificación de respaldo **restaurable** sigue pendiente.
+- Imagen VCR: el último `verify-vcr-oidc` falló HTTP 400 `Not authorized` incluso con ID de política explícito. No hay digest registrado verificado ni Sandbox con ClamAV/PDF funcional. El pilot real permanece NO-GO.
+
+**Gate A: publicación segura**: auditar acumulación de PR #132–#150 y variantes de permisos/rutas; resolver gates de merge en orden, aplicar únicamente migraciones verificadas con respaldo y restauración comprobada, ejecutar CI y smoke test de Gmail, clientes, oportunidades, análisis técnico y catálogo. Staging o preview con variables Production y sin asignación de dominio antes de promover. Rechazar cualquier liberación que habilite descarga sin escaneo o procesamiento masivo involuntario. Conservar mecanismo de rollback y documentar commit/URL activos.
+
+**Gate B: piloto real**: resolver política VCR por soporte oficial o ruta de build documentada, publicar imagen verificada fijada por digest dentro del tope aprobado, probar en Sandbox ClamAV + firmas + EICAR + cuatro lectores con egress restringido, preparar permisos mínimos y emisor de constancias ligado a lease/hash/tamaño, verificar cola/Storage Cloud y reintentos, homologar migraciones y respaldo, ejecutar prueba sintética E2E en infraestructura operativa, habilitar solo propietario/organización/selección individual y preparar Preview Gmail con CORS exacto. Solo entonces `PASS_READY_FOR_MANUAL_QA`. El propietario realiza el QA funcional con documentos comerciales.
+
+**Resultado de este corte:** AUDIT=PASS; RELEASE_A=BLOCKED por cadena de PR aún draft/no integrada y controles Cloud; PILOT_B=BLOCKED por infraestructura operativa y migraciones. No se realizaron merges, migraciones, publicación VCR ni despliegue productivo. Mantener motor documental desactivado.
