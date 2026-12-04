@@ -38,3 +38,8 @@ La rama de este PR tiene variables Preview propias para la función Gmail QA y l
 ## Integración antimalware en evaluación
 
 Se introduce un cliente para ClamAV por socket Unix privado, con comprobación de identidad del proceso, hash, límites y antigüedad de firmas. La prueba integrada usa ClamAV real con firmas oficiales antes de ejecutar el lector TXT aislado. Acepta únicamente hashes de fixtures, carece de adaptadores Cloud y verifica EICAR, indisponibilidad y contenido corrupto. No constituye activación del piloto ni validación operativa para documentos reales.
+
+
+## Integración sintética de cola y cuarentena
+
+Se añade un coordinador de pruebas sin adaptadores Cloud ni credenciales. Valida scope, lease, perfil, ruta exacta de cuarentena, tamaño y hash antes de consultar bytes sintéticos; ejecuta ClamAV y el lector aislado antes de cerrar con el mismo lease. Ante caída del escáner retorna reintento sin resultados; ante una respuesta final incierta reenvía la misma operación solo cuando el cierre es terminal e idempotente. La operación retry no se reenvía automáticamente porque su primera aplicación libera el lease. Las pruebas usan puertos sintéticos de cola/Storage junto con ClamAV y contenedores reales en CI; no demuestran integración Supabase operativa. Sigue prohibido conectar este coordinador a Cloud o documentos reales.
