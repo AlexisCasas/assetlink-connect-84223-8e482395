@@ -105,7 +105,7 @@ SELECT is((SELECT count(*) FROM romax_extract_private.review_events WHERE run_id
 SELECT throws_ok($q$UPDATE romax_extract_private.runs SET reason='changed'$q$,'42501',NULL,'run immutable');
 SELECT throws_ok($q$DELETE FROM romax_extract_private.evidence_blocks$q$,'42501',NULL,'evidence immutable');
 SELECT throws_ok($q$UPDATE romax_extract_private.jobs SET status='queued' WHERE id=(SELECT (v->>'job_id')::uuid FROM qa_extract WHERE name='j1')$q$,'42501',NULL,'terminal job immutable');
-SELECT is((SELECT count(*) FROM public.romax_opportunity_attachments WHERE organization_id='e4e10000-0000-4000-8000-000000000001' AND availability_status='released_unscanned'),4::bigint,'source states untouched');
+SELECT is((SELECT count(*) FROM public.romax_opportunity_attachments WHERE organization_id='e4e10000-0000-4000-8000-000000000001' AND availability_status='released_unscanned'),5::bigint,'source states untouched including negative fixture');
 SELECT is((SELECT count(*) FROM public.romax_opportunity_analyses WHERE organization_id='e4e10000-0000-4000-8000-000000000001'),0::bigint,'no analysis automatic writes');
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','e4e10000-0000-4000-8000-000000000003',true);
