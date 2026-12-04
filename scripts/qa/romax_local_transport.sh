@@ -12,7 +12,7 @@ import os, pathlib, sys
 s=pathlib.Path("supabase/tests/romax_r3_gmail_4e1_extraction.test.sql").read_text()
 s=s[s.index("INSERT INTO auth.users"):s.index("CREATE TEMP TABLE qa_extract")]
 s="\n".join(line for line in s.splitlines() if not line.startswith("INSERT INTO storage.objects"))
-s=s.replace("e4e10000","e4e20000").replace("a"*64,os.environ["ROMAX_QA_DIGEST"])
+s=s.replace("e4e10000","e4e20000").replace("a"*64,os.environ["ROMAX_QA_DIGEST"]).replace("extract-owner@qa.invalid","transport-owner@qa.invalid").replace("extract-manager@qa.invalid","transport-manager@qa.invalid").replace("extract-outsider@qa.invalid","transport-outsider@qa.invalid")
 pathlib.Path(sys.argv[1]).write_text(s)
 PY
 psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -v ON_ERROR_STOP=1 -f "$tmp/fixture.sql" >/dev/null
