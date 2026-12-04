@@ -43,3 +43,8 @@ Se introduce un cliente para ClamAV por socket Unix privado, con comprobación d
 ## Integración sintética de cola y cuarentena
 
 Se añade un coordinador de pruebas sin adaptadores Cloud ni credenciales. Valida scope, lease, perfil, ruta exacta de cuarentena, tamaño y hash antes de consultar bytes sintéticos; ejecuta ClamAV y el lector aislado antes de cerrar con el mismo lease. Ante caída del escáner retorna reintento sin resultados; ante una respuesta final incierta reenvía la misma operación solo cuando el cierre es terminal e idempotente. La operación retry no se reenvía automáticamente porque su primera aplicación libera el lease. Las pruebas usan puertos sintéticos de cola/Storage junto con ClamAV y contenedores reales en CI; no demuestran integración Supabase operativa. Sigue prohibido conectar este coordinador a Cloud o documentos reales.
+
+
+## Autorización preparada, sin activación
+
+La migración aún no aplicada en Cloud añade una lista privada de organización y propietario, inicialmente vacía y sin acceso directo por roles de aplicación. La operación verifica membresía de propietario activo, habilitación y caducidad, y finalmente permanece cerrada incluso para un propietario autorizado. Las pruebas sintéticas cubren usuario ausente, habilitación desactivada y vencida, acceso directo denegado y aislamiento organizacional. El contrato antiguo de servicio no consulta esta lista, por lo que no debe conectarse a un worker real hasta integrar una barrera única y realizar pruebas de seguridad.
