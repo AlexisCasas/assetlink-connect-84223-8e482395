@@ -76,8 +76,7 @@ jobs:
       id-token: write
     timeout-minutes: 3
     steps:
-      # The first attempt deliberately stops after printing allowlisted claims.
-      # Rerun only this job after reconciling the policy; the login then executes.
+      # Log only non-secret claims, then validate the explicitly selected VCR policy.
       - name: Inspect non-secret GitHub OIDC claims
         shell: bash
         run: |
@@ -97,12 +96,9 @@ jobs:
           except Exception:
               print("OIDC diagnostic failed; token and response withheld",file=sys.stderr)
               sys.exit(1)
-          # Do not attempt the token exchange until the policy is reconciled.
-          if os.environ.get("GITHUB_RUN_ATTEMPT") == "1":
-              print("Diagnostic-only first attempt; authentication intentionally deferred.")
-              sys.exit(78)
           PY
       - name: Verify short-lived Vercel registry authentication without publishing
         uses: vercel/vcr-action/login@768239251a1d0187eefddeb7d752d38169a89899
         with:
           team: team_L3xyguh5vtsdvJHJsjX4FLVR
+          policy: pol_71e4bf43-c385-45a3-99ff-7bc16dd362e4
