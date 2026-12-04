@@ -35,7 +35,7 @@
 | R1-D | Histórico de cotizaciones ROMAX 2026 | **R1-D1 PASS:** 25 PDFs importados, 20 clientes vinculados y 5 pendientes; **R1-D2 pendiente** de validación económica | Confirmar importes neto/IGV/bruto, revisar 5 contratantes y reutilización de partidas históricas |
 | R1-E | Pantalla de consulta comercial/histórico | **En desarrollo PR:** ruta #quote-history, filtros cliente/sede/servicio/correlativo/fechas, 15 por página y detalle PDF | QA CI y revisión visual de 15 escenarios; merge/deploy solo tras autorización |
 | R2 | Catálogo independiente de costos de materiales y mano de obra | Pendiente | Fecha de vigencia, unidad, moneda, proveedor y procedencia en cada costo |
-| R3 | Captura Gmail cotizaciones | Pendiente | OAuth, deduplicación, filtro de correos relevantes, oportunidad a nombre de ROMAX |
+| R3 | Captura Gmail cotizaciones | R3-GMAIL.2.2.1 PASS; R3-GMAIL.3 autorizado en GitHub | OAuth, deduplicación, filtro de correos relevantes, oportunidad a nombre de ROMAX |
 | R4 | Cotizador asistido IA | Pendiente | Borrador con referencias verificables, números deterministas y revisión humana |
 | R5 | Visita técnica estructurada | Pendiente | Horas, especialidad, cantidades, material, fotos y observaciones vinculadas al presupuesto |
 | R6 | Gobernanza y plantilla oficial | Pendiente | Políticas ROMAX, aprobaciones internas, exportación/emisión y trazabilidad |
@@ -444,3 +444,158 @@ Nota de observabilidad: los 4 POST 200 y 3 OPTIONS 204 observados en la ventana 
 
 ## Auditoría inicial R3-GMAIL.2 — 27-nov-2026
 Primera página revisada en solo lectura: 12 conversaciones; 6 hilos comerciales (5 solicitudes + 1 actualización), 4 cotizadas/operativas, 2 falsos positivos. Se identificaron errores de clasificación en reenvíos, alias internos y ampliaciones de plazo. No se importaron correos. NO GO importación hasta corregir clasificador, validar fechas America/Lima y revisar páginas siguientes. Ver [auditoría anonimizada](ROMAX_R3_GMAIL_2_FIRST_PAGE_AUDIT.md).
+
+
+## R3-GMAIL.2.1 — correctivo en desarrollo
+PR independiente para reenvíos, alias @romaxfm.com y ampliaciones de plazo con historial y validación de día de semana en America/Lima. Casos Cassinelli Piura, Makro ventas3, UTP Lima Sur, UTP Chiclayo y UTP Piura. Sin escrituras ni despliegue; pendiente CI.
+
+
+R3-GMAIL.2.1 incluye exclusión de soporte Suplayer, reconocimiento de solicitudes que dicen propuesta sin “cotización” literal y separación de coordinación SST/ingreso como operación. Pendiente CI final.
+
+
+R3-GMAIL.2.1: parser de plazos ampliado a fechas ISO yyyy-mm-dd, además de dd/mm y dd.mm; mantiene validación de día de semana y zona America/Lima. El PR sigue Draft hasta que la última ejecución de CI confirme el head definitivo.
+
+
+## R3-GMAIL.2.1 — QA aislado autorizado
+Se crea `romax-gmail-connection-qa` con allowlist `status/preview` y CORS restringido al alias Vercel Preview de `feature/romax-r3-gmail-2-1`. Vercel Preview de esa rama invoca QA mediante `VITE_ROMAX_GMAIL_FUNCTION_NAME`; producción mantiene la función productiva por defecto. Sin merge, cambios en producción, SQL, importación o modificaciones Gmail. Validar login de propietario y correos auditados antes de autorizar R3-GMAIL.3.
+
+
+## QA aislado R3-GMAIL.2.1 — 27-nov-2026
+Autorizado y desplegado `romax-gmail-connection-qa` v1 ACTIVE (`verify_jwt=true`), con allowlist `status/preview`. Vercel Preview de `feature/romax-r3-gmail-2-1` tiene override branch-scoped `VITE_ROMAX_GMAIL_FUNCTION_NAME`; bundle verificado. CI commit 8cbfca1 10/10 PASS, 22 pruebas Deno. Producción Edge v2 y Vercel `9117364a` sin cambios. Falta login manual del propietario en preview y primera sincronización real. No merge, no importación ni SQL.
+
+
+## R3-GMAIL.2.2 — interpretación de conversaciones
+Implementación en PR #132: lectura temporal de texto MIME en ventana de siete días, comparación de plazos, reconocimiento de propuestas, exclusión de promociones y política explícita de revisión/vinculación. Véase `docs/ROMAX_R3_GMAIL_2_2_CONVERSATION_INTERPRETATION.md`. CI pendiente; no merge, importación ni cambios Cloud.
+
+
+## R3-GMAIL.2.2.1 — correctivo QA
+Corregir detección de cotizaciones de alias ROMAX usando payload MIME completo, extracción de fechas de tablas HTML Outlook y exclusión de promociones con señales de lista + contenido. Incluye regresiones Makro, Cassinelli Trujillo y Samsung. Requiere CI completo y despliegue únicamente de `romax-gmail-connection-qa`; no merge ni cambios en producción.
+
+## Cierre R3-GMAIL.2.2.1 — 28-nov-2026
+
+QA real v3 confirmado por el propietario: Q01–Q08 PASS. CI del código probado 3c66e85: 10/10 checks y 34/34 pruebas Deno PASS. Logs QA v3 HTTP 200/204 corroboran ejecución, no contenido. Al cierre: 0 oportunidades Gmail, 0 adjuntos importados. PR #132 abierto Draft, sin merge. Edge productiva v2 intacta.
+
+## R3-GMAIL.3 — autorización
+
+D01–D12 aprobadas. PR independiente: 3.1 transacción, auditoría, ACL e idempotencia; 3.2 confirmación owner; 3.3 pruebas aisladas. Cloud, QA v4, merge y producción no autorizados. No importar correos reales sin confirmación expresa en la interfaz.
+
+## Replanning funcional — 28-nov-2026
+
+La primera oportunidad Gmail real fue confirmada intencional por el propietario; QA visual 8/8 y CI #133 40c8d08 PASS. Cloud homologado 20261128145232; falta resincronización real sin duplicado y merge autorizado. Se revisó matriz de 27 requisitos y reunión 27/11; el siguiente incremento propuesto es R3-SOL.1 (bandeja/ficha estructuradas de solicitudes), seguido por enriquecimiento revisable, adjuntos y asignación exclusiva. Reutilizar R1, R2 y R4-A; R2-E2 continúa en paralelo antes del motor económico R4-C. La ruta crítica anterior es histórica donde contradiga el nuevo plan. Ver [replanning funcional](ROMAX_FUNCTIONAL_REPLANNING_20261128.md). Solo documentación; ninguna implementación ni publicación de fuentes privadas.
+
+## R3-SOL.1 — diseño funcional 28-nov-2026
+
+P01–P12 aprobadas por propietario. Se documenta [contrato R3-SOL.1](ROMAX_R3_SOL_1_FUNCTIONAL_DESIGN.md): tabla y ficha de solo lectura, tabs registrados/Gmail, filtros y métricas sustentados en datos existentes, ruta privada, manual y análisis sin regresión; no agregar campos ficticios, migraciones ni permisos. SOL1-D01–D12 y QA S01–S24 pendientes de aprobación para implementar. PR #134 documental abierto; #132/#133 sin merge, resincronización real pendiente. No código, importaciones ni despliegues solicitados.
+
+## R3-SOL.1 — aprobación de implementación
+
+SOL1-D01–D12 aprobadas; rama feature/romax-r3-sol-1, PR funcional dependiente de #134. Alcance frontend, sin migraciones ni ampliación de permisos. Candidato sujeto a CI y QA visual; resincronización real #133 y merges continúan pendientes. No autorizar publicación productiva por esta aprobación.
+
+## R3-SOL.1D — aceptación funcional 28/11/2026
+
+QA visual aprobado por propietario (confirmación global, sin desglose individual). CI run 46160145444, 3/3 PASS, head abd9f89. Cloud 4 oportunidades (3 Gmail nuevas sin vincular, 1 manual en análisis vinculada), 3 auditorías concordantes, 3 mensajes y 3 hilos únicos; primera oportunidad conservada. QA v7 5 POST 200 y 5 OPTIONS 204; logs no prueban cada interacción. Cierre funcional; no merge ni producción. Siguiente: R3-SOL.2 diseño, sin escrituras Cloud.
+
+Ver [contrato de enriquecimiento](ROMAX_R3_SOL_2_ENRICHMENT_DESIGN.md), decisiones E01–E12 propuestas.
+
+## R3-SOL.2 — implementación candidata
+
+E01–E12 aprobadas; rama feature/romax-r3-sol-2, SQL solo GitHub, formulario de revisión, lectura Gmail dirigida y filtros de plazo. CI y cierre de brechas de trazabilidad pendientes; no Cloud, merge o producción.
+
+## R3-SOL.2 — Cierre funcional (28/11/2026)
+
+QA real confirmado por propietario y cotejado en Cloud: cinco oportunidades (cuatro Gmail con hilos/mensajes únicos y cuatro auditorías concordantes), una ficha enriquecida con versiones 1–3, cinco recibos (tres saved y dos unchanged), proyección vigente igual a v3; cuatro solicitudes anteriores con huella intacta. Resumen y plazo de fecha sin hora verificados: cinco entradas de evidencia privada, componentes del mismo evento, parser/fecha/mensaje conservados. Indicadores esperados al cierre: 1 por vencer, 4 sin plazo confirmado, 0 vencidas. QA persistencia 11/11 PASS; CI y security gate aprobados. Migración Cloud canónica 20261128164558; Edge QA v8, Vercel Preview. No merge ni producción; el cierre funcional no equivale a liberación general. Siguiente R3-GMAIL.4 / R3-SOL.4, diseño de adjuntos privados bajo demanda.
+
+Ver [R3-GMAIL.4 — contrato de adjuntos](ROMAX_R3_GMAIL_4_ATTACHMENTS_DESIGN.md), decisiones A01–A12 propuestas.
+
+## R3-GMAIL.4A — fundamento documental
+
+A01–A12 aprobadas; implementación candidata GitHub-only. Tabla existente ampliada, ACL de metadatos y registro service-only, auditoría y estados separados, prueba concurrente y CI. Cloud y descarga permanecen sin cambios; R3-GMAIL.4B espera cierre 4A.
+
+## Checkpoint vigente — 28/11/2026 (prevalece sobre estados históricos)
+
+R3-GMAIL.4A CI integral PASS en commit de código d5a7612e675972c6cec6214a40175bfabcc0dc28, run 46176658892: 41 archivos / 3018 pgTAP (50 nuevos), 38 Deno, 21 frontend, TypeScript sin nuevos diagnósticos, ESLint y Vite; concurrencia importación, revisión y documentos PASS. Asesores locales ejecutados, 0 ERROR, 11 WARN y 9 INFO; la nueva observación sobre tabla de auditoría privada sin políticas es intencional (denegación directa). Revisar alcance y ACL del candidato antes de cierre formal 4A. No hay migración Cloud 4A ni descarga real. PR #139 Draft.
+
+La ruta crítica aprobada es el replanning del 28/11 y el contrato de adjuntos A01–A12, no la secuencia histórica del 27/11. Estado y siguientes gates en [memoria de continuidad](ROMAX_CONTINUITY_20261128.md).
+
+
+### Checkpoint R3-GMAIL.4A — seguridad (28/11/2026)
+
+Revisión independiente del candidato GitHub/local `PASS_REPOSITORY_LOCAL`, sin bloqueantes SQL/ACL demostrados; CI run 46176658892 aprobado. PR #139 se conserva Draft y sin merge; 4A no aplicada en Cloud. Condiciones obligatorias para 4B: validar identidad del actor y pertenencia Gmail de cada mensaje/parte al hilo autorizado, sin descarga de binarios; 4C conserva validación binaria/escaneo/almacenamiento. Véase [informe de seguridad 4A](ROMAX_R3_GMAIL_4A_SECURITY_FINAL_REVIEW_20261128.md). Próximo hito con autorización independiente: R3-GMAIL.4B. No autorizar Cloud ni producción por este checkpoint.
+
+
+## R3-GMAIL.4B — detección dirigida
+
+Autorizado desarrollo GitHub-only sobre 4A con security review PASS_REPOSITORY_LOCAL. Edge descubre metadatos del hilo de oportunidad y registra vía RPC 4A, sin bajar binarios ni exponer IDs; CI pendiente. No Cloud, Gmail real, merge o producción. 4C requiere scanner y contrato de almacenamiento.
+
+
+## R3-GMAIL.4C — descarga segura (28/11)
+
+4B CI integral PASS; se inicia 4C.1 transporte a cuarentena, reservas y bucket privado, sin liberación ni descarga real. 4C.2 scanner autoalojado propuesto, validación profunda y reconciliación; 4C.3 acceso seguro tras veredicto. Migración candidata sólo GitHub, CI aislado. Sin cambios Cloud, merge o producción.
+
+
+## R3-GMAIL.4C.3 / 4D — excepción de piloto autorizada (28/11/2026)
+
+El usuario aprueba ClamAV pero lo difiere al backlog para operar el piloto asumiendo el riesgo. Modifica A07/A11 exclusivamente para permitir acceso explícito a originales no escaneados: estado separado released_unscanned, scan_status=pending, nunca available/clean; confirmación por cada descarga y auditoría. Owner ROMAX activo solamente (otros roles conservan lectura de metadata); acceso vía Edge autenticado, revalidación tenant/oportunidad, hash/tamaño del objeto, sin URL firmada, sin render inline; respuesta octet-stream attachment. Flags QA/prod separados OFF. Original permanece en ruta privada de cuarentena; sin promoción canónica ni overwrite. PDF/JPEG/PNG/TXT inicialmente elegibles; DOCX/XLSX se conservan pero no se liberan hasta validación estructural de contenedores (no se renuncia a esa garantía); MIME inline sigue metadata-only. Interfaz Documentos: detectar, selección acotada, guardar, estados reales, origen, fecha, aviso y confirmación de riesgo, descargar; contador registrado y fallback read-only si no hay migración. No análisis/extracción automática ni Cloud real. Backlog 4C.2: scanner autoalojado ClamAV, validación profunda, recuperación/reconciliación y liberación normal, revocar excepción cuando disponible. 4C.1 CI 46182661154 PASS (3049 pgTAP, 56 Deno, cuatro carreras y Storage HTTP real sintético). CI candidato pendiente; revisión seguridad y QA controlado antes de activar.
+
+
+## R3-GMAIL.4F — Cloud DDL activation (28/11/2026)
+
+Authorized explicitly by owner including recoverable backup verification waiver for this increment only. CI 46184300718 PASS on 85413c8 (3065 pgTAP, 58 Deno, four races, real local Storage HTTP). Three exact SQL blobs applied in order and canonical identifiers read from Cloud ledger: 20261128201434_romax_r3_gmail_4a_metadata, 20261128201443_romax_r3_gmail_4c1_quarantine, 20261128201453_romax_r3_gmail_4c3_unscanned_access. Rename only in current stacked branch; preserve exact blob bytes; reconcile ancestor filenames before merges. Postflight: 5 opportunities and 3 review rows identical full-row fingerprints, 4 import audits; 0 documents/events/attempts/objects. Private bucket 10 MiB, restrictive anon/auth Storage policy, 3 tables RLS, public RPCs invoker/service-only, safe view invoker, five sensitive columns denied to authenticated, immutable triggers enabled. No real Gmail reads/downloads. QA-only Edge deploy follows verification; production and merges unchanged. CI re-run for canonical rename required before general integration. Scanner backlog and explicit unscanned risk exception remain.
+
+
+## R3-GMAIL.4F.2 — Office pilot exception
+
+Owner explicitly authorized XLSX/DOCX unscanned download and deferred deep container validation and ClamAV. 4F real QA: two stored objects with matching attempt hash/size, PDF released and one access audited, XLSX quarantined, six attempts (four historical failures), zero active leases. Prior hotfix CI 46188010459 3/3 PASS. Additive migration extends only private unscanned access MIME allowlist; public service-only RPC, owner/tenant gates, explicit acknowledgement, object hash/size and audit unchanged. Edge and UI accept exact Office MIME types and force .xlsx/.docx extension; macro-enabled formats and generic ZIP remain denied. No inline rendering, automatic execution, extraction or rescan; use protected view and do not enable active content. Scan stays pending; no claim of structural or antivirus validation. QA-only activation authorized, no merge/production. New CI and authenticated Office download pending.
+
+
+## R3-GMAIL.4F.2 — Cloud activation
+
+CI 46188826642 3/3 PASS: 3077 pgTAP/42 files, 62 Deno, frontend, four concurrency gates and real local Storage HTTP. Exact SQL blob ce97a9f6d0029989b6e05f2b729125b8e18c7e1e applied and canonical ledger version 20261128205944. Postflight full-row fingerprints of opportunities, revisions and documents unchanged; 2 objects, 6 attempts, 16 audit events unchanged, private bucket, both release functions service-only, Office MIME allowlist enabled. Prior definition retained for function-only reversal. No new data or actual file reads. QA Edge update and authenticated Excel retry follow; production and merge unchanged. Deep validation and scanner remain backlog; do not treat MIME as proof of content safety.
+
+## Checkpoint vigente — R3-GMAIL.4F/4F.2 y siguiente 4E (28/11/2026)
+
+Cierre funcional piloto PASS: QA propietario 5/5, CI canonical 46189296140 3/3 PASS (head 556f643a), dos documentos/objetos privados concordantes con intentos exitosos (SHA-256 y tamaño registrados); ambos released_unscanned, scan pending. Tres accesos auditados por owner activo, dos transiciones de liberación, 19 eventos totales, seis intentos (cuatro fallidos históricos, dos conservados), cero duplicados y reservas activas. Cinco oportunidades, tres revisiones de enriquecimiento y cuatro auditorías Gmail intactas. Edge QA v17, Preview READY; producción Edge v11 y Vercel 9117364a sin promoción. Cuatro migraciones canónicas 20261128201434, 20261128201443, 20261128201453, 20261128205944. PR #142 sin merge; DOCX solo QA sintético. Escaneo ClamAV, validación profunda general y reconciliación de huérfanos permanecen backlog. La excepción de descarga manual no habilita procesamiento automático inseguro. Siguiente [diseño R3-GMAIL.4E](ROMAX_R3_GMAIL_4E_EXTRACTION_DESIGN.md), decisiones X01–X12 propuestas; sin código, migración, lectura de binarios, proveedor externo ni despliegue. El nuevo checkpoint prevalece sobre estados previos.
+
+
+## R3-GMAIL.4E.1 — approved contract and implementation candidate
+
+Owner approved X01–X12, no pending decisions; GitHub-only migration/tests/CI. Private extraction schema (jobs, runs, evidence_blocks, candidates, review_events, receipts), service-only write RPCs, auth.uid-scoped commercial read RPCs, tenant and owner checks, unique active document, short serialized state transactions, per-tenant/global pending/running limits (10/100 queued or running; 1/2 active leases), 120s lease and 3 attempts. Original source bound to successful private attempt, metadata/hash checked at DB boundary, actual bytes must be hashed by future broker. Results bounded/validated and immutable, explicit partial review, optimistic version and request receipts; no integration into analysis yet. Only current PDF/XLSX quarantine-backed pilot sources; clean canonical storage, Word/TXT, worker authentication/flags, sandbox, full cell/range validation and parser execution in later increments. No actual processing, Cloud, merge or prod. Candidate migration timestamp provisional (CLI not available in MCP editing session); CI pinned local Supabase. Tests and independent security review required before closure.
+
+
+## R3-GMAIL.4E.2 — isolated execution spike
+
+4E.1 CI 46190605894 PASS (3132 pgTAP, five concurrency gates). Implemented synthetic-only broker and ephemeral Docker probe with nonroot/no network/no credentials/read-only FS/resource and output caps; tests exercise actual container isolation on GitHub CI. No live adapter, parser or real document processing. Dedicated isolated Linux runner recommended, infrastructure approval and immutable production image pending. 4E.1 operational security hardening remains required before real activation. See [sandbox design](ROMAX_R3_GMAIL_4E2_SANDBOX.md). CI pending.
+
+
+## R3-GMAIL.4E.3A — lector XLSX restringido
+
+4E.2 CI 46191040734 4/4 PASS. Implemented a stdlib-only OOXML reader inside a separate synthetic Docker image; deterministic row/cell evidence, header mapping, decimal strings, formula text/cache only, hidden rows, merge, subtotal and hierarchy flags. Strict ZIP part allowlist, size/ratio/entry caps, XML DTD/entity rejection, no external relationships/active parts, no recalc. New broker profile only accepts generated fixture digest allowlist; nonblocking bounded stdin/stdout and independent output contract checks. No live adapter, UI, DB migration or actual documents. CI includes 16 new synthetic tests (12 reader/contract + 4 Docker/broker). Unsupported layouts or missing headers do not claim complete extraction; parser deliberately conservative, not general Office compatibility, no prices in candidates. Existing 4E.1 operational recovery and hosting gates remain. See [XLSX design](ROMAX_R3_GMAIL_4E3A_XLSX.md).
+
+
+## R3-GMAIL.4E.3B — lector PDF restringido
+
+4E.3A CI 46191722285 4/4 PASS. PDF synthetic reader uses pypdf 7.2.0 pinned wheel SHA-256 (PyPI 26/11/2026), offline image build; strict classic xref subset, rejects active objects, forms/annotations/embedded files, encrypted/unsafe files and bounded stream inflation. Literal page/block text and deterministic explicit heading candidates; table-like/unknown text is evidence only, partial coverage; image-only no_text, mixed pages partial. No OCR, no quantity inference or rendering, no real files/live adapters. Independent output contract and synthetic digest-only broker, 15 new tests in Docker. Production image/host and DB recovery gates remain. See [PDF design](ROMAX_R3_GMAIL_4E3B_PDF.md).
+
+
+## R3-GMAIL.4E.3C — Word/TXT extraction
+
+4E.3B CI 46192412607 4/4 PASS (48 accumulated sandbox/reader tests). Restricted DOCX and TXT readers reuse isolated synthetic broker, ZIP/XML guards and deterministic heading classifier. DOCX literal body paragraphs and table/row/cell/paragraph evidence; tables remain review-only; no invented page numbers. TXT UTF-8/BOM and UTF-16 BOM with physical line references, strict decoding; binary/control rejection. No Word engine, field execution or links; unsupported structures fail closed. Repository-only additive migration extends MIME and location contract and tests; no Cloud, real files, UI or deployment. 19 Python and 17 pgTAP new tests, CI pending. Legacy DOC, complex Word layouts, legacy text encodings, real compatibility and operational gates pending. See [design](ROMAX_R3_GMAIL_4E3C_TEXT.md).
+
+
+## R3-GMAIL.4E.4AB — consulta documental y centralizador
+
+4E.3C correctivo ea2ebfd qualified ambiguous SQL alias; CI 46193215400 pending at branch creation. UI read-only behind VITE_ROMAX_EXTRACTION_REVIEW_ENABLED=true (default OFF; ROMAX only); scoped authenticated read RPCs, per-document eligibility/status, paginated run generations, candidate provenance/decision and independent evidence-only blocks, safe React literal rendering. New read_evidence RPC with tenant/role scope and 50-row cap; no direct table access or operational actions. 6 frontend tests and 7 additional pgTAP assertions. No queue submission, worker polling/activation, review writes or analysis adoption until 4E.4C/D and operational gates. No Cloud, real documents, merge or production. Migration timestamp provisional (CLI unavailable). See [4E.4AB design](ROMAX_R3_GMAIL_4E4AB_REVIEW.md).
+
+## R3-GMAIL.4E.4C — candidato en revisión
+
+Los CI de 4E.3C [46193215400](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/actions/runs/46193215400) y 4E.4AB [46193354393](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/actions/runs/46193354393) aprobaron sus HEAD respectivos. [PR #150](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/pull/150) agrega revisión humana auditada en repositorio; su CI y QA funcional deben verificarse para el HEAD final. Flag apagado por defecto, sin migración Cloud ni análisis automático. Ver [contrato y limitaciones](ROMAX_R3_GMAIL_4E4C_PROPOSAL_REVIEW.md). ClamAV, validación profunda, huérfanos, recuperación de leases, alojamiento seguro y activación siguen pendientes; 4E.4D no iniciado.
+
+## Preparación Cloud de QA 4E.4C — parcial
+
+El propietario autorizó y se aplicaron las cuatro migraciones acumuladas de extracción en Cloud, con correspondencia de versiones y controles en [revisión 4E.4C](ROMAX_R3_GMAIL_4E4C_PROPOSAL_REVIEW.md). RLS y permisos privados verificados; datos anteriores sin cambios en las huellas comprobadas. Flag `true` únicamente para Preview de la rama 4E.4C y redeploy READY. Falta cargar el documento sintético al bucket privado, insertar el fixture controlado y comprobar RPC y QA visual; no se declara PREPARE PASS. Producción no se desplegó, motor inactivo, PR sin merge, 4E.4D no iniciado.
+
+## Fixture sintético 4E.4C preparado
+
+La oportunidad `QA-R3-GMAIL-4E4C` y dos ejecuciones sintéticas con cinco propuestas pendientes están registradas. El documento de 225 bytes existe en Storage privado; RPC con rol autorizado y controles transaccionales reversibles verificados. Los datos operativos anteriores conservan sus huellas. Falta comprobar el Preview autenticado y realizar QA por el propietario; ver [detalles y matriz](ROMAX_R3_GMAIL_4E4C_PROPOSAL_REVIEW.md). Sin motor, merge ni despliegue productivo.
+
+La oportunidad y ambas ejecuciones QA fueron visibles en el Preview autenticado; los cinco candidatos permanecen pendientes. Preparación técnica verificada; QA interactivo del propietario sigue pendiente. Ver [evidencia y matriz](ROMAX_R3_GMAIL_4E4C_PROPOSAL_REVIEW.md).

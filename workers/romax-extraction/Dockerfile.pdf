@@ -1,0 +1,11 @@
+# Synthetic PDF QA only. Wheel is hash-verified and staged by CI.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+WORKDIR /app
+COPY requirements.pdf.lock /app/
+COPY .qa-pdf-wheels/ /wheels/
+RUN python -m pip install --no-index --find-links=/wheels --require-hashes --no-deps --no-cache-dir -r /app/requirements.pdf.lock && rm -rf /wheels
+COPY --chown=0:0 probe.py pdf_reader.py pdf_entry.py /app/
+USER 65532:65532
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp
+ENTRYPOINT ["python","-I","-B","/app/pdf_entry.py"]
