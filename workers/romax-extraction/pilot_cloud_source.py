@@ -50,6 +50,7 @@ class ScopedCloudSource:
             or url.fragment or len(query) != 1 or query[0][0] != "token"
             or not TOKEN.fullmatch(query[0][1])):
             raise SourceError("invalid_url")
+        self._scope = (organization, opportunity, document, attempt)
         self._url, self._expiry, self.size, self.digest = signed_url, expires_at, size, digest
         self._opener = opener or urllib.request.build_opener(DenyRedirect())
         self._used = False

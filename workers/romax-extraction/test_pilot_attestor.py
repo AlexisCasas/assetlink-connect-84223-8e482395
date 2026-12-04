@@ -11,6 +11,7 @@ ORG="e4e10000-0000-4000-8000-000000000001"
 OP="e4e10000-0000-4000-8000-000000000004"
 DOC="e4e10000-0000-4000-8000-000000000010"
 ATTEMPT="e4e10000-0000-4000-8000-000000000020"
+LEASE="e4e10000-0000-4000-8000-000000000080"
 PATH=f"/storage/v1/object/sign/romax-request-attachments/quarantine/{ORG}/{OP}/{DOC}/{ATTEMPT}"
 URL=f"https://{PROJECT_HOST}{PATH}?token=synthetic-token"
 
@@ -46,19 +47,22 @@ class PilotAttestorTests(unittest.TestCase):
     def test_clean_object_is_scanned_before_receipt(self):
         data=b"synthetic benign object"
         receipts=[]
-        value=scan_selected(source(data),socket_path=self.socket,service_uid=self.uid,
+        value=scan_selected(source(data),lease=LEASE,socket_path=self.socket,service_uid=self.uid,
                             receipt_sink=lambda r: receipts.append(r) or "accepted")
         self.assertEqual(value,"accepted")
         self.assertEqual(len(receipts),1)
         self.assertEqual(receipts[0]["sha256"],hashlib.sha256(data).hexdigest())
         self.assertEqual(receipts[0]["size"],len(data))
+        self.assertEqual(receipts[0]["attempt"], ATTEMPT)
+        self.assertEqual(receipts[0]["lease"], LEASE)
+        self.assertEqual(receipts[0]["document"], DOC)
         self.assertNotIn("token",str(receipts))
 
     def test_malware_never_reaches_receipt_sink(self):
         data=b"X5O!P%@AP[4"+b"\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
         receipts=[]
         with self.assertRaises(AttestationError):
-            scan_selected(source(data),socket_path=self.socket,service_uid=self.uid,receipt_sink=receipts.append)
+            scan_selected(source(data),lease=LEASE,socket_path=self.socket,service_uid=self.uid,receipt_sink=receipts.append)
         self.assertEqual(receipts,[])
 
     def test_wrong_hash_redirect_and_reuse_fail_closed(self):
