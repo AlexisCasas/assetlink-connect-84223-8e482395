@@ -76,6 +76,32 @@ jobs:
       id-token: write
     timeout-minutes: 3
     steps:
+      # The first attempt deliberately stops after printing allowlisted claims.
+      # Rerun only this job after reconciling the policy; the login then executes.
+      - name: Inspect non-secret GitHub OIDC claims
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, sys, urllib.request
+          try:
+              request = urllib.request.Request(
+                  os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"],
+                  headers={"Authorization":"bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
+              with urllib.request.urlopen(request, timeout=10) as response:
+                  token = json.load(response)["value"]
+              payload = token.split(".")[1]
+              claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+              allowed = ("iss","aud","sub","repository","repository_id","repository_owner","ref","workflow_ref","job_workflow_ref")
+              print(json.dumps({key:claims[key] for key in allowed if key in claims},ensure_ascii=True))
+              del token, payload, claims
+          except Exception:
+              print("OIDC diagnostic failed; token and response withheld",file=sys.stderr)
+              sys.exit(1)
+          # Do not attempt the token exchange until the policy is reconciled.
+          if os.environ.get("GITHUB_RUN_ATTEMPT") == "1":
+              print("Diagnostic-only first attempt; authentication intentionally deferred.")
+              sys.exit(78)
+          PY
       - name: Verify short-lived Vercel registry authentication without publishing
         uses: vercel/vcr-action/login@768239251a1d0187eefddeb7d752d38169a89899
         with:
