@@ -1,17 +1,15 @@
-import { createHandler } from '../romax-gmail-connection-qa/handler.ts';
-import { createServiceClient, getAuthenticatedUser } from '../_shared/adminAuth.ts';
-
-// Fixed to the PR #152 branch alias; no wildcard and no production origin.
+// Dedicated preview origin. No Gmail, Storage, service-role or database access.
+// This endpoint is intentionally unavailable until least-privilege separation is reviewed.
 export const PILOT_QA_ORIGIN = 'https://one-facility-git-feature-romax-r3-2dbd33-alexiscasasrs-projects.vercel.app';
-const env = (name: string) => Deno.env.get(name) ?? '';
 export function createPilotQaHandler() {
-  const readEnv = (name: string) => name === 'ROMAX_GMAIL_APP_ORIGIN' ? PILOT_QA_ORIGIN
-    : name === 'ROMAX_GMAIL_IMPORT_ENABLED' ? env('ROMAX_GMAIL_QA_IMPORT_ENABLED')
-    : name === 'ROMAX_GMAIL_ENRICHMENT_ENABLED' ? env('ROMAX_GMAIL_QA_ENRICHMENT_ENABLED')
-    : name === 'ROMAX_GMAIL_ATTACHMENT_DISCOVERY_ENABLED' ? env('ROMAX_GMAIL_QA_ATTACHMENT_DISCOVERY_ENABLED')
-    : name === 'ROMAX_GMAIL_ATTACHMENT_QUARANTINE_ENABLED' ? env('ROMAX_GMAIL_QA_ATTACHMENT_QUARANTINE_ENABLED')
-    : name === 'ROMAX_GMAIL_ATTACHMENT_UNSCANNED_ENABLED' ? env('ROMAX_GMAIL_QA_ATTACHMENT_UNSCANNED_ENABLED')
-    : env(name);
-  return createHandler({ authenticate: getAuthenticatedUser, service: createServiceClient, request: fetch, readEnv },
-    new Set(['status','preview','confirm_import','enrichment_preview','save_enrichment','discover_attachments','quarantine_attachments','download_unscanned_attachment']));
+  return async (req: Request): Promise<Response> => {
+    const headers = { 'Access-Control-Allow-Origin': PILOT_QA_ORIGIN,
+      'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Vary': 'Origin',
+      'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+    if (req.headers.get('Origin') !== PILOT_QA_ORIGIN)
+      return new Response(JSON.stringify({error:'Origen no autorizado'}), {status:403,headers});
+    if (req.method === 'OPTIONS') return new Response(null,{status:204,headers});
+    return new Response(JSON.stringify({error:'Gmail QA no disponible'}),{status:503,headers});
+  };
 }

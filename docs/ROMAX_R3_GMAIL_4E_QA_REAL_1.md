@@ -67,4 +67,4 @@ Actions crea una instancia Supabase efímera, carga únicamente un TXT sintétic
 
 ### Origen separado para el Preview del piloto
 
-`romax-gmail-connection-pilot-qa` está restringida al alias estable del PR #152. Reutiliza las comprobaciones de propietario y las banderas de QA de Gmail; no admite conectar, desconectar ni modificar las credenciales OAuth. La función del PR anterior y la de producción conservan sus orígenes. La disponibilidad real requiere despliegue independiente y pruebas; el piloto documental permanece cerrado. Rollback: volver la variable Preview de la rama a `romax-gmail-connection-qa`, reconstruir el Preview y retirar la función nueva únicamente cuando ya no sea utilizada.
+El endpoint propuesto para PR #152 permanece sin desplegar y falla cerrado: solo responde al preflight del origen exacto y rechaza todas las acciones. No accede a Gmail, Storage ni service-role. Gmail QA aún no está operativo desde este origen; el PR anterior y producción no se modificaron. Ver [decisión serverless](./ROMAX_R3_GMAIL_4E_QA_REAL_1C_SERVERLESS.md).
