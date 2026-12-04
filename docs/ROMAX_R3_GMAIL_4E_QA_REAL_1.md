@@ -53,3 +53,8 @@ La migración aún no aplicada en Cloud añade una lista privada de organizació
 ## Recuperación idempotente de reintentos (en revisión)
 
 La migración no aplicada incorpora recibos inmutables de reintento vinculados a trabajo, lease y hash del resultado. En la misma transacción se registra el recibo y se vuelve a encolar; una repetición exacta devuelve la respuesta original sin volver a modificar la cola, incluso después de un nuevo claim. Un contenido diferente para el mismo lease se rechaza. Las pruebas pgTAP y del coordinador sintético deben pasar en CI; la ejecución real, el despliegue y la recuperación de procesos siguen deshabilitados.
+
+
+## Adaptador de transporte exclusivo de CI
+
+Una prueba usa el Storage y la cola reales de una instancia Supabase efímera en GitHub Actions con bytes sintéticos y credencial efímera de esa instancia. El adaptador rechaza cualquier origen distinto de 127.0.0.1; no es un cliente autorizado para Cloud ni habilita el piloto. Verifica la ruta de cuarentena, hash, claim, reintento y repetición exacta. Deben pasar CI y una revisión separada antes de diseñar credenciales restringidas y un adaptador operativo.

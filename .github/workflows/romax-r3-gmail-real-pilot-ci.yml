@@ -44,6 +44,8 @@ jobs:
           supabase --version
       - run: supabase start
       - run: supabase test db
+      - name: Local synthetic Storage and queue transport
+        run: bash scripts/qa/romax_local_transport.sh
       - name: Gmail import concurrent transaction QA (local only)
         run: bash scripts/qa/romax_gmail_import_concurrency.sh
       - name: SOL2 concurrent review QA (local only)
