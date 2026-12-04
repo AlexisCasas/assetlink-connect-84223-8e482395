@@ -18,3 +18,8 @@ References: [Sandbox prices](https://vercel.com/docs/sandbox/pricing), [custom i
 
 
 First candidate **failed** the mandatory high/critical vulnerability gate in [Actions 47274094464](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/actions/runs/47274094464); affected components include libcurl, glibc and ClamAV. It must not be published. The next CI also resolves a newer official Ubuntu base and tests GitHub-to-Vercel OIDC authentication without pushing an image. Synthetic image tests run even if the vulnerability gate fails, but the job remains failed and publishing is blocked. Scanner findings need triage against vendor advisories; no exclusions or severity downgrades are approved.
+
+
+The OIDC preflight [Actions 47274414106](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/actions/runs/47274414106) returned `Not authorized` and did not publish anything. A narrowly scoped Vercel Container Registry policy for the named repository, this exact workflow and feature branch is required. The available Vercel MCP tools do not expose OIDC policy management; do not use a long-lived token as a workaround.
+
+The next candidate uses the Ubuntu 26.04 base resolved to `sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd` in the CI discovery job, plus pinned ClamAV 1.5.4 and Python 3.14 package versions. This changes the candidate, not the high/critical vulnerability gate. The base and transitive packages remain subject to a full new scan; no inference of safety is made from the version number.
