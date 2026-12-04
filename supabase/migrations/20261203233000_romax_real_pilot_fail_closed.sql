@@ -134,3 +134,44 @@ BEGIN
  UPDATE romax_extract_private.jobs SET status=p_status,error_code=p_reason,lease_token=NULL,lease_until=NULL,finished_at=clock_timestamp() WHERE id=j.id;
  RETURN jsonb_build_object('run_id',r.id,'status',r.outcome,'unchanged',false);
 END $$;
+
+
+-- Pending review and not applied to Cloud: no application role may forge a
+-- scanner verdict. A separately reviewed trusted attestor is still required.
+CREATE TABLE romax_extract_private.scanner_attestations (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ attempt_id uuid NOT NULL REFERENCES romax_docs_private.download_attempts(id) ON DELETE RESTRICT,
+ source_hash text NOT NULL CHECK (source_hash ~ '^[0-9a-f]{64}$'),
+ size_bytes bigint NOT NULL CHECK (size_bytes BETWEEN 1 AND 10485760),
+ engine text NOT NULL CHECK (engine = 'ClamAV'),
+ signature_version text NOT NULL CHECK (length(signature_version) BETWEEN 1 AND 128),
+ scanned_at timestamptz NOT NULL,
+ expires_at timestamptz NOT NULL CHECK (expires_at > scanned_at AND expires_at <= scanned_at + interval '48 hours')
+);
+ALTER TABLE romax_extract_private.scanner_attestations ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON romax_extract_private.scanner_attestations FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER scanner_attestations_immutable BEFORE UPDATE OR DELETE ON romax_extract_private.scanner_attestations FOR EACH ROW EXECUTE FUNCTION romax_docs_private.deny_event_mutation();
+CREATE TRIGGER scanner_attestations_no_truncate BEFORE TRUNCATE ON romax_extract_private.scanner_attestations FOR EACH STATEMENT EXECUTE FUNCTION romax_docs_private.deny_event_mutation();
+
+CREATE OR REPLACE FUNCTION romax_extract_private.source(p_org uuid,p_op uuid,p_doc uuid)
+RETURNS jsonb LANGUAGE plpgsql SET search_path='' AS $$
+DECLARE d public.romax_opportunity_attachments%ROWTYPE; a romax_docs_private.download_attempts%ROWTYPE;
+BEGIN
+ SELECT * INTO d FROM public.romax_opportunity_attachments WHERE organization_id=p_org AND opportunity_id=p_op AND id=p_doc FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Access denied' USING ERRCODE='42501'; END IF;
+ IF d.source_system<>'gmail' OR d.availability_status NOT IN ('quarantined','released_unscanned') OR d.scan_status<>'pending'
+ OR d.processing_status<>'downloaded' OR d.restriction_code IS NOT NULL OR d.storage_path IS NOT NULL
+ OR d.checksum_sha256 IS NULL OR d.size_bytes IS NULL OR d.size_bytes NOT BETWEEN 1 AND 10485760
+ OR d.mime_type IS NULL OR d.mime_type NOT IN ('application/pdf','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.wordprocessingml.document','text/plain')
+ THEN RAISE EXCEPTION 'Source not eligible' USING ERRCODE='22023'; END IF;
+ SELECT * INTO a FROM romax_docs_private.download_attempts WHERE organization_id=p_org AND opportunity_id=p_op AND attachment_id=p_doc
+ AND state='quarantined' AND checksum_sha256=d.checksum_sha256 AND size_bytes=d.size_bytes ORDER BY created_at DESC,id LIMIT 1 FOR SHARE;
+ IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM storage.objects WHERE bucket_id='romax-request-attachments' AND name=a.object_path AND metadata->>'size'=d.size_bytes::text)
+ THEN RAISE EXCEPTION 'Source not available' USING ERRCODE='22023'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM romax_extract_private.scanner_attestations s
+  WHERE s.attempt_id=a.id AND s.source_hash=d.checksum_sha256 AND s.size_bytes=d.size_bytes
+  AND s.scanned_at<=clock_timestamp() AND s.expires_at>clock_timestamp()
+  AND s.scanned_at>clock_timestamp()-interval '48 hours')
+ THEN RAISE EXCEPTION 'Clean scanner attestation required' USING ERRCODE='22023'; END IF;
+ RETURN jsonb_build_object('attempt',a.id,'hash',d.checksum_sha256,'size',d.size_bytes,'mime',d.mime_type,'path',a.object_path);
+END $$;
