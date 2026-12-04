@@ -17,6 +17,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Build immutable-base candidate
+        id: build
         run: |
           set -euo pipefail
           docker build --platform linux/amd64 --iidfile /tmp/romax-image-id -t romax-vercel-candidate -f workers/romax-extraction/Dockerfile.vercel workers/romax-extraction
@@ -31,6 +32,7 @@ jobs:
           severity-cutoff: high
           output-format: table
       - name: Synthetic tests with ClamAV and network disabled
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           set -euo pipefail
           docker run --rm --network=none --memory=4g --memory-swap=4g --cpus=2 --pids-limit=128 \
@@ -53,5 +55,28 @@ jobs:
               python3 -m unittest -v test_clamav_integration test_image_synthetic
             '
       - name: Confirm pinned package versions
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           docker run --rm --network=none --entrypoint /bin/bash romax-vercel-candidate -c 'clamd --version; freshclam --version; python3 -c "import pypdf; print(\"pypdf\",pypdf.__version__)"'
+
+  inspect-newer-base:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Resolve official Ubuntu candidate and available ClamAV
+        run: |
+          set -euo pipefail
+          docker pull ubuntu:26.04
+          docker image inspect ubuntu:26.04 --format 'ubuntu-base={{index .RepoDigests 0}}'
+          docker run --rm ubuntu:26.04 bash -c 'apt-get update -qq && apt-cache policy clamav clamav-daemon clamav-freshclam'
+  verify-vcr-oidc:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 3
+    steps:
+      - name: Verify short-lived Vercel registry authentication without publishing
+        uses: vercel/vcr-action/login@768239251a1d0187eefddeb7d752d38169a89899
+        with:
+          team: team_L3xyguh5vtsdvJHJsjX4FLVR

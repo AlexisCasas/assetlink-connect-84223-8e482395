@@ -15,3 +15,6 @@ Do not register or retain the image until its compressed size, all applicable tr
 After publication by digest and before document handling, a separate follow-up must verify the image in an ephemeral Sandbox with network deny-all, no service credentials, no persistence, independent reader isolation, official signature freshness, EICAR, failures and cleanup. If any check fails, do not activate the pilot.
 
 References: [Sandbox prices](https://vercel.com/docs/sandbox/pricing), [custom images](https://vercel.com/docs/sandbox/concepts/images), [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions), [ClamAV signatures](https://docs.clamav.net/manual/Usage/SignatureManagement.html).
+
+
+First candidate **failed** the mandatory high/critical vulnerability gate in [Actions 47274094464](https://github.com/AlexisCasas/assetlink-connect-84223-8e482395/actions/runs/47274094464); affected components include libcurl, glibc and ClamAV. It must not be published. The next CI also resolves a newer official Ubuntu base and tests GitHub-to-Vercel OIDC authentication without pushing an image. Synthetic image tests run even if the vulnerability gate fails, but the job remains failed and publishing is blocked. Scanner findings need triage against vendor advisories; no exclusions or severity downgrades are approved.
