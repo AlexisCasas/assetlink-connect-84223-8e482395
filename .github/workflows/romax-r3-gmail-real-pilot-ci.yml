@@ -192,7 +192,7 @@ jobs:
           export ROMAX_QA_DOCX_IMAGE_ID=$(cat "$RUNNER_TEMP/romax-docx-iid")
           export ROMAX_QA_PDF_IMAGE_ID=$(cat "$RUNNER_TEMP/romax-pdf-iid")
           export ROMAX_QA_XLSX_IMAGE_ID=$(cat "$RUNNER_TEMP/romax-xlsx-iid")
-          sudo --preserve-env=ROMAX_CLAMD_SOCKET,ROMAX_CLAMD_UID,ROMAX_QA_TXT_IMAGE_ID,ROMAX_QA_DOCX_IMAGE_ID,ROMAX_QA_PDF_IMAGE_ID,ROMAX_QA_XLSX_IMAGE_ID python3 -m unittest -v test_clamav_integration.py test_qa_secure_pipeline.py test_qa_queue_bridge.py
+          sudo --preserve-env=ROMAX_CLAMD_SOCKET,ROMAX_CLAMD_UID,ROMAX_QA_TXT_IMAGE_ID,ROMAX_QA_DOCX_IMAGE_ID,ROMAX_QA_PDF_IMAGE_ID,ROMAX_QA_XLSX_IMAGE_ID python3 -m unittest -v test_clamav_integration.py test_qa_secure_pipeline.py test_qa_queue_bridge.py test_pilot_attestor.py
           test -z "$(docker ps -aq --filter name=romax-qa-)"
           test ! -f "$GITHUB_WORKSPACE/supabase/.temp/project-ref"
           supabase start --workdir "$GITHUB_WORKSPACE"
