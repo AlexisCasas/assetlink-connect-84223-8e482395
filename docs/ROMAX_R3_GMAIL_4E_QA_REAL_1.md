@@ -63,3 +63,8 @@ Una prueba usa el Storage y la cola reales de una instancia Supabase efímera en
 ## Cadena integrada en entorno desechable
 
 Actions crea una instancia Supabase efímera, carga únicamente un TXT sintético y ejecuta la cola, lectura de cuarentena, ClamAV real, contenedor aislado y persistencia de evidencia. El adaptador sigue restringido a 127.0.0.1; su credencial es exclusiva de CI. Esta prueba no habilita ni autoriza Cloud, no demuestra la seguridad de una credencial operativa y no sustituye una revisión de despliegue o de recuperación del host real.
+
+
+### Origen separado para el Preview del piloto
+
+`romax-gmail-connection-pilot-qa` está restringida al alias estable del PR #152. Reutiliza las comprobaciones de propietario y las banderas de QA de Gmail; no admite conectar, desconectar ni modificar las credenciales OAuth. La función del PR anterior y la de producción conservan sus orígenes. La disponibilidad real requiere despliegue independiente y pruebas; el piloto documental permanece cerrado. Rollback: volver la variable Preview de la rama a `romax-gmail-connection-qa`, reconstruir el Preview y retirar la función nueva únicamente cuando ya no sea utilizada.

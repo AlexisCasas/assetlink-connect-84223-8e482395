@@ -59,3 +59,7 @@ verify_jwt = false
 
 [functions.romax-gmail-connection-qa]
 verify_jwt = true
+
+# Dedicated PR #152 preview origin; never used by production.
+[functions.romax-gmail-connection-pilot-qa]
+verify_jwt = true
