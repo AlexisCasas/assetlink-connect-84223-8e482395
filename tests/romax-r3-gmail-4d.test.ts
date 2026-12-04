@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {canRetain,canDownloadUnscanned,documentStatus,documentFilename,selectionWithinLimit} from '../src/components/provider/romaxDocuments.ts';
 import type {Attachment} from '../src/components/provider/romaxRequestList.ts';
 const base:Attachment={id:'a',opportunity_id:'op',filename:'TDR.pdf',mime_type:'application/pdf',size_bytes:1024,processing_status:'detected',created_at:'2026-11-28',source_system:'gmail',source_locator_kind:'attachment_id',availability_status:'metadata_only',scan_status:'not_scanned'};
@@ -29,4 +30,12 @@ test('4D filename is forced to expected safe extension and strips path controls'
 test('4F.2 Office download preserves safe extensions',()=>{
  assert.equal(documentFilename({...base,filename:'Metrados.xlsx',mime_type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'Metrados.xlsx');
  assert.equal(documentFilename({...base,filename:'TDR.docx',mime_type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}),'TDR.docx');
+});
+
+
+test('4D unscanned download action and UI are QA-only in integration release',()=>{
+ const source=readFileSync(new URL('../src/components/provider/RequestDocuments.tsx',import.meta.url),'utf8');
+ assert.match(source,/unscannedQaOnly=import\.meta\.env\.VITE_ROMAX_GMAIL_FUNCTION_NAME==='romax-gmail-connection-qa'/);
+ assert.match(source,/action==='download'&&\(!unscannedQaOnly/);
+ assert.match(source,/owner&&unscannedQaOnly&&canDownloadUnscanned\(a\)/);
 });
