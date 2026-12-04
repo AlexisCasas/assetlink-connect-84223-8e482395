@@ -58,3 +58,8 @@ La migración no aplicada incorpora recibos inmutables de reintento vinculados a
 ## Adaptador de transporte exclusivo de CI
 
 Una prueba usa el Storage y la cola reales de una instancia Supabase efímera en GitHub Actions con bytes sintéticos y credencial efímera de esa instancia. El adaptador rechaza cualquier origen distinto de 127.0.0.1; no es un cliente autorizado para Cloud ni habilita el piloto. Verifica la ruta de cuarentena, hash, claim, reintento y repetición exacta. Deben pasar CI y una revisión separada antes de diseñar credenciales restringidas y un adaptador operativo.
+
+
+## Cadena integrada en entorno desechable
+
+Actions crea una instancia Supabase efímera, carga únicamente un TXT sintético y ejecuta la cola, lectura de cuarentena, ClamAV real, contenedor aislado y persistencia de evidencia. El adaptador sigue restringido a 127.0.0.1; su credencial es exclusiva de CI. Esta prueba no habilita ni autoriza Cloud, no demuestra la seguridad de una credencial operativa y no sustituye una revisión de despliegue o de recuperación del host real.

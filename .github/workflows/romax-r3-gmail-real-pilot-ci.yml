@@ -153,6 +153,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: "2.79.0"
       - name: Install ClamAV and official signatures
         run: |
           set -euo pipefail
@@ -171,7 +174,7 @@ jobs:
           printf 'DatabaseDirectory %s\nLocalSocket %s\nLocalSocketMode 600\nForeground yes\nUser clamav\nStreamMaxLength 12M\nMaxScanSize 40M\nMaxFileSize 10M\nMaxRecursion 10\nMaxFiles 1000\nAlertExceedsMax yes\nAlertEncrypted yes\n' /var/lib/clamav "$ROMAX_CLAMD_SOCKET" > "$RUNNER_TEMP/romax-clamd.conf"
           sudo clamd --config-file="$RUNNER_TEMP/romax-clamd.conf" &
           daemon=$!
-          trap 'kill "$daemon" 2>/dev/null || true; wait "$daemon" 2>/dev/null || true' EXIT
+          trap 'cd "$GITHUB_WORKSPACE"; supabase stop --no-backup >/dev/null 2>&1 || true; kill "$daemon" 2>/dev/null || true; wait "$daemon" 2>/dev/null || true' EXIT
           for i in $(seq 1 120); do
             sudo test -S "$ROMAX_CLAMD_SOCKET" && break
             kill -0 "$daemon" || exit 1
@@ -191,3 +194,6 @@ jobs:
           export ROMAX_QA_XLSX_IMAGE_ID=$(cat "$RUNNER_TEMP/romax-xlsx-iid")
           sudo --preserve-env=ROMAX_CLAMD_SOCKET,ROMAX_CLAMD_UID,ROMAX_QA_TXT_IMAGE_ID,ROMAX_QA_DOCX_IMAGE_ID,ROMAX_QA_PDF_IMAGE_ID,ROMAX_QA_XLSX_IMAGE_ID python3 -m unittest -v test_clamav_integration.py test_qa_secure_pipeline.py test_qa_queue_bridge.py
           test -z "$(docker ps -aq --filter name=romax-qa-)"
+          test ! -f "$GITHUB_WORKSPACE/supabase/.temp/project-ref"
+          supabase start --workdir "$GITHUB_WORKSPACE"
+          (cd "$GITHUB_WORKSPACE" && ROMAX_QA_CHAIN=1 bash scripts/qa/romax_local_transport.sh)
