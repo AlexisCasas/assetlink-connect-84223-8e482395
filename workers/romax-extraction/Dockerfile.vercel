@@ -1,0 +1,15 @@
+# Immutable base from the approved CI run; rebuild only with reviewed digest.
+FROM python@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    clamav=1.4.6+dfsg-0+deb12u1 \
+    clamav-daemon=1.4.6+dfsg-0+deb12u1 \
+    clamav-freshclam=1.4.6+dfsg-0+deb12u1 \
+    && rm -rf /var/lib/apt/lists/*
+COPY requirements.pdf.lock /app/requirements.pdf.lock
+RUN python3 -m pip install --no-cache-dir --require-hashes -r /app/requirements.pdf.lock
+# Signature update is build-time only; ClamAV verifies the official databases.
+RUN freshclam --stdout && chmod -R a+rX /var/lib/clamav
+RUN dpkg-query -W -f='${Package} ${Version}\n' > /usr/local/share/romax-dpkg-manifest.txt
+WORKDIR /app
+COPY broker.py clamav_guard.py xlsx_reader.py xlsx_fixtures.py pdf_reader.py pdf_fixtures.py text_reader.py text_fixtures.py test_clamav_integration.py test_image_synthetic.py /app/

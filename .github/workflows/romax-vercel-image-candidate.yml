@@ -1,0 +1,57 @@
+name: ROMAX Vercel image candidate
+on:
+  push:
+    branches: ["feature/romax-r3-gmail-4e-qa-real-1"]
+    paths:
+      - "workers/romax-extraction/**"
+      - ".github/workflows/romax-vercel-image-candidate.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-and-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build immutable-base candidate
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 --iidfile /tmp/romax-image-id -t romax-vercel-candidate -f workers/romax-extraction/Dockerfile.vercel workers/romax-extraction
+          docker image inspect romax-vercel-candidate --format 'candidate-id={{.Id}} size-bytes={{.Size}}'
+          test "$(docker image inspect romax-vercel-candidate --format '{{.Size}}')" -le 1073741824
+      - name: Scan image for high and critical vulnerabilities
+        uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2
+        with:
+          image: romax-vercel-candidate
+          grype-version: v0.122.1
+          fail-build: true
+          severity-cutoff: high
+          output-format: table
+      - name: Synthetic tests with ClamAV and network disabled
+        run: |
+          set -euo pipefail
+          docker run --rm --network=none --memory=4g --memory-swap=4g --cpus=2 --pids-limit=128 \
+            --entrypoint /bin/bash romax-vercel-candidate -c '
+              set -euo pipefail
+              mkdir -p /tmp/clamav
+              chown clamav:clamav /tmp/clamav
+              printf "DatabaseDirectory /var/lib/clamav\\nLocalSocket /tmp/clamav/clamd.sock\\nLocalSocketMode 600\\nForeground yes\\nUser clamav\\nStreamMaxLength 12M\\nMaxScanSize 40M\\nMaxFileSize 10M\\nMaxRecursion 10\\nMaxFiles 1000\\nAlertExceedsMax yes\\nAlertEncrypted yes\\n" > /tmp/clamd.conf
+              clamd --config-file=/tmp/clamd.conf &
+              daemon=$!
+              trap "kill $daemon 2>/dev/null || true; wait $daemon 2>/dev/null || true" EXIT
+              for i in $(seq 1 120); do
+                test -S /tmp/clamav/clamd.sock && break
+                kill -0 "$daemon"
+                sleep 1
+              done
+              test -S /tmp/clamav/clamd.sock
+              export ROMAX_CLAMD_SOCKET=/tmp/clamav/clamd.sock
+              export ROMAX_CLAMD_UID=$(id -u clamav)
+              python3 -m unittest -v test_clamav_integration test_image_synthetic
+            '
+      - name: Confirm pinned package versions
+        run: |
+          docker run --rm --network=none --entrypoint /bin/bash romax-vercel-candidate -c 'clamd --version; freshclam --version; python3 -c "import pypdf; print(\"pypdf\",pypdf.__version__)"'
