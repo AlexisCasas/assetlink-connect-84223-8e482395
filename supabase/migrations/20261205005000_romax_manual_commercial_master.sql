@@ -9,6 +9,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS commercial_client_contacts_tenant_email_manual
   ON public.commercial_client_contacts (organization_id, commercial_client_id, lower(btrim(email)))
   WHERE NULLIF(btrim(email),'') IS NOT NULL;
 
+CREATE UNIQUE INDEX IF NOT EXISTS commercial_client_contacts_tenant_nameless_email_manual_uniq
+  ON public.commercial_client_contacts (organization_id, commercial_client_id, coalesce(commercial_site_id,'00000000-0000-0000-0000-000000000000'::uuid), lower(btrim(full_name)))
+  WHERE NULLIF(btrim(email),'') IS NULL;
+
 GRANT INSERT (organization_id, business_name, legal_name, tax_id, commercial_code, notes)
   ON public.commercial_clients TO authenticated;
 GRANT INSERT (organization_id, commercial_client_id, site_name, site_code, country_code, region, city, district, address, notes)
