@@ -7,6 +7,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { OpportunityAnalysisHistory } from '@/components/provider/OpportunityAnalysisHistory';
+import { RomaxOpportunityQuotation } from './RomaxOpportunityQuotation';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -300,6 +301,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
         </div>
       </form>
       <OpportunityAnalysisHistory organizationId={organizationId} opportunityId={opportunityId} refreshKey={historyReload} />
+      {opportunityId && <RomaxOpportunityQuotation organizationId={organizationId} opportunityId={opportunityId} refreshKey={historyReload}/> }
     </div>
   );
 };
