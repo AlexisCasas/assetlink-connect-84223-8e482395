@@ -22,7 +22,12 @@ const roleNames:Record<Role,string>={
 };
 export function suggestHistoricalRole(line:CommercialQuoteLineItem,withinPricedGroup:boolean):Role {
  if(/^PDF 1\. PROPUESTA ECON.MICA; Grupo \d+(?:[, :]|$)/i.test(line.source_note??''))return 'priced_parent';
- if(withinPricedGroup) return /opci[oó]n|se opta por/i.test(line.source_note??'')||/si se opta por/i.test(line.description)?'alternative':'included_detail';
+ if(withinPricedGroup){
+  if(/opci[oó]n|se opta por/i.test(line.source_note??'')||/si se opta por/i.test(line.description))return 'alternative';
+  if(/sin precio visible|subpartida incluida|sin precio/i.test(line.source_note??'')&&line.line_total===null)return 'included_detail';
+  // Do not silently absorb a priced independent row or an ambiguous source into a global group.
+  return 'needs_review';
+ }
  if(line.line_total!==null&&line.quantity!==null&&line.unit_price!==null)return 'individually_priced';
  return 'needs_review';
 }
