@@ -48,6 +48,8 @@ type Analysis = {
   risks: unknown;
 };
 
+// Existing typed-adapter gap for ROMAX tables not present in generated types.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
 
 const emptyItem = (): AnalysisItem => ({
@@ -114,6 +116,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
         setRisks(toLines(analysis.risks).join('\n'));
         const itemResult = await db.from('romax_opportunity_analysis_items').select('id,item_type,description,quantity,unit_code,technical_specification,suggested_cost_item_id').eq('analysis_id', analysis.id).eq('organization_id', organizationId).order('created_at');
         if (itemResult.error) throw new Error(itemResult.error.message);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         setItems((itemResult.data ?? []).map((row: any) => ({
           id: row.id,
           item_type: row.item_type,
