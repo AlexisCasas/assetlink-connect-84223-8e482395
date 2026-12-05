@@ -12,6 +12,8 @@ on:
       - "src/components/provider/RequestExtraction.tsx"
       - "src/components/provider/ExtractionReview.tsx"
       - "tests/romax-r3-gmail-4e4c.test.ts"
+      - "tests/romax-commercial-master.test.ts"
+      - "src/components/provider/CommercialMasterCreate.tsx"
       - "scripts/qa/romax_gmail4e4c_concurrency.sh"
       - "src/components/provider/romaxExtraction.ts"
       - "src/components/provider/romaxExtractionApi.ts"
@@ -129,8 +131,8 @@ jobs:
           assert.equal(diagnostics.length,expected.length);
           expected.forEach((prefix,i)=>assert.ok(diagnostics[i].startsWith(prefix),diagnostics[i]));
           JS
-      - run: npx eslint src/components/provider/GmailConnectionPanel.tsx src/pages/GmailCallback.tsx src/components/provider/OpportunitiesView.tsx src/components/provider/RequestDetail.tsx src/components/provider/romaxRequestList.ts src/components/provider/RequestEnrichment.tsx src/components/provider/romaxEnrichment.ts src/components/provider/RequestDocuments.tsx src/components/provider/romaxDocuments.ts src/components/provider/RequestExtraction.tsx src/components/provider/ExtractionReview.tsx src/components/provider/romaxExtraction.ts src/components/provider/romaxExtractionApi.ts
-      - run: node --experimental-strip-types --test tests/romax-gmail-import-policy.test.ts tests/romax-r3-sol-1.test.ts tests/romax-r3-sol-2.test.ts tests/romax-r3-gmail-4d.test.ts tests/romax-r3-gmail-4e4ab.test.ts tests/romax-r3-gmail-4e4c.test.ts
+      - run: npx eslint src/components/provider/GmailConnectionPanel.tsx src/pages/GmailCallback.tsx src/components/provider/OpportunitiesView.tsx src/components/provider/RequestDetail.tsx src/components/provider/romaxRequestList.ts src/components/provider/RequestEnrichment.tsx src/components/provider/CommercialMasterCreate.tsx src/components/provider/romaxEnrichment.ts src/components/provider/RequestDocuments.tsx src/components/provider/romaxDocuments.ts src/components/provider/RequestExtraction.tsx src/components/provider/ExtractionReview.tsx src/components/provider/romaxExtraction.ts src/components/provider/romaxExtractionApi.ts
+      - run: node --experimental-strip-types --test tests/romax-gmail-import-policy.test.ts tests/romax-r3-sol-1.test.ts tests/romax-r3-sol-2.test.ts tests/romax-r3-gmail-4d.test.ts tests/romax-r3-gmail-4e4ab.test.ts tests/romax-r3-gmail-4e4c.test.ts tests/romax-commercial-master.test.ts
       - run: npm run build
 
   extraction-sandbox:
