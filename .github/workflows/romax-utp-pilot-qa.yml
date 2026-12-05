@@ -1,0 +1,27 @@
+name: ROMAX UTP local XLSX pilot QA
+on:
+  pull_request:
+    branches: ["productization/mvp"]
+    paths:
+      - "src/components/provider/romaxUtpPilotXlsx.ts"
+      - "src/components/provider/OpportunityAnalysisView.tsx"
+      - "tests/romax-utp-pilot-xlsx.test.ts"
+      - ".github/workflows/romax-utp-pilot-qa.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: node --experimental-strip-types --test tests/romax-utp-pilot-xlsx.test.ts
+      - run: npx eslint src/components/provider/romaxUtpPilotXlsx.ts src/components/provider/OpportunityAnalysisView.tsx
+      - run: npm run build
