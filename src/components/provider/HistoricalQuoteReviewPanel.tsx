@@ -136,13 +136,13 @@ export function HistoricalQuoteReviewPanel({organizationId,historyId,lines}:{
     {allowed&&<Button type="button" size="sm" variant="outline" onClick={()=>selectLine(line.id,role)}>{selected===line.id?'Cancelar':'Revisar / justificar'}</Button>}
     {selected===line.id&&draft&&<div className="space-y-3 rounded bg-muted/40 p-3">
       <label className="block text-sm font-medium">Clasificación
-       <Select value={draft.role} onValueChange={(v:Role)=>setDraft(p=>p?{...p,role:v,unitPrice:['included_detail','descriptive','alternative'].includes(v)?'':p.unitPrice,total:['included_detail','descriptive','alternative'].includes(v)?'':p.total}:p)}>
+       <Select value={draft.role} onValueChange={v=>setDraft(p=>p?{...p,role:v as Role,unitPrice:['included_detail','descriptive','alternative'].includes(v)?'':p.unitPrice,total:['included_detail','descriptive','alternative'].includes(v)?'':p.total}:p)}>
         <SelectTrigger className="mt-1"><SelectValue/></SelectTrigger>
         <SelectContent>{Object.entries(roleNames).map(([v,n])=><SelectItem key={v} value={v}>{n}</SelectItem>)}</SelectContent>
        </Select>
       </label>
       <label className="block text-sm font-medium">Revisión
-       <Select value={draft.state} onValueChange={(v:'confirmed'|'needs_review')=>setDraft(p=>p?{...p,state:v}:p)}>
+       <Select value={draft.state} onValueChange={v=>setDraft(p=>p?{...p,state:v as 'confirmed'|'needs_review'}:p)}>
         <SelectTrigger className="mt-1"><SelectValue/></SelectTrigger>
         <SelectContent><SelectItem value="confirmed">Confirmado con el PDF</SelectItem><SelectItem value="needs_review">Requiere aclaración</SelectItem></SelectContent>
        </Select>
