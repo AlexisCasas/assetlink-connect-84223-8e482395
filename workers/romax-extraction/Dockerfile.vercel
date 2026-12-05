@@ -1,0 +1,17 @@
+# Official Ubuntu base digest recorded in Actions; rebuild only after review.
+FROM ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    clamav=1.5.4+dfsg-0ubuntu0.26.04.1 \
+    clamav-daemon=1.5.4+dfsg-0ubuntu0.26.04.1 \
+    clamav-freshclam=1.5.4+dfsg-0ubuntu0.26.04.1 \
+    python3=3.14.3-0ubuntu2 python3.14=3.14.4-1ubuntu0.2 \
+    python3-pip=25.1.1+dfsg-1ubuntu2 ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY requirements.pdf.lock /app/requirements.pdf.lock
+RUN python3 -m pip install --break-system-packages --no-cache-dir --require-hashes -r /app/requirements.pdf.lock
+# Signature update is build-time only; ClamAV verifies the official databases.
+RUN freshclam --stdout && chmod -R a+rX /var/lib/clamav
+RUN dpkg-query -W -f='${Package} ${Version}\n' > /usr/local/share/romax-dpkg-manifest.txt
+WORKDIR /app
+COPY broker.py clamav_guard.py xlsx_reader.py xlsx_fixtures.py pdf_reader.py pdf_fixtures.py text_reader.py text_fixtures.py test_clamav_integration.py test_image_synthetic.py /app/

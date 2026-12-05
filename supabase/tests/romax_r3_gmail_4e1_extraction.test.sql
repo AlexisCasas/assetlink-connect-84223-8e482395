@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
-SELECT plan(80);
+SELECT plan(95);
 INSERT INTO auth.users(id,email) VALUES ('e4e10000-0000-4000-8000-000000000002','extract-owner@qa.invalid'),('e4e10000-0000-4000-8000-000000000003','extract-manager@qa.invalid'),('e4e10000-0000-4000-8000-000000000007','extract-outsider@qa.invalid');
 INSERT INTO public.organizations(id,name,organization_type,status) VALUES ('e4e10000-0000-4000-8000-000000000001','Synthetic extraction','provider_company','active'),('e4e10000-0000-4000-8000-000000000006','Synthetic foreign','provider_company','active');
 INSERT INTO public.organization_members(organization_id,user_id,role,is_active) VALUES ('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000002','owner',true),('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000003','manager',true),('e4e10000-0000-4000-8000-000000000006','e4e10000-0000-4000-8000-000000000007','owner',true);
@@ -16,9 +16,31 @@ SELECT ('e4e10000-0000-4000-8000-0000000000'||lpad((n+10)::text,2,'0'))::uuid,'e
  'quarantined','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',1024,now() FROM generate_series(10,13) n;
 INSERT INTO storage.objects(bucket_id,name,metadata) SELECT 'romax-request-attachments',object_path,jsonb_build_object('size',1024) FROM romax_docs_private.download_attempts WHERE organization_id='e4e10000-0000-4000-8000-000000000001' AND attachment_id<>'e4e10000-0000-4000-8000-000000000012';
 
+-- Synthetic database fixtures only: these are not scanner-generated verdicts.
+INSERT INTO romax_extract_private.scanner_attestations(attempt_id,source_hash,size_bytes,engine,signature_version,scanned_at,expires_at)
+SELECT id,checksum_sha256,size_bytes,'ClamAV','synthetic-test-only',now(),now()+interval '1 hour'
+FROM romax_docs_private.download_attempts WHERE organization_id='e4e10000-0000-4000-8000-000000000001';
+
 CREATE TEMP TABLE qa_extract(name text PRIMARY KEY,v jsonb);
 GRANT ALL ON qa_extract TO service_role,authenticated;
-SELECT is((SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='romax_extract_private' AND c.relkind='r' AND c.relrowsecurity),6::bigint,'all six extraction tables RLS');
+SELECT ok(NOT has_table_privilege('service_role','romax_extract_private.scanner_attestations','INSERT'),'service cannot forge scanner verdict');
+-- A separate eligible synthetic attachment has no matching clean scan.
+INSERT INTO public.romax_opportunity_attachments(id,organization_id,opportunity_id,source_system,source_message_id,source_attachment_id,source_locator_kind,source_received_at,source_direction,discovered_by,filename,mime_type,size_bytes,availability_status,processing_status,scan_status,checksum_sha256)
+SELECT 'e4e10000-0000-4000-8000-000000000017',organization_id,opportunity_id,source_system,source_message_id,'attestation-negative',source_locator_kind,source_received_at,source_direction,discovered_by,filename,mime_type,size_bytes,availability_status,processing_status,scan_status,checksum_sha256
+FROM public.romax_opportunity_attachments WHERE id='e4e10000-0000-4000-8000-000000000010';
+INSERT INTO romax_docs_private.download_attempts(id,organization_id,opportunity_id,attachment_id,actor_id,connection_at,lease_until,object_path,state,checksum_sha256,size_bytes,finished_at)
+SELECT 'e4e10000-0000-4000-8000-000000000027',organization_id,opportunity_id,'e4e10000-0000-4000-8000-000000000017',actor_id,connection_at,lease_until,replace(replace(object_path,'000000000010','000000000017'),'000000000020','000000000027'),state,checksum_sha256,size_bytes,finished_at
+FROM romax_docs_private.download_attempts WHERE id='e4e10000-0000-4000-8000-000000000020';
+INSERT INTO storage.objects(bucket_id,name,metadata) SELECT 'romax-request-attachments',object_path,jsonb_build_object('size',size_bytes) FROM romax_docs_private.download_attempts WHERE id='e4e10000-0000-4000-8000-000000000027';
+SELECT throws_ok($q$SELECT romax_extract_private.source('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004','e4e10000-0000-4000-8000-000000000017')$q$,'22023','Clean scanner attestation required','missing scan denied');
+INSERT INTO romax_extract_private.scanner_attestations(attempt_id,source_hash,size_bytes,engine,signature_version,scanned_at,expires_at)
+VALUES ('e4e10000-0000-4000-8000-000000000027',repeat('b',64),1024,'ClamAV','synthetic-test-only',now(),now()+interval '1 hour');
+SELECT throws_ok($q$SELECT romax_extract_private.source('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004','e4e10000-0000-4000-8000-000000000017')$q$,'22023','Clean scanner attestation required','wrong hash denied');
+INSERT INTO romax_extract_private.scanner_attestations(attempt_id,source_hash,size_bytes,engine,signature_version,scanned_at,expires_at)
+VALUES ('e4e10000-0000-4000-8000-000000000027',repeat('a',64),1024,'ClamAV','synthetic-test-only',now()-interval '2 hours',now()-interval '1 hour');
+SELECT throws_ok($q$SELECT romax_extract_private.source('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004','e4e10000-0000-4000-8000-000000000017')$q$,'22023','Clean scanner attestation required','expired scan denied');
+
+SELECT is((SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='romax_extract_private' AND c.relkind='r' AND c.relrowsecurity),9::bigint,'all nine extraction tables RLS');
 SELECT ok(NOT has_table_privilege('service_role','romax_extract_private.jobs','INSERT'),'service cannot bypass job RPC');
 SELECT ok(NOT has_table_privilege('authenticated','romax_extract_private.evidence_blocks','SELECT'),'no direct evidence access');
 SELECT ok(NOT has_function_privilege('authenticated','public.romax_extract_enqueue(uuid,uuid,uuid,uuid,text,text,uuid,boolean,boolean)','EXECUTE'),'enqueue service-only');
@@ -61,7 +83,10 @@ SELECT throws_ok($q$SELECT public.romax_extract_review('e4e10000-0000-4000-8000-
 SET LOCAL ROLE service_role;
 INSERT INTO qa_extract VALUES('l2',public.romax_extract_claim('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_extract WHERE name='j2')));
 SELECT is((public.romax_extract_finish('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_extract WHERE name='j2'),(SELECT (v->>'lease')::uuid FROM qa_extract WHERE name='l2'),'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','retry','timeout','[]'::jsonb,'[]'::jsonb))->>'status','queued','transient retry queued');
+SELECT is((public.romax_extract_finish('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_extract WHERE name='j2'),(SELECT (v->>'lease')::uuid FROM qa_extract WHERE name='l2'),'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','retry','timeout','[]'::jsonb,'[]'::jsonb))->>'unchanged','true','retry exact replay is idempotent');
+SELECT throws_ok($q$SELECT public.romax_extract_finish('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_extract WHERE name='j2'),(SELECT (v->>'lease')::uuid FROM qa_extract WHERE name='l2'),'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','retry','worker_error','[]'::jsonb,'[]'::jsonb)$q$,'40001',NULL,'retry changed payload rejected');
 INSERT INTO qa_extract VALUES('l2b',public.romax_extract_claim('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_extract WHERE name='j2')));
+SELECT is((public.romax_extract_finish('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_extract WHERE name='j2'),(SELECT (v->>'lease')::uuid FROM qa_extract WHERE name='l2'),'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','retry','timeout','[]'::jsonb,'[]'::jsonb))->>'unchanged','true','old retry replay does not disturb new lease');
 SELECT throws_ok($q$SELECT public.romax_extract_finish('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_extract WHERE name='j2'),(SELECT (v->>'lease')::uuid FROM qa_extract WHERE name='l2'),'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','partial','limit','[{"location":{"sheet":"Example","sheet_index":1,"cells":"B7:D7"},"excerpt":"Synthetic row"}]'::jsonb,'[{"kind":"item","evidence_ordinal":1,"proposal":{"description":"Synthetic item","quantity":"12","unit_raw":"und","flags":[]}}]'::jsonb)$q$,'40001',NULL,'stale lease fenced');
 INSERT INTO qa_extract VALUES('r2',public.romax_extract_finish('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_extract WHERE name='j2'),(SELECT (v->>'lease')::uuid FROM qa_extract WHERE name='l2b'),'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','partial','limit','[{"location":{"sheet":"Example","sheet_index":1,"cells":"B7:D7"},"excerpt":"Synthetic row"}]'::jsonb,'[{"kind":"item","evidence_ordinal":1,"proposal":{"description":"Synthetic item","quantity":"12","unit_raw":"und","flags":[]}}]'::jsonb));
 SELECT is((SELECT v->>'status' FROM qa_extract WHERE name='r2'),'partial','partial explicit');
@@ -80,7 +105,7 @@ SELECT is((SELECT count(*) FROM romax_extract_private.review_events WHERE run_id
 SELECT throws_ok($q$UPDATE romax_extract_private.runs SET reason='changed'$q$,'42501',NULL,'run immutable');
 SELECT throws_ok($q$DELETE FROM romax_extract_private.evidence_blocks$q$,'42501',NULL,'evidence immutable');
 SELECT throws_ok($q$UPDATE romax_extract_private.jobs SET status='queued' WHERE id=(SELECT (v->>'job_id')::uuid FROM qa_extract WHERE name='j1')$q$,'42501',NULL,'terminal job immutable');
-SELECT is((SELECT count(*) FROM public.romax_opportunity_attachments WHERE organization_id='e4e10000-0000-4000-8000-000000000001' AND availability_status='released_unscanned'),4::bigint,'source states untouched');
+SELECT is((SELECT count(*) FROM public.romax_opportunity_attachments WHERE organization_id='e4e10000-0000-4000-8000-000000000001' AND availability_status='released_unscanned'),5::bigint,'source states untouched including negative fixture');
 SELECT is((SELECT count(*) FROM public.romax_opportunity_analyses WHERE organization_id='e4e10000-0000-4000-8000-000000000001'),0::bigint,'no analysis automatic writes');
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','e4e10000-0000-4000-8000-000000000003',true);
@@ -91,6 +116,25 @@ SELECT throws_ok($q$SELECT public.romax_extract_read_candidates('e4e10000-0000-4
 RESET ROLE;
 INSERT INTO romax_extract_private.candidates(run_id,ordinal,evidence_ordinal,kind,proposal) VALUES((SELECT (v->>'run_id')::uuid FROM qa_extract WHERE name='r1'),2,1,'item','{"description":"Second synthetic item"}');
 SET LOCAL ROLE authenticated;
+SELECT ok(NOT has_function_privilege('anon','public.romax_extract_real_pilot_start(uuid,uuid,uuid)','EXECUTE'),'real pilot anonymous denied');
+SELECT throws_ok($q$SELECT public.romax_extract_real_pilot_start('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004','e4e10000-0000-4000-8000-000000000010')$q$,'42501',NULL,'real pilot manager denied');
+SELECT set_config('request.jwt.claim.sub','e4e10000-0000-4000-8000-000000000002',true);
+SELECT throws_ok($q$SELECT public.romax_extract_real_pilot_start('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004','e4e10000-0000-4000-8000-000000000010')$q$,'42501',NULL,'owner not allowlisted is denied');
+SELECT ok(NOT has_table_privilege('authenticated','romax_extract_private.real_pilot_allowlist','SELECT'),'allowlist has no direct authenticated read');
+RESET ROLE;
+INSERT INTO romax_extract_private.real_pilot_allowlist(organization_id,user_id,enabled,expires_at) VALUES('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000002',false,now()+interval '1 hour');
+SET LOCAL ROLE authenticated;
+SELECT throws_ok($q$SELECT public.romax_extract_real_pilot_start('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004','e4e10000-0000-4000-8000-000000000010')$q$,'42501',NULL,'disabled allowlist denied');
+RESET ROLE;
+UPDATE romax_extract_private.real_pilot_allowlist SET enabled=true,expires_at=now()-interval '1 second';
+SET LOCAL ROLE authenticated;
+SELECT throws_ok($q$SELECT public.romax_extract_real_pilot_start('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004','e4e10000-0000-4000-8000-000000000010')$q$,'42501',NULL,'expired allowlist denied');
+RESET ROLE;
+UPDATE romax_extract_private.real_pilot_allowlist SET expires_at=now()+interval '1 hour';
+SET LOCAL ROLE authenticated;
+SELECT throws_ok($q$SELECT public.romax_extract_real_pilot_start('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004','e4e10000-0000-4000-8000-000000000010')$q$,'55000','Real document pilot unavailable','real pilot owner fails closed');
+SELECT throws_ok($q$SELECT public.romax_extract_real_pilot_start('e4e10000-0000-4000-8000-000000000006','e4e10000-0000-4000-8000-000000000004','e4e10000-0000-4000-8000-000000000010')$q$,'42501',NULL,'real pilot cross-tenant denied');
+SELECT set_config('request.jwt.claim.sub','e4e10000-0000-4000-8000-000000000003',true);
 SELECT ok(NOT has_function_privilege('service_role','public.romax_extract_review(uuid,uuid,uuid,uuid,integer,integer,uuid,text,jsonb,boolean)','EXECUTE'),'legacy review retired');
 SELECT ok(NOT has_function_privilege('anon','public.romax_extract_review_human(uuid,uuid,uuid,integer,uuid,integer,integer,uuid,text,jsonb,text,boolean)','EXECUTE'),'anonymous denied');
 SELECT is((public.romax_extract_review_human('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000004','e4e10000-0000-4000-8000-000000000010',1,(SELECT (v->>'run_id')::uuid FROM qa_extract WHERE name='r1'),1,2,'e4e10000-0000-4000-8000-000000000090','accepted',NULL,NULL,false))->>'revision','3','C01 acceptance');

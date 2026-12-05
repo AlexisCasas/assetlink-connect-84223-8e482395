@@ -17,6 +17,11 @@ SELECT ('e4e10000-0000-4000-8000-0000000000'||lpad((n+10)::text,2,'0'))::uuid,'e
 INSERT INTO storage.objects(bucket_id,name,metadata) SELECT 'romax-request-attachments',object_path,jsonb_build_object('size',1024) FROM romax_docs_private.download_attempts WHERE organization_id='e4e10000-0000-4000-8000-000000000001' AND attachment_id<>'e4e10000-0000-4000-8000-000000000012';
 
 
+-- Synthetic database fixtures only: these are not scanner-generated verdicts.
+INSERT INTO romax_extract_private.scanner_attestations(attempt_id,source_hash,size_bytes,engine,signature_version,scanned_at,expires_at)
+SELECT id,checksum_sha256,size_bytes,'ClamAV','synthetic-test-only',now(),now()+interval '1 hour'
+FROM romax_docs_private.download_attempts WHERE organization_id='e4e10000-0000-4000-8000-000000000001';
+
 CREATE TEMP TABLE qa_text(name text PRIMARY KEY,v jsonb);
 GRANT ALL ON qa_text TO service_role,authenticated;
 SELECT ok(NOT has_function_privilege('authenticated','public.romax_extract_finish(uuid,uuid,uuid,uuid,text,text,text,jsonb,jsonb)','EXECUTE'),'finish remains service-only');
