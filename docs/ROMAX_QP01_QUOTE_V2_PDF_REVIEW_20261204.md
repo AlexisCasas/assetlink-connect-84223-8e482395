@@ -33,3 +33,15 @@ El análisis técnico original `a584cc2d-6212-445d-8195-394226ed38cc`, **V1**, t
 - CI de tipado/lint/build, PDF y controles de aprobación: pendiente hasta completar GitHub Actions.
 - QA de UI en Preview autenticado: cargar cotización V2, PDF de 2 páginas, no poder enviarla a revisión. Revisión de nueva versión con precios reales en QA controlado y rol permitido.
 - Merge a producción: no ejecutar hasta CI PASS + QA visual del flujo del nuevo módulo.
+
+
+## Ajuste UX aprobado — Expediente unificado en tres pestañas
+
+Mantener separados los modelos de datos de `romax_opportunity_analyses` y `romax_opportunity_quote_versions`, pero mostrar una sola navegación dentro de Oportunidades → Análisis de oportunidad:
+1. **Análisis técnico**: servicio, alcance, partidas, especificaciones, información faltante, Excel piloto y guardado de versiones técnicas. No muestra el editor de precios.
+2. **Cotización económica**: las mismas partidas **desde el análisis persistido** con precios unitarios y total, sin un segundo formulario técnico; guardar versión económica sigue siendo explícito.
+3. **PDF e historial**: versiones de cotización, PDF por snapshot y acciones de aprobación (solo versiones no simuladas); también historial/comparación de versiones técnicas.
+
+El nuevo `WorkspaceTab` es estado de navegación local y **no genera nuevas versiones al cambiar pestaña**. El componente de cotización permanece montado **una sola vez**, compartiendo edición e historial para no perder precios no guardados al navegar. Los modelos de datos, políticas RLS, RPC, totales, roles, simulación no aprobable y generación PDF siguen sin cambios.
+
+Validar en Preview autenticado el ciclo técnico → económico → PDF e historial → económico, confirmar que la V2 simulada permanece S/ 7,021 y que no se duplican partidas ni se generan versiones involuntarias. Verificar experiencia móvil y retorno al expediente. No fusionar hasta CI y QA visual de pestañas.
