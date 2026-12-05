@@ -4,7 +4,7 @@ export type QuoteSnapshot={id:string;version_number:number;quote_status:string;i
 type Identity={client:string;site:string;service:string;reference:string};
 const NAVY='#193f5d',PALE='#eaf2f8',MUTED='#536b7b';
 const styles=StyleSheet.create({
- page:{fontFamily:'Helvetica',fontSize:9,color:'#183246',paddingTop:34,paddingHorizontal:34,paddingBottom:35},
+ page:{fontFamily:'Helvetica',fontSize:9,color:'#183246',paddingTop:34,paddingHorizontal:34,paddingBottom:53},
  header:{borderBottom:'1 solid #b5cad8',paddingBottom:12,marginBottom:13},
  title:{fontSize:18,color:NAVY,fontFamily:'Helvetica-Bold',textAlign:'right'},
  small:{fontSize:8,color:MUTED,marginTop:4,textAlign:'right'},
@@ -40,14 +40,14 @@ export function RomaxQuotationPdf({quote,identity}:{quote:QuoteSnapshot;identity
   {section('2. ACLARACIONES TÉCNICAS',['Personal técnico calificado y herramientas acordes al servicio.','Medidas, material y sistema de fijación pendientes de confirmar en visita técnica.','Las 7 ubicaciones y cantidades provienen del análisis registrado en ROMAX.'])}
   {section('3. CONSIDERACIONES DE SEGURIDAD',['EPP y protecciones colectivas de acuerdo con la evaluación de riesgos.','SCTR, documentos SST y permisos aplicables al ingreso y ejecución.','Evaluar condiciones de acceso y riesgos de trabajo en balcones.'])}
   {section('4. SOPORTE DE GESTIÓN Y ENTREGA',['Coordinación de accesos y programación de trabajos.','Registro fotográfico del antes y después.','Informe técnico del trabajo realizado y conformidad de entrega.'])}
-  <Text style={styles.band}>5. RESUMEN ECONÓMICO</Text>
-  {[['Subtotal sin IGV',quote.subtotal],['IGV (18%)',quote.igv],['Total de la propuesta',quote.total]].map(([label,value])=><View key={String(label)} style={styles.sum}><Text>{String(label)}</Text><Text style={{fontFamily:'Helvetica-Bold'}}>{money(value as number|null)}</Text></View>)}
-  {mock&&<Text style={styles.warning}>PRECIOS FICTICIOS PARA QA. No representa una oferta comercial aprobada.</Text>}
-  <View style={styles.footer}><Text>ventas@romaxfm.com · ROMAX</Text><Text>Página 1 de 2</Text></View>
+  <View fixed style={styles.footer}><Text>ventas@romaxfm.com · ROMAX</Text><Text>Página 1 de 2</Text></View>
  </Page>
  <Page size="A4" style={styles.page}>
   <Text style={styles.mark}>ROMAX</Text>
   <View style={styles.header}><Text style={styles.title}>COTIZACIÓN | ROMAX</Text><Text style={styles.small}>Versión {quote.version_number} · {mock?'SIMULACIÓN':'BORRADOR COMERCIAL'}</Text></View>
+  <Text style={styles.band}>5. RESUMEN ECONÓMICO</Text>
+  {[['Subtotal sin IGV',quote.subtotal],['IGV (18%)',quote.igv],['Total de la propuesta',quote.total]].map(([label,value])=><View key={String(label)} style={styles.sum}><Text>{String(label)}</Text><Text style={{fontFamily:'Helvetica-Bold'}}>{money(value as number|null)}</Text></View>)}
+  {mock&&<Text style={styles.warning}>PRECIOS FICTICIOS PARA QA. No representa una oferta comercial aprobada.</Text>}
   {section('6. CONDICIONES COMERCIALES',[
    'Validez de oferta: 30 días (referencial, sujeto a aprobación).',
    'Forma de pago: por confirmar en revisión comercial.',
