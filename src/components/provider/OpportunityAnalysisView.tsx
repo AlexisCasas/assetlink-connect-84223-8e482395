@@ -150,7 +150,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
     if(!file.name.toLowerCase().endsWith('.xlsx')||file.size>5*1024*1024||file.size<100){setPilotError('Selecciona un XLSX válido de hasta 5 MiB.');return;}
     setPilotBusy(true);
     try{
-      const ExcelJS=await import('exceljs');
+      const {default:ExcelJS}=await import('exceljs');
       const workbook=new ExcelJS.Workbook();
       const bytes=new Uint8Array(await file.arrayBuffer());
       await workbook.xlsx.load(bytes as Parameters<typeof workbook.xlsx.load>[0]);
