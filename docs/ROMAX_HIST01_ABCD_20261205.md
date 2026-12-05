@@ -31,3 +31,13 @@ PDF: tres partidas globales valorizadas — Diagnóstico S/ 15,000, Trabajos de 
 - Migración Cloud: **solo tras CI**. Verificar 25 atestaciones, cero modificaciones a `commercial_quote_history` y 0 revisiones automáticas `confirmed`.
 - Preview QA: navegación, cálculo global y persistencia.
 - Merge/producción: después de gates y con rollback frontend. La confirmación de venta **no habilita** precios como tarifas vigentes.
+
+
+## Ajuste UX — doble estado por partida (solicitado 05/12/2026)
+El tipo estructural de una partida **no es** su revisión documental. En `Histórico → Ver detalle → Revisión de partidas históricas`, visualizar dos indicadores independientes:
+1. **Tipo de partida:** `Precio individual`, `Precio global`, `Incluida en precio global`, `Alternativa no acumulable`, `Solo descripción del alcance` o `Tipo por determinar`. Cuando no existe revisión humana, la pantalla lo identifica como sugerencia automática, no como dato confirmado.
+2. **Estado de revisión:** `Pendiente de validar` cuando hay tipo sugerido sin confirmación, `Requiere aclaración` si la información es insuficiente o una revisión humana así lo indica, y `Confirmada por el usuario` solo si se guardó un evento append-only `review_state=confirmed`.
+
+**Regla crítica:** una partida que la IA/heurística clasifica como `individually_priced` por tener cantidad, precio e importe **sigue pendiente de validar** hasta que un humano contraste el PDF y guarde la revisión. Las estadísticas de «pendientes» incluyen todas las partidas sin confirmación, no solo las ambiguas. Ejemplo `RMX-2026-0197`: las primeras tres partidas aparecen como `Precio individual + Pendiente de validar`; las otras cinco como `Tipo por determinar + Requiere aclaración`. En `RMX-2026-0209`, los padres globales y detalles incluidos también quedan pendientes de confirmación humana, aunque la sugerencia estructural sea fuerte.
+
+Este cambio **no introduce migraciones, no cambia importes, no actualiza automáticamente `review_state`, no altera las 25 ventas confirmadas**, ni fusiona la versión de trabajo. Se registra en PR #160 y se valida mediante CI específico, tests de presentación y QA en Preview.
