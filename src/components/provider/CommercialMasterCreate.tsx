@@ -18,7 +18,7 @@ const specs:Record<Kind,{table:string;label:string;required:Field;fields:[Field,
 const normalize=(value:string)=>value.trim().toLocaleLowerCase('es-PE');
 export default function CommercialMasterCreate({kind,organizationId,clientId,siteId,existing,onCreated}:{
  kind:Kind;organizationId:string;clientId?:string|null;siteId?:string|null;
- existing:{name:string;email?:string|null}[];onCreated:(id:string)=>Promise<void>;
+ existing:{name:string;email?:string|null;siteId?:string|null}[];onCreated:(id:string)=>Promise<void>;
 }){
  const [open,setOpen]=useState(false);
  const [values,setValues]=useState<Partial<Record<Field,string>>>({});
@@ -33,7 +33,7 @@ export default function CommercialMasterCreate({kind,organizationId,clientId,sit
   if((kind==='site'||kind==='contact')&&!clientId){setError('Selecciona primero un cliente.');return;}
   const email=(values.email??'').trim();
   if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){setError('El correo electrónico no es válido.');return;}
-  if(existing.some(item=>normalize(item.name)===normalize(required))){setError('Ya existe un registro con ese nombre. Selecciónalo en la lista.');return;}
+  if((kind!=='contact'||!email)&&existing.some(item=>normalize(item.name)===normalize(required)&&(kind!=='contact'||(item.siteId||null)===(siteId||null)))){setError('Ya existe un registro con ese nombre. Selecciónalo en la lista.');return;}
   if(kind==='contact'&&email&&existing.some(item=>item.email&&normalize(item.email)===normalize(email))){setError('Ese correo ya está registrado para este cliente.');return;}
   setSaving(true);setError('');
   try{
