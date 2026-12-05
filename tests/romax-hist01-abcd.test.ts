@@ -37,3 +37,22 @@ test('human review requires explicit reason and preserves original extraction',(
  assert.doesNotMatch(review,/\.update\(/);
  assert.match(history,/HistoricalQuoteReviewPanel/);
 });
+
+test('suggested line types stay pending until an explicit documentary review',()=>{
+ assert.match(review,/const needsReview=existing\?\.review_state!=='confirmed'/);
+ assert.match(review,/reviewLabel=existing\?\.review_state==='confirmed'/);
+ assert.match(review,/Confirmada por el usuario/);
+ assert.match(review,/Pendiente de validar/);
+ assert.match(review,/Requiere aclaración/);
+ assert.match(review,/Tipo por determinar/);
+ assert.match(review,/Precio individual/);
+ assert.match(review,/Precio global/);
+ assert.match(review,/Tipo sugerido automáticamente/);
+ assert.doesNotMatch(review,/role==='needs_review'\s*;\s*return\s*\{line,role,needsReview/);
+});
+test('one badge identifies value structure, another identifies review state',()=>{
+ assert.match(review,/<Badge variant="outline">\{roleNames\[role\]\}<\/Badge>/);
+ assert.match(review,/<Badge variant=\{reviewLabel==='Confirmada por el usuario'/);
+ assert.match(review,/pendientes de validación o aclaración/);
+ assert.match(review,/counted.filter\(x=>!x.needsReview\).length/);
+});
