@@ -16,9 +16,9 @@ type Role='priced_parent'|'included_detail'|'individually_priced'|'alternative'|
 type LineReview={id:string;line_id:string;line_role:Role;review_state:string;quantity_override:number|null;unit_override:string|null;unit_price_override:number|null;line_total_override:number|null;reason:string;reviewed_at:string};
 type Draft={role:Role;state:'confirmed'|'needs_review';quantity:string;unit:string;unitPrice:string;total:string;reason:string};
 const roleNames:Record<Role,string>={
- priced_parent:'Partida global valorizada',included_detail:'Incluida en precio global',
- individually_priced:'Partida valorizada individualmente',alternative:'Alternativa no acumulable',
- descriptive:'Solo descripción del alcance',needs_review:'Requiere revisar el PDF',
+ priced_parent:'Precio global',included_detail:'Incluida en precio global',
+ individually_priced:'Precio individual',alternative:'Alternativa no acumulable',
+ descriptive:'Solo descripción del alcance',needs_review:'Tipo por determinar',
 };
 export function suggestHistoricalRole(line:CommercialQuoteLineItem,withinPricedGroup:boolean):Role {
  if(/^PDF 1\. PROPUESTA ECON.MICA; Grupo \d+(?:[, :]|$)/i.test(line.source_note??''))return 'priced_parent';
@@ -74,8 +74,12 @@ export function HistoricalQuoteReviewPanel({organizationId,historyId,lines}:{
  const counted=useMemo(()=>lines.map(line=>{
   const existing=latest.get(line.id);
   const role=existing?.line_role??suggested.get(line.id)??'needs_review';
-  const needsReview=existing?existing.review_state!=='confirmed':role==='needs_review';
-  return {line,role,needsReview,reviewed:Boolean(existing)};
+  // Suggested classifications are NEVER equivalent to a human documentary verification.
+  const needsReview=existing?.review_state!=='confirmed';
+  const reviewLabel=existing?.review_state==='confirmed'?'Confirmada por el usuario'
+    :existing?.review_state==='needs_review'||role==='needs_review'?'Requiere aclaración'
+    :'Pendiente de validar';
+  return {line,role,needsReview,reviewed:Boolean(existing),reviewLabel};
  }),[lines,latest,suggested]);
  const pending=counted.filter(x=>x.needsReview);
  const rows=showAll?counted:pending;
@@ -119,16 +123,16 @@ export function HistoricalQuoteReviewPanel({organizationId,historyId,lines}:{
  return <Card>
   <CardHeader>
    <CardTitle className="text-base">Revisión de partidas históricas</CardTitle>
-   <CardDescription>La clasificación es una sugerencia, no una verificación automática. Un detalle incluido no debe sumar nuevamente al importe global. Las correcciones se guardan aparte sin modificar el PDF ni los datos extraídos.</CardDescription>
+   <CardDescription>Cada partida muestra dos datos independientes: tipo de partida (interpretación sugerida) y estado de revisión documental (confirmación humana). La venta ya está confirmada comercialmente, pero eso no verifica sus cifras. Los detalles incluidos no vuelven a sumar al precio global.</CardDescription>
   </CardHeader>
   <CardContent className="space-y-3">
    <div className="flex flex-wrap items-center justify-between gap-2">
-    <span className="text-sm">{loading?'Consultando…':pending.length+' por revisar de '+lines.length+' partidas'} · {latest.size} con revisión registrada</span>
+    <span className="text-sm">{loading?'Consultando…':pending.length+' pendientes de validación o aclaración de '+lines.length+' partidas'} · {counted.filter(x=>!x.needsReview).length} confirmadas · {latest.size} con revisión registrada</span>
     <Button type="button" variant="outline" size="sm" onClick={()=>setShowAll(v=>!v)}>{showAll?'Mostrar pendientes':'Ver todas'}</Button>
    </div>
    {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
-   {!loading&&rows.length===0&&<p className="text-sm text-muted-foreground">No hay partidas pendientes de revisión bajo la clasificación actual.</p>}
-   {rows.map(({line,role,needsReview,reviewed})=><div key={line.id} className="rounded border p-3 space-y-2">
+   {!loading&&rows.length===0&&<p className="text-sm text-muted-foreground">Todas las partidas tienen una revisión humana confirmada. Puedes consultar el historial con «Ver todas».</p>}
+   {rows.map(({line,role,reviewed,reviewLabel})=><div key={line.id} className="rounded border p-3 space-y-2">
     <div className="flex flex-wrap items-start justify-between gap-2">
      <div className="min-w-0 flex-1"><p className="font-medium text-sm">{line.description}</p><p className="text-xs text-muted-foreground">Orden {line.line_order} · PDF pág. {line.source_page} · {currency(line.line_total)} (original)</p>
       {latest.get(line.id)&&<div className="mt-2 space-y-1 rounded-md border p-2 text-xs">
@@ -141,7 +145,13 @@ export function HistoricalQuoteReviewPanel({organizationId,historyId,lines}:{
        ].filter(Boolean).join(' · ')||'Sin modificaciones de valores originales'}</p>
        <p className="text-muted-foreground">Eventos auditados: {reviews.filter(r=>r.line_id===line.id).length} · La fuente permanece intacta</p>
       </div>}</div>
-     <Badge variant={needsReview?'outline':'secondary'}>{roleNames[role]}{reviewed?' · Revisado':' · Sugerido'}</Badge>
+     <div className="flex flex-wrap items-center gap-2">
+      <Badge variant="outline">{roleNames[role]}</Badge>
+      <Badge variant={reviewLabel==='Confirmada por el usuario'?'secondary':'outline'}>
+       {reviewLabel}
+      </Badge>
+      {!reviewed&&<span className="text-xs text-muted-foreground">Tipo sugerido automáticamente</span>}
+     </div>
     </div>
     {allowed&&<Button type="button" size="sm" variant="outline" onClick={()=>selectLine(line.id,role)}>{selected===line.id?'Cancelar':'Revisar / justificar'}</Button>}
     {selected===line.id&&draft&&<div className="space-y-3 rounded bg-muted/40 p-3">
@@ -154,7 +164,7 @@ export function HistoricalQuoteReviewPanel({organizationId,historyId,lines}:{
       <label className="block text-sm font-medium">Revisión
        <Select value={draft.state} onValueChange={v=>setDraft(p=>p?{...p,state:v as 'confirmed'|'needs_review'}:p)}>
         <SelectTrigger className="mt-1"><SelectValue/></SelectTrigger>
-        <SelectContent><SelectItem value="confirmed">Confirmado con el PDF</SelectItem><SelectItem value="needs_review">Requiere aclaración</SelectItem></SelectContent>
+        <SelectContent><SelectItem value="confirmed">Confirmada por el usuario (contrastada con PDF)</SelectItem><SelectItem value="needs_review">Requiere aclaración</SelectItem></SelectContent>
        </Select>
       </label>
       <p className="text-xs text-muted-foreground">Deja vacío un campo si no necesitas corregir el valor extraído. Nunca se inventa una cantidad o precio.</p>
