@@ -130,7 +130,17 @@ export function HistoricalQuoteReviewPanel({organizationId,historyId,lines}:{
    {!loading&&rows.length===0&&<p className="text-sm text-muted-foreground">No hay partidas pendientes de revisión bajo la clasificación actual.</p>}
    {rows.map(({line,role,needsReview,reviewed})=><div key={line.id} className="rounded border p-3 space-y-2">
     <div className="flex flex-wrap items-start justify-between gap-2">
-     <div className="min-w-0 flex-1"><p className="font-medium text-sm">{line.description}</p><p className="text-xs text-muted-foreground">Orden {line.line_order} · PDF pág. {line.source_page} · {currency(line.line_total)} (original)</p></div>
+     <div className="min-w-0 flex-1"><p className="font-medium text-sm">{line.description}</p><p className="text-xs text-muted-foreground">Orden {line.line_order} · PDF pág. {line.source_page} · {currency(line.line_total)} (original)</p>
+      {latest.get(line.id)&&<div className="mt-2 space-y-1 rounded-md border p-2 text-xs">
+       <p><strong>Última revisión:</strong> {latest.get(line.id)?.reason}</p>
+       <p><strong>Correcciones registradas:</strong> {[
+        latest.get(line.id)?.quantity_override!==null?'Cantidad '+latest.get(line.id)?.quantity_override:null,
+        latest.get(line.id)?.unit_override?'Unidad '+latest.get(line.id)?.unit_override:null,
+        latest.get(line.id)?.unit_price_override!==null?'P. unitario '+currency(latest.get(line.id)?.unit_price_override??null):null,
+        latest.get(line.id)?.line_total_override!==null?'Importe '+currency(latest.get(line.id)?.line_total_override??null):null,
+       ].filter(Boolean).join(' · ')||'Sin modificaciones de valores originales'}</p>
+       <p className="text-muted-foreground">Eventos auditados: {reviews.filter(r=>r.line_id===line.id).length} · La fuente permanece intacta</p>
+      </div>}</div>
      <Badge variant={needsReview?'outline':'secondary'}>{roleNames[role]}{reviewed?' · Revisado':' · Sugerido'}</Badge>
     </div>
     {allowed&&<Button type="button" size="sm" variant="outline" onClick={()=>selectLine(line.id,role)}>{selected===line.id?'Cancelar':'Revisar / justificar'}</Button>}
