@@ -34,7 +34,8 @@ test('PDF follows ROMAX seven-section template and uses saved snapshot totals',(
 test('three-tab workspace preserves distinct analysis/quotation models and a single active navigation',()=>{
  assert.match(workspace,/type WorkspaceTab = 'technical' \| 'economic' \| 'history'/);
  assert.match(workspace,/role="tablist"/);
- for(const id of ['technical','economic','history'])assert.match(workspace,new RegExp("romax-tab-"+id));
+ assert.match(workspace,/id=\{`romax-tab-\$\{id\}`\}/);
+ for(const label of ['1. Análisis técnico','2. Cotización económica','3. PDF e historial'])assert.ok(workspace.includes(label));
  assert.match(workspace,/hidden=\{workspaceTab!=='technical'\}/);
  assert.match(workspace,/hidden=\{workspaceTab!=='history'\}/);
  assert.equal((workspace.match(/<RomaxOpportunityQuotation /g)||[]).length,1);
