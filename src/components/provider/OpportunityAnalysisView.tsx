@@ -15,6 +15,7 @@ import { Textarea } from '@/components/ui/textarea';
 import {parseUtpPilotWorkbook,stripXlsxCommentsForPilot,type UtpPilotExtraction} from './romaxUtpPilotXlsx';
 
 type Props = { opportunityId?: string };
+type WorkspaceTab = 'technical' | 'economic' | 'history';
 
 type Opportunity = {
   id: string;
@@ -86,6 +87,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [historyReload, setHistoryReload] = useState(0);
+  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('technical');
   const [pilotPreview,setPilotPreview] = useState<UtpPilotExtraction|null>(null);
   const [pilotBusy,setPilotBusy] = useState(false);
   const [pilotAcknowledged,setPilotAcknowledged] = useState(false);
@@ -244,7 +246,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
             <ArrowLeft className="mr-2 h-4 w-4" />Volver a oportunidades
           </Button>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight">Análisis técnico</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">Expediente de cotización</h1>
             {latestAnalysis && <Badge variant="default">Versión {latestAnalysis.version_number} · {latestAnalysis.status === 'draft' ? 'Borrador vigente' : latestAnalysis.status === 'ready_for_review' ? 'En revisión' : 'Histórica'}</Badge>}
             {opportunity?.status && <Badge variant="outline">Oportunidad: {opportunity.status === 'in_analysis' ? 'En análisis' : opportunity.status === 'new' ? 'Nueva' : opportunity.status}</Badge>}
           </div>
@@ -253,6 +255,28 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
         <Button variant="outline" onClick={() => void loadData()} disabled={loading}><RefreshCw className="mr-2 h-4 w-4" />Actualizar</Button>
       </header>
 
+      <nav aria-label="Etapas del expediente" className="rounded-lg border bg-card p-2">
+        <div role="tablist" aria-label="Etapas de la cotización" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {([
+            ['technical','1. Análisis técnico'],
+            ['economic','2. Cotización económica'],
+            ['history','3. PDF e historial'],
+          ] as const).map(([id,label])=>(
+            <Button key={id} type="button" role="tab" id={`romax-tab-${id}`}
+              aria-controls={`romax-panel-${id}`} aria-selected={workspaceTab===id}
+              variant={workspaceTab===id?'default':'ghost'} onClick={()=>setWorkspaceTab(id)}
+              className="justify-center whitespace-normal text-center">
+              {label}
+            </Button>
+          ))}
+        </div>
+        <p className="px-2 pt-2 text-xs text-muted-foreground">
+          {workspaceTab==='technical'?'Define el alcance y las cantidades sin asignar precios.'
+            :workspaceTab==='economic'?'Valoriza las partidas del último análisis guardado; los cambios generan versiones económicas.'
+            :'Consulta versiones técnicas y económicas, genera el PDF y gestiona su revisión comercial.'}
+        </p>
+      </nav>
+      <section id="romax-panel-technical" role="tabpanel" aria-labelledby="romax-tab-technical" hidden={workspaceTab!=='technical'} className="space-y-5">
       {pilotAllowed&&<Card><CardHeader><CardTitle className="text-base">Piloto UTP · extraer Excel local</CardTitle><CardDescription>La imagen de cuarentena no se descarga aquí. Selecciona el requerimiento original o la matriz preliminar UTP Lima Norte desde tu equipo. Lectura local sin antivirus previa, solo en este expediente. No se envía el archivo a un servidor ni se guarda automáticamente el análisis.</CardDescription></CardHeader><CardContent className="space-y-3"><Input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={pilotBusy||saving} onChange={event=>{void readPilotXlsx(event.target.files?.[0]);event.target.value='';}} />{pilotBusy&&<p role="status">Leyendo Excel…</p>}{pilotError&&<p role="alert" className="text-sm text-destructive">{pilotError}</p>}{pilotPreview&&<div className="space-y-2 rounded border p-3"><p className="font-medium">Propuesta de extracción · {pilotPreview.quantity} mallas · {pilotPreview.rooms.length} ubicaciones</p><ul className="list-disc pl-5 text-sm">{pilotPreview.rooms.map(room=><li key={room}>{room} — 1 malla provisional</li>)}</ul><p className="text-xs text-amber-800 dark:text-amber-300">La distribución de 1 malla por ubicación es una hipótesis. No hay dimensiones, especificaciones exactas ni precios. Se reemplazarán las partidas del borrador actual, sin guardar hasta tu confirmación posterior.</p><label className="flex gap-2 text-sm"><input type="checkbox" checked={pilotAcknowledged} onChange={e=>setPilotAcknowledged(e.target.checked)} />He contrastado las 7 ubicaciones y revisaré las cantidades antes de guardar.</label><Button type="button" disabled={!pilotAcknowledged||saving} onClick={applyPilotDraft}>Cargar 7 partidas en borrador</Button></div>}</CardContent></Card>}
       <form className="space-y-5" onSubmit={saveAnalysis}>
         <Card>
@@ -300,8 +324,11 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
           <Button type="submit" disabled={saving || loading}><Save className="mr-2 h-4 w-4" />{saving ? 'Guardando…' : 'Guardar análisis'}</Button>
         </div>
       </form>
-      <OpportunityAnalysisHistory organizationId={organizationId} opportunityId={opportunityId} refreshKey={historyReload} />
-      {opportunityId && <RomaxOpportunityQuotation organizationId={organizationId} opportunityId={opportunityId} refreshKey={historyReload}/> }
+      </section>
+      <section id="romax-panel-history" role="tabpanel" aria-labelledby="romax-tab-history" hidden={workspaceTab!=='history'} className="space-y-5">
+        <OpportunityAnalysisHistory organizationId={organizationId} opportunityId={opportunityId} refreshKey={historyReload} />
+      </section>
+      {opportunityId && <RomaxOpportunityQuotation organizationId={organizationId} opportunityId={opportunityId} refreshKey={historyReload} activeTab={workspaceTab}/> }
     </div>
   );
 };
