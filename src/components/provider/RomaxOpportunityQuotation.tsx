@@ -8,12 +8,12 @@ import {Card,CardHeader,CardTitle,CardDescription,CardContent} from '@/component
 import {downloadQuotationPdf,type QuoteSnapshot} from './RomaxQuotationPdf';
 
 type Item={id:string;description:string;quantity:number;unit_code:string};
-type Props={opportunityId:string;organizationId:string;refreshKey:number};
+type Props={opportunityId:string;organizationId:string;refreshKey:number;activeTab:'technical'|'economic'|'history'};
 // Quote tables and functions are not yet in the generated database types.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db=supabase as any;
 const money=(n:number|null)=>n===null?'No definido':new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN'}).format(n);
-export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshKey}:Props){
+export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshKey,activeTab}:Props){
  const {currentMembership}=useAuth();
  const {toast}=useToast();
  const [quotes,setQuotes]=useState<QuoteSnapshot[]>([]);
@@ -76,12 +76,13 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
   finally{setWorking(false);}
  };
  if(!canEdit)return null;
- return <Card>
-  <CardHeader><CardTitle className="text-base">Cotización económica · ROMAX</CardTitle>
-   <CardDescription>PDF corporativo basado en las partidas guardadas; versiones independientes del análisis técnico. Las simulaciones no pueden aprobarse.</CardDescription>
+ return <Card className={activeTab==='technical'?'hidden':''}>
+  <CardHeader><CardTitle className="text-base">{activeTab==='history'?'PDF e historial de cotizaciones':'Cotización económica · ROMAX'}</CardTitle>
+   <CardDescription>{activeTab==='history'?'Descarga documentos por versión y revisa estados comerciales. El análisis técnico tiene su historial independiente.':'Valoriza las partidas del análisis técnico guardado. Cada modificación crea una versión económica sin duplicar las partidas de origen.'}</CardDescription>
   </CardHeader>
   <CardContent className="space-y-4">
    {loading?<p role="status">Cargando cotizaciones…</p>:<>
+    <section id="romax-panel-economic" role="tabpanel" aria-labelledby="romax-tab-economic" hidden={activeTab!=='economic'} className="space-y-4">
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={simulated} onChange={e=>setSimulated(e.target.checked)}/>Precios simulados (no aprobables)</label>
     <div className="space-y-2">
      {items.map((row,i)=><div key={row.id} className="grid gap-2 rounded-md border p-2 sm:grid-cols-[1fr_82px_130px]">
@@ -93,7 +94,9 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
     <div className="rounded-md bg-muted/40 p-3 text-sm">Subtotal: {money(subtotal)} · IGV (18%): {money(Math.round(subtotal*18)/100)} · <strong>Total: {money(subtotal+Math.round(subtotal*18)/100)}</strong></div>
     <Button type="button" disabled={working||!valid} onClick={()=>void act('save')}>Guardar nueva versión</Button>
     <p className="text-xs text-muted-foreground">Los importes se recalculan en Supabase; guardar no modifica las versiones técnicas ni envía PDF al cliente.</p>
-    <h3 className="font-semibold">Historial y aprobación comercial</h3>
+    </section>
+    <section id="romax-panel-history-quotes" aria-label="Versiones económicas y PDF" hidden={activeTab!=='history'} className="space-y-3">
+    <h3 className="font-semibold">Versiones económicas, documentos y aprobación</h3>
     {quotes.length===0&&<p className="text-sm">Sin cotizaciones registradas.</p>}
     {quotes.map(row=><div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
      <div><strong>V{row.version_number}</strong> · {row.is_simulation?'Simulación':'Precio real por revisar'} · {row.quote_status}<p className="text-xs text-muted-foreground">{money(row.total)}</p></div>
@@ -106,6 +109,7 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
       </>}
      </div>
     </div>)}
+    </section>
    </>}
    {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
   </CardContent>
