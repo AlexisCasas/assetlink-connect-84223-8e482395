@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import {parseUtpPilotWorkbook,type UtpPilotExtraction} from './romaxUtpPilotXlsx';
 
 type Props = { opportunityId?: string };
 
@@ -82,6 +83,12 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [historyReload, setHistoryReload] = useState(0);
+  const [pilotPreview,setPilotPreview] = useState<UtpPilotExtraction|null>(null);
+  const [pilotBusy,setPilotBusy] = useState(false);
+  const [pilotAcknowledged,setPilotAcknowledged] = useState(false);
+  const [pilotError,setPilotError] = useState('');
+  const UTP_PILOT_ID='8491ae33-d8c3-4e74-9615-49361640e1fb';
+  const pilotAllowed=opportunityId===UTP_PILOT_ID&&currentMembership?.role==='owner';
 
   const loadData = useCallback(async () => {
     if (!organizationId || !authorized || !opportunityId) return;
@@ -136,6 +143,31 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
   useEffect(() => { void loadData(); }, [loadData]);
 
   const validItems = useMemo(() => items.filter((item) => item.description.trim()), [items]);
+
+  const readPilotXlsx=async(file:File|undefined)=>{
+    setPilotPreview(null);setPilotAcknowledged(false);setPilotError('');
+    if(!file)return;
+    if(!file.name.toLowerCase().endsWith('.xlsx')||file.size>5*1024*1024||file.size<100){setPilotError('Selecciona un XLSX válido de hasta 5 MiB.');return;}
+    setPilotBusy(true);
+    try{
+      const ExcelJS=await import('exceljs');
+      const workbook=new ExcelJS.Workbook();
+      const bytes=new Uint8Array(await file.arrayBuffer());
+      await workbook.xlsx.load(bytes as Parameters<typeof workbook.xlsx.load>[0]);
+      setPilotPreview(parseUtpPilotWorkbook(workbook));
+    }catch(error){setPilotError(error instanceof Error?error.message:'No se pudo interpretar el Excel.');}
+    finally{setPilotBusy(false);}
+  };
+  const applyPilotDraft=()=>{
+    if(!pilotPreview||!pilotAcknowledged||!pilotAllowed)return;
+    setRequestedService(pilotPreview.requestedService);
+    setScope(pilotPreview.scope);
+    setMissingInformation(pilotPreview.missing.join('\n'));
+    setTechnicalConsiderations(pilotPreview.considerations.join('\n'));
+    setItems(pilotPreview.rooms.map(room=>({item_type:'service',description:'Reemplazo de malla de hilo - '+room,quantity:'1',unit_code:'und',technical_specification:'Ubicación: '+room+'. Dimensiones, material y anclajes por verificar. Hipótesis 1 malla por ubicación; '+pilotPreview.source, suggested_cost_item_id:''})));
+    setPilotPreview(null);setPilotAcknowledged(false);
+    toast({title:'Partidas cargadas en el borrador',description:'Revisa las 7 cantidades antes de pulsar Guardar análisis; no se ha guardado nada aún.'});
+  };
 
   const updateItem = (index: number, patch: Partial<AnalysisItem>) => {
     setItems((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item));
@@ -216,6 +248,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
         <Button variant="outline" onClick={() => void loadData()} disabled={loading}><RefreshCw className="mr-2 h-4 w-4" />Actualizar</Button>
       </header>
 
+      {pilotAllowed&&<Card><CardHeader><CardTitle className="text-base">Piloto UTP · extraer Excel local</CardTitle><CardDescription>La imagen de cuarentena no se descarga aquí. Selecciona manualmente el Excel original de UTP Lima Norte en tu equipo. Lectura local sin antivirus previa, solo en este expediente. No se envía el archivo a un servidor ni se guarda automáticamente el análisis.</CardDescription></CardHeader><CardContent className="space-y-3"><Input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={pilotBusy||saving} onChange={event=>{void readPilotXlsx(event.target.files?.[0]);event.target.value='';}} />{pilotBusy&&<p role="status">Leyendo Excel…</p>}{pilotError&&<p role="alert" className="text-sm text-destructive">{pilotError}</p>}{pilotPreview&&<div className="space-y-2 rounded border p-3"><p className="font-medium">Propuesta de extracción · {pilotPreview.quantity} mallas · {pilotPreview.rooms.length} ubicaciones</p><ul className="list-disc pl-5 text-sm">{pilotPreview.rooms.map(room=><li key={room}>{room} — 1 malla provisional</li>)}</ul><p className="text-xs text-amber-800 dark:text-amber-300">La distribución de 1 malla por ubicación es una hipótesis. No hay dimensiones, especificaciones exactas ni precios. Se reemplazarán las partidas del borrador actual, sin guardar hasta tu confirmación posterior.</p><label className="flex gap-2 text-sm"><input type="checkbox" checked={pilotAcknowledged} onChange={e=>setPilotAcknowledged(e.target.checked)} />He contrastado las 7 ubicaciones y revisaré las cantidades antes de guardar.</label><Button type="button" disabled={!pilotAcknowledged||saving} onClick={applyPilotDraft}>Cargar 7 partidas en borrador</Button></div>}</CardContent></Card>}
       <form className="space-y-5" onSubmit={saveAnalysis}>
         <Card>
           <CardHeader>
