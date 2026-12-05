@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-const migration=readFileSync(new URL('../supabase/migrations/20261205230900_romax_hist01_sales_and_line_reviews.sql',import.meta.url),'utf8');
+const migration=readFileSync(new URL('../supabase/migrations/20261205231437_romax_hist01_sales_and_line_reviews.sql',import.meta.url),'utf8');
 const review=readFileSync(new URL('../src/components/provider/HistoricalQuoteReviewPanel.tsx',import.meta.url),'utf8');
 const history=readFileSync(new URL('../src/components/provider/CommercialQuoteHistoryView.tsx',import.meta.url),'utf8');
 test('business sale attestation is independent from document values',()=>{
