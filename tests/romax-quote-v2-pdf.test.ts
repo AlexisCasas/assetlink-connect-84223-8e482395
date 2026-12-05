@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 const sql=readFileSync(new URL('../supabase/migrations/20261204000001_romax_quote_versions_pdf_review.sql',import.meta.url),'utf8');
 const pdf=readFileSync(new URL('../src/components/provider/RomaxQuotationPdf.tsx',import.meta.url),'utf8');
 const ui=readFileSync(new URL('../src/components/provider/RomaxOpportunityQuotation.tsx',import.meta.url),'utf8');
+const workspace=readFileSync(new URL('../src/components/provider/OpportunityAnalysisView.tsx',import.meta.url),'utf8');
 test('quotation snapshots are isolated, versioned, RLS-protected and simulations cannot be approved',()=>{
  assert.match(sql,/UNIQUE \(organization_id,opportunity_id,version_number\)/);
  assert.match(sql,/ENABLE ROW LEVEL SECURITY/);
@@ -28,4 +29,26 @@ test('PDF follows ROMAX seven-section template and uses saved snapshot totals',(
  assert.match(pdf,/quote\.igv/);
  assert.match(pdf,/quote\.total/);
  assert.match(pdf,/SIMULACIÓN - NO EMITIR/);
+});
+
+test('three-tab workspace preserves distinct analysis/quotation models and a single active navigation',()=>{
+ assert.match(workspace,/type WorkspaceTab = 'technical' \| 'economic' \| 'history'/);
+ assert.match(workspace,/role="tablist"/);
+ for(const id of ['technical','economic','history'])assert.match(workspace,new RegExp("romax-tab-"+id));
+ assert.match(workspace,/hidden=\{workspaceTab!=='technical'\}/);
+ assert.match(workspace,/hidden=\{workspaceTab!=='history'\}/);
+ assert.equal((workspace.match(/<RomaxOpportunityQuotation /g)||[]).length,1);
+ assert.equal((workspace.match(/<OpportunityAnalysisHistory /g)||[]).length,1);
+ assert.match(ui,/activeTab:'technical'\|'economic'\|'history'/);
+ assert.match(ui,/hidden=\{activeTab!=='economic'\}/);
+ assert.match(ui,/hidden=\{activeTab!=='history'\}/);
+ assert.match(ui,/className=\{activeTab==='technical'\?'hidden':''\}/);
+});
+test('only the economic tab edits unit prices and only document tab shows PDF history',()=>{
+ const economic=ui.indexOf('id="romax-panel-economic"');
+ const history=ui.indexOf('id="romax-panel-history-quotes"');
+ assert.ok(economic>0&&history>economic);
+ assert.ok(ui.indexOf("act('save')",economic)<history);
+ assert.ok(ui.indexOf("downloadQuotationPdf(row,identity)",history)>history);
+ assert.ok(ui.indexOf("act('approve',row)",history)>history);
 });
