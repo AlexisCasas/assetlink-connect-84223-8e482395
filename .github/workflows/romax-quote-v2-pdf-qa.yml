@@ -8,6 +8,7 @@ on:
       - "src/components/provider/RomaxOpportunityQuotation.tsx"
       - "src/components/provider/OpportunityAnalysisView.tsx"
       - "tests/romax-quote-v2-pdf.test.ts"
+      - "tests/romax-quote-pdf-render.test.mjs"
       - ".github/workflows/romax-quote-v2-pdf-qa.yml"
   workflow_dispatch:
 permissions:
@@ -25,5 +26,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --experimental-strip-types --test tests/romax-quote-v2-pdf.test.ts
+      - run: node tests/romax-quote-pdf-render.test.mjs
       - run: npx eslint src/components/provider/RomaxQuotationPdf.tsx src/components/provider/RomaxOpportunityQuotation.tsx src/components/provider/OpportunityAnalysisView.tsx
       - run: npm run build
