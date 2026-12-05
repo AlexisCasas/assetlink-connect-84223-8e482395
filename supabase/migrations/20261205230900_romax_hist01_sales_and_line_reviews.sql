@@ -64,7 +64,10 @@ CREATE INDEX hist01_reviews_latest_idx
  ON public.commercial_quote_line_reviews(organization_id,history_id,line_id,reviewed_at DESC,id DESC);
 ALTER TABLE public.commercial_quote_line_reviews ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.commercial_quote_line_reviews FROM PUBLIC,anon,authenticated;
-GRANT SELECT,INSERT ON public.commercial_quote_line_reviews TO authenticated;
+GRANT SELECT ON public.commercial_quote_line_reviews TO authenticated;
+-- Restricted insert columns prevent clients from forging reviewer identity, timestamps or IDs.
+GRANT INSERT (organization_id,history_id,line_id,line_role,review_state,quantity_override,unit_override,unit_price_override,line_total_override,reason)
+ ON public.commercial_quote_line_reviews TO authenticated;
 CREATE POLICY hist01_reviews_read ON public.commercial_quote_line_reviews
  FOR SELECT TO authenticated USING (public.is_organization_member(organization_id));
 CREATE POLICY hist01_reviews_insert ON public.commercial_quote_line_reviews
