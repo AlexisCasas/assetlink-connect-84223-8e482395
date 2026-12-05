@@ -27,7 +27,8 @@ try{
  };
  const identity={client:'Universidad Tecnológica del Perú (UTP)',site:'Lima Norte - Lima',
   service:'Servicio correctivo de reemplazo de 7 mallas de hilo en balcones de Torre B',reference:'SC-0000157486-2026'};
- const buffer=await pdf(React.createElement(RomaxQuotationPdf,{quote,identity})).toBuffer();
+ const blob=await pdf(React.createElement(RomaxQuotationPdf,{quote,identity})).toBlob();
+ const buffer=Buffer.from(await blob.arrayBuffer());
  const binary=buffer.toString('latin1');
  const pageCount=(binary.match(/\/Type\s*\/Page\b/g)||[]).length;
  if(pageCount!==2)throw Error('ROMAX PDF page regression: expected exactly 2 pages, got '+pageCount);
