@@ -46,8 +46,28 @@ El ocultamiento sigue siendo heurístico:
 
 Por eso la revisión humana 30/30 sigue siendo obligatoria.
 
-## 5. Pendiente
+## 5. QA de privacidad posterior al despliegue (03D.4)
 
-1. Autorización para fusionar y desplegar `romax-gmail-ai-shadow` (el digest cambia, así que las revisiones locales deben rehacerse).
-2. Repetir el QA de privacidad hasta 30/30.
-3. Autorización expresa para activar `ROMAX_AI_SHADOW_SEND_ENABLED` y ejecutar Gemini.
+`romax-gmail-ai-shadow` v6 desplegada con la máscara de 03D.3 (código desplegado = repositorio; 23/23 pruebas pasan sobre el código desplegado). Etiquetas intactas (30, misma huella), 0 predicciones, 0 uso de IA, 9 oportunidades sin cambio, `verify_jwt` activo, `ROMAX_AI_SHADOW_SEND_ENABLED` sin tocar.
+
+Revisión en producción de los 30 correos con el contenido enmascarado:
+
+| Medida | Antes (v5) | Después (v6) |
+| --- | --- | --- |
+| Correos con nombres de personas visibles | 5 de 30 (#2, #4, #13, #20, #25) | 1 de 30 (#25) |
+| Correos, enlaces, teléfonos de 9 dígitos visibles | 0 | 0 |
+| Referencias `SC-…` / `RMX-…` conservadas | sí | sí |
+| Alertas orientativas de la pantalla | 13 | 15 |
+
+Los correos #2, #4, #13 y #20 quedaron limpios. En el #25 queda un nombre completo en tres cabeceras `Cc`: la cabecera se partió con un salto de línea en medio del nombre y la regla de contexto solo unía palabras con espacio. También se comprobó que no quedan nombres de pila conocidos sueltos en ningún otro correo.
+
+**Corrección 03D.4:** nueva regla en `maskContactContext` para dos o tres palabras capitalizadas separadas por salto de línea, tras `,` `;` `:` o inicio de línea y antes de `<[correo]>` o `[telefono]`. Respeta las áreas y empresas (`NOT_A_NAME`, marcas de sociedad). Pruebas sintéticas con nombres inventados.
+
+Veredicto QA: **no concluyente hasta desplegar 03D.4 y repetir el QA**. No se confirmó ninguna revisión de privacidad.
+
+## 6. Pendiente
+
+1. Autorización para fusionar 03D.4 y desplegar de nuevo solo `romax-gmail-ai-shadow` (el digest cambia otra vez).
+2. Repetir el QA de privacidad hasta 30/30 sin fugas.
+3. Confirmar facturación activa de Gemini, alcance autorizado por ROMAX y autorización expresa para activar `ROMAX_AI_SHADOW_SEND_ENABLED` y ejecutar Gemini.
+4. Fijar `ROMAX_AI_SMOKE_ENABLED=false` (la función de humo responde 503 por falta de secreto, pero el interruptor aparece activo).
