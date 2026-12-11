@@ -154,9 +154,24 @@ Deno.test({ name: "shadow evaluation, end to end", sanitizeOps: false, sanitizeR
     await call("label", { item_id: item.id, intent, should_create: intent === "quote_request" });
   }
   // 5. AI runs after all blind labels, answering with counters only.
-  const first = await call("classify", { run_id: pilot });
-  equal(Object.keys(first).sort(), ["classified", "deferred", "paused", "remaining"], "no results leaked");
-  for (let left = first.remaining; left > 0;) left = (await call("classify", { run_id: pilot })).remaining;
+  const preview = await call("item", { item_id: items[0].id });
+  const missing = await raw("classify", { run_id: pilot, item_id: items[0].id });
+  equal([missing.status, missing.body.error], [403, "privacy_review_required"], "digest required");
+  const stale = await raw("classify", { run_id: pilot, item_id: items[0].id, review_digest: "0".repeat(64) });
+  equal([stale.status, stale.body.error], [409, "privacy_content_changed"], "stale digest rejected");
+  equal(sentToModel.length, 0, "no transmission on stale approval");
+  const source = mails.find((m) => preview.messages.some((v: { subject: string }) => v.subject === m.subject))!;
+  const original = source.body;
+  source.body += " New synthetic content.";
+  const changed = await raw("classify", { run_id: pilot, item_id: items[0].id, review_digest: preview.review_digest });
+  equal([changed.status, changed.body.error], [409, "privacy_content_changed"], "changed Gmail payload rejected");
+  equal(sentToModel.length, 0, "no transmission on changed content");
+  source.body = original;
+  for (const item of items) {
+    const reviewed = await call("item", { item_id: item.id });
+    const result = await call("classify", { run_id: pilot, item_id: item.id, review_digest: reviewed.review_digest });
+    equal(Object.keys(result).sort(), ["classified", "deferred", "paused", "remaining"], "no results leaked");
+  }
   if (sentToModel.some((t) => t.includes("987654321") || t.includes("contacto@"))) throw new Error("unmasked text reached the model");
   equal((await raw("report", { run_id: pilot })).status, 409, "no report before reveal");
 
