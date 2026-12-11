@@ -14,7 +14,7 @@ export type Payload =
   | {
     action: "create" | "link" | "alert" | "exclude"; reason: string; intent: string | null;
     classifier_version: string; evidence: { messageId: string; excerpt: string }[]; references: string[];
-    source: { subject: string; sender: string; received_at: string; snippet: string };
+    source: { subject: string; sender: string; own_sent: boolean; received_at: string; snippet: string };
   };
 export type ApplyResult = { outcome: "applied" | "retry" | "noop" | "lease_lost"; action?: string; reason?: string };
 export type Deps = {
@@ -113,6 +113,7 @@ export async function processJob(job: Job, deps: Deps): Promise<ApplyResult | { 
   const source = {
     subject: (target.subject.trim() || "Sin asunto").slice(0, 500),
     sender: senderAddress(target.from).slice(0, 320),
+    own_sent: target.labels.includes("SENT"),
     received_at: target.receivedAt,
     snippet: currentText(target).replace(/\s+/g, " ").trim().slice(0, 500),
   };

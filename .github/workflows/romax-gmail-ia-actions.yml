@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'supabase/functions/romax-gmail-connection/ai-*.ts'
+      - 'supabase/functions/romax-gmail-ai-worker/**'
       - 'supabase/qa/gmail-ia-*/**'
       - 'supabase/migrations/**'
       - 'scripts/qa/romax_gmail_ia_build_migration.sh'
@@ -29,6 +30,10 @@ jobs:
           deno-version: v2.4.5
       - run: deno check --no-config supabase/functions/romax-gmail-connection/ai-engine.ts supabase/functions/romax-gmail-connection/ai-engine.test.ts supabase/functions/romax-gmail-connection/ai-worker-auth.ts
       - run: deno test --no-config supabase/functions/romax-gmail-connection/ai-policy.test.ts supabase/functions/romax-gmail-connection/ai-engine.test.ts
+      - name: Gmail reader, durable synchronization and worker entry point
+        run: |
+          deno check --node-modules-dir=none supabase/functions/romax-gmail-ai-worker/index.ts supabase/qa/gmail-ia-01f/e2e.test.ts
+          deno test --no-config supabase/functions/romax-gmail-connection/ai-sync.test.ts
       - name: Worker authentication and deployed handler authorization
         run: deno test --node-modules-dir=none --allow-env supabase/functions/romax-gmail-connection/ai-security.test.ts
       - name: Existing classifier and manual import regression
@@ -59,6 +64,7 @@ jobs:
         run: |
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01c/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01d/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01f/test.sql
       - name: Rollback, regression without GMAIL-IA, and reinstall
         run: |
           set -euo pipefail
@@ -74,6 +80,11 @@ jobs:
           bash scripts/qa/romax_sol2_concurrency.sh
       - name: Action engine concurrency
         run: bash supabase/qa/gmail-ia-01c/concurrency.sh
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.4.5
+      - name: End to end - synthetic Gmail, simulated AI, real database through the API
+        run: bash supabase/qa/gmail-ia-01f/e2e.sh
       - name: Rollback refuses to destroy recorded decisions
         run: |
           if psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01e/rollback.sql; then exit 1; fi
@@ -84,8 +95,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      # Head of PR #160, whose migration is already applied in Cloud.
-      HIST01_SHA: aedc6aa351b524330f6fc85f07db43b5bd4ddb8e
+      # HIST-01-FIX: structural part of the migration already applied in Cloud (PR #160).
+      HIST01_SHA: 98da754cd773758c4ac7245a88a678af8eea8eb4
       HIST01: supabase/migrations/20261205231437_romax_hist01_sales_and_line_reviews.sql
     steps:
       - uses: actions/checkout@v4
@@ -99,8 +110,7 @@ jobs:
           set -euo pipefail
           mv "$MIGRATION" /tmp/gmail-ia.sql
           git fetch --depth=1 origin "$HIST01_SHA"
-          # Its data attestation requires the 25 real records, which never exist outside Cloud.
-          git show "$HIST01_SHA:$HIST01" | sed '/^DO \$\$/,/^END \$\$;/d' >"$HIST01"
+          git show "$HIST01_SHA:$HIST01" >"$HIST01"
           grep -q 'CREATE TABLE public.commercial_quote_line_reviews' "$HIST01"
           test ! -f supabase/.temp/project-ref
           supabase start
@@ -122,6 +132,7 @@ jobs:
         run: |
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01c/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01d/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01f/test.sql
           bash supabase/qa/gmail-ia-01c/concurrency.sh
       - if: always()
         run: supabase stop --no-backup

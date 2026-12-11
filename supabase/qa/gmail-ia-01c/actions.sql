@@ -273,6 +273,12 @@ begin
     v_action:='alert'; v_reason:='exclusion_matches_opportunity';
   end if;
 
+  -- A reference code alone never links: the sender must be tied to that request (gmail-ia-01f).
+  if v_action='link' and not public.romax_gmail_ai_sender_trusted(p_org,v_opportunity,v_job.thread_id,
+       v_source->>'sender',coalesce(v_source->>'own_sent'='true',false)) then
+    v_action:='alert'; v_reason:='unverified_sender'; v_candidates:=array[v_opportunity]; v_opportunity:=null;
+  end if;
+
   -- Linking records the event only: opportunity status, dates and prices are never modified here.
   if v_action='alert' then
     insert into public.romax_gmail_ai_alerts(organization_id,thread_id,first_message_id,reason,evidence,candidate_opportunity_ids)

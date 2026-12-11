@@ -7,6 +7,9 @@ do $$ begin
     raise exception 'GMAIL-IA holds data; disable automation instead of dropping it';
   end if;
 end $$;
+drop function public.romax_gmail_ai_ingest(uuid,text,timestamptz,bigint,jsonb,jsonb);
+drop function public.romax_gmail_ai_sender_trusted(uuid,uuid,text,text,boolean);
+drop table public.romax_gmail_ai_cursors;
 drop trigger romax_gmail_ai_queue_trace on public.romax_gmail_ai_queue;
 drop function public.romax_gmail_ai_trace();
 drop function public.romax_gmail_ai_requeue(uuid,uuid,uuid);
