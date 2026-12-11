@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
-  actionLabels, criterionLabels, criterionText, errorText, intentLabels, intentName, kindLabels, pauseText, percent,
+  actionLabels, bulkReviewIds, privacyWarnings, criterionLabels, criterionText, errorText, intentLabels, intentName, kindLabels, pauseText, percent,
   statusLabels, suggestedCreate, usd, verdictLabels,
 } from './shadowEvaluation';
 
@@ -42,6 +42,10 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
   const [bulkIntent, setBulkIntent] = useState('');
   const [summaries, setSummaries] = useState<Record<string, Mail>>({});
   const [reviewed, setReviewed] = useState<string[]>([]);
+  const [opened, setOpened] = useState<string[]>([]);
+  const [exceptions, setExceptions] = useState<string[]>([]);
+  const [expandAll, setExpandAll] = useState(false);
+  const [privacyFilter, setPrivacyFilter] = useState('all');
   const [mail, setMail] = useState<Mail | null>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [intent, setIntent] = useState('');
@@ -85,7 +89,7 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
   };
   const closeItem = () => { setItemId(''); setMail(null); };
   const openRun = (selected: Run) => work('Abriendo evaluación…', async () => {
-    setSelected([]); setSummaries({}); setReviewed([]); setRunId(selected.id); setReport(null); closeItem(); setNotice(''); setItems([]);
+    setSelected([]); setSummaries({}); setReviewed([]); setOpened([]); setExceptions([]); setExpandAll(false); setPrivacyFilter('all'); setRunId(selected.id); setReport(null); closeItem(); setNotice(''); setItems([]);
     if (selected.status === 'review' || selected.status === 'closed') setReport(await call<Report>('report', { run_id: selected.id }));
     if (selected.status !== 'sampling') setItems((await call<{ items: Item[] }>('items', { run_id: selected.id })).items);
   });
@@ -94,7 +98,7 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
     // Dates are whole days in Lima.
     const created = await call<{ run_id: string }>('create', { kind, from: `${from}T00:00:00-05:00`, to: `${to}T23:59:59-05:00` });
     await refresh();
-    setSelected([]); setSummaries({}); setReviewed([]); setRunId(created.run_id); setItems([]); setReport(null); closeItem();
+    setSelected([]); setSummaries({}); setReviewed([]); setOpened([]); setExceptions([]); setExpandAll(false); setPrivacyFilter('all'); setRunId(created.run_id); setItems([]); setReport(null); closeItem();
   });
 
   const prepare = () => work('Seleccionando correos…', async () => {
@@ -148,7 +152,7 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
       }
     } catch (failure) {
       if (failure instanceof Error && failure.message === 'privacy_content_changed') {
-        setReviewed([]); setSummaries({}); setSelected([]);
+        setReviewed([]); setOpened([]); setExceptions([]); setExpandAll(false); setPrivacyFilter('all'); setSummaries({}); setSelected([]);
       }
       throw failure;
     } finally { await refresh(); }
@@ -184,6 +188,14 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
     setNotice(`Corrección guardada como ejemplo validado (versión ${saved.dataset_version}).`);
   });
 
+  const warningsFor = (id: string) => summaries[id] ? privacyWarnings(summaries[id]) : [];
+  const visible = items.filter(i => (filter === 'all' || (filter === 'pending' ? !i.label : !!i.label))
+    && (privacyFilter === 'all' || (privacyFilter === 'exceptions' ? exceptions.includes(i.id) || warningsFor(i.id).length > 0 : !reviewed.includes(i.id))));
+  const eligibleReview = bulkReviewIds(visible.map(i => i.id).filter(id => !exceptions.includes(id)), opened, reviewed, summaries);
+  const bulkPrivacy = () => {
+    if (!eligibleReview.length || !window.confirm('Confirmo que leí el contenido enmascarado de los ' + eligibleReview.length + ' correos abiertos seleccionados, y no encontré datos personales residuales. Los correos con alertas o excepciones quedan fuera. ¿Confirmar revisión?')) return;
+    setReviewed(old => [...new Set([...old, ...eligibleReview])]);
+  };
   const nextUnlabelled = items.find((i) => !i.label);
   const position = items.find((i) => i.id === itemId)?.position;
 
@@ -225,17 +237,24 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
         <select aria-label="Clasificación masiva" value={bulkIntent} onChange={(e) => setBulkIntent(e.target.value)} className="rounded border p-2 text-sm"><option value="">Clasificación masiva</option>{Object.entries(intentLabels).map(([v,t]) => <option key={v} value={v}>{t}</option>)}</select>
         <Button disabled={!!busy || !bulkIntent || !selected.length} onClick={() => void bulkLabel()}>Guardar selección ({selected.length})</Button>
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <select aria-label="Filtro de privacidad" value={privacyFilter} onChange={e => setPrivacyFilter(e.target.value)} className="rounded border p-2 text-sm"><option value="all">Toda privacidad</option><option value="pending">Sin revisar</option><option value="exceptions">Alertas y excepciones</option></select>
+        <Button variant="outline" disabled={!!busy || !visible.length} onClick={() => { setExpandAll(v => !v); if (!expandAll) setOpened(old => [...new Set([...old, ...visible.filter(i => !!summaries[i.id]).map(i => i.id)])]); }}>{expandAll ? 'Plegar correos' : 'Expandir correos visibles'}</Button>
+        <Button disabled={!!busy || !eligibleReview.length} onClick={bulkPrivacy}>Confirmar revisión masiva ({eligibleReview.length})</Button>
+        <span className="text-xs text-muted-foreground">Alertas o excepciones: {items.filter(i => exceptions.includes(i.id) || warningsFor(i.id).length > 0).length}. Las alertas son orientativas; lee el contenido antes de aprobar.</span>
+      </div>
       <p className="text-xs">Privacidad revisada: {reviewed.length}/{items.length}. Para revisar etiquetas existentes, usa el filtro Todos.</p>
       <div className="overflow-x-auto"><table className="w-full text-sm text-left"><thead><tr><th className="p-2">Seleccionar</th><th>Correo / contenido</th><th>Etiqueta</th><th>Privacidad</th></tr></thead><tbody>
-        {items.filter((i) => filter === 'all' || (filter === 'pending' ? !i.label : !!i.label)).map((i) => <tr key={i.id} className="border-t align-top">
+        {visible.map((i) => <tr key={i.id} className="border-t align-top">
           <td className="p-2"><input aria-label={'Seleccionar correo ' + i.position} type="checkbox" disabled={!!busy || !!i.label || !reviewed.includes(i.id)} checked={selected.includes(i.id)} onChange={(e) => setSelected((old) => e.target.checked ? [...old, i.id] : old.filter((id) => id !== i.id))}/></td>
-          <td className="p-2"><details><summary className="cursor-pointer">{i.position}. {summaries[i.id]?.messages.find((m) => m.is_target)?.subject || 'Correo seleccionado'} {i.received_at && day(i.received_at)}</summary>
-            {!summaries[i.id] && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void work('Cargando correo…', async () => { const data = await call<Mail>('item', { item_id: i.id }); setSummaries((old) => ({ ...old, [i.id]: data })); })}>Cargar contenido</Button>}
+          <td className="p-2"><details key={String(expandAll)} open={expandAll || undefined} onToggle={e => { if (e.currentTarget.open && summaries[i.id]) setOpened(old => old.includes(i.id) ? old : [...old,i.id]); }}><summary className="cursor-pointer">{i.position}. {summaries[i.id]?.messages.find((m) => m.is_target)?.subject || 'Correo seleccionado'} {i.received_at && day(i.received_at)}</summary>
+            {!summaries[i.id] && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void work('Cargando correo…', async () => { const data = await call<Mail>('item', { item_id: i.id }); setSummaries((old) => ({ ...old, [i.id]: data })); setOpened(old => [...new Set([...old,i.id])]); })}>Cargar contenido</Button>}
+            {warningsFor(i.id).length > 0 && <p className="text-destructive text-xs">{warningsFor(i.id).join(' · ')}. Revisar individualmente.</p>}
             {summaries[i.id] && !summaries[i.id].complete && <p className="text-destructive">Conversación limitada: revisa el texto disponible; únicamente este extracto podrá enviarse.</p>}
             {summaries[i.id]?.messages.map((m,j) => <article key={j} className={'border rounded p-2 my-2 ' + (m.is_target ? 'border-primary' : '')}><p>{m.is_target ? 'Mensaje a etiquetar' : 'Contexto'} · {m.sender_domain}</p><strong>{m.subject}</strong><p className="whitespace-pre-wrap break-words">{m.body}</p></article>)}
           </details>{!i.label && <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void work('Abriendo correo…', () => showItem(i.id, items))}>Etiquetar individualmente</Button>}</td>
           <td className="p-2">{i.label ? intentName(i.label.intent) : 'Pendiente'}</td>
-          <td className="p-2"><label><input type="checkbox" disabled={!!busy || !summaries[i.id]?.review_digest} checked={reviewed.includes(i.id)} onChange={(e) => { setReviewed((old) => e.target.checked ? [...old,i.id] : old.filter((id) => id !== i.id)); if (!e.target.checked) setSelected((old) => old.filter((id) => id !== i.id)); }}/> Revisado</label></td>
+          <td className="p-2"><label><input type="checkbox" disabled={!!busy || !summaries[i.id]?.review_digest || !opened.includes(i.id) || exceptions.includes(i.id)} checked={reviewed.includes(i.id)} onChange={(e) => { if (e.target.checked && warningsFor(i.id).length && !window.confirm("Este correo tiene alertas. Confirma únicamente si revisaste el texto y no contiene datos personales residuales.")) return; setReviewed((old) => e.target.checked ? [...old,i.id] : old.filter((id) => id !== i.id)); if (!e.target.checked) setSelected((old) => old.filter((id) => id !== i.id)); }}/> Revisado</label><label className="block text-xs"><input type="checkbox" disabled={!!busy || !summaries[i.id]} checked={exceptions.includes(i.id)} onChange={e => { setExceptions(old => e.target.checked ? [...new Set([...old,i.id])] : old.filter(id => id !== i.id)); if (e.target.checked) { setReviewed(old => old.filter(id => id !== i.id)); setSelected(old => old.filter(id => id !== i.id)); } }}/> Requiere corrección</label></td>
         </tr>)}
       </tbody></table></div>
     </CardContent></Card>}
@@ -243,7 +262,7 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
       {run.status === 'sampling' && <Button disabled={!!busy} onClick={() => void prepare()}>Preparar muestra</Button>}
       {run.status === 'labeling' && nextUnlabelled && <Button disabled={!!busy} onClick={() => void work('Abriendo correo…', () => showItem(nextUnlabelled.id, items))}>Etiquetar siguiente</Button>}
       {(run.status === 'labeling' || run.status === 'review') && run.classified < run.total && <Button variant="outline" disabled={!!busy || run.labelled < run.total || items.length !== run.total || reviewed.length !== run.total} onClick={() => void classify()}>Ejecutar IA sin ver resultados</Button>}
-      {run.status === 'labeling' && <Button variant="outline" disabled={!!busy || run.total === 0 || run.labelled < run.total} onClick={() => void reveal()}>Ver resultados</Button>}
+      {run.status === 'labeling' && <Button variant="outline" disabled={!!busy || run.total === 0 || run.labelled < run.total || run.classified < run.total} onClick={() => void reveal()}>Ver resultados</Button>}
       {run.status === 'review' && <Button variant="outline" disabled={!!busy} onClick={() => void close()}>Cerrar evaluación</Button>}
     </div>}
 
