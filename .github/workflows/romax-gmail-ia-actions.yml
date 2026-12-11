@@ -1,0 +1,202 @@
+name: ROMAX GMAIL-IA integral QA
+on:
+  pull_request:
+    paths:
+      - 'supabase/functions/romax-gmail-connection/ai-*.ts'
+      - 'supabase/functions/romax-gmail-ai-worker/**'
+      - 'supabase/functions/romax-ai-smoke/**'
+      - 'supabase/functions/romax-gmail-ai-shadow/**'
+      - 'src/components/provider/ShadowEvaluationPanel.tsx'
+      - 'src/components/provider/shadowEvaluation.ts'
+      - 'src/components/provider/OpportunitiesView.tsx'
+      - 'tests/romax-shadow-evaluation.test.ts'
+      - 'supabase/qa/gmail-ia-*/**'
+      - 'supabase/migrations/**'
+      - 'scripts/qa/romax_gmail_ia_build_migration.sh'
+      - '.github/workflows/romax-gmail-ia-actions.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: romax-gmail-ia-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  DB: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+  MIGRATION: supabase/migrations/20261211190000_romax_gmail_ia_foundation.sql
+  SHADOW_MIGRATION: supabase/migrations/20261212000000_romax_ai_shadow_evaluation.sql
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.4.5
+      - run: deno check --no-config supabase/functions/romax-gmail-connection/ai-engine.ts supabase/functions/romax-gmail-connection/ai-engine.test.ts supabase/functions/romax-gmail-connection/ai-worker-auth.ts
+      - run: deno test --no-config supabase/functions/romax-gmail-connection/ai-policy.test.ts supabase/functions/romax-gmail-connection/ai-engine.test.ts
+      - name: Gmail reader, durable synchronization and worker entry point
+        run: |
+          deno check --node-modules-dir=none supabase/functions/romax-gmail-ai-worker/index.ts supabase/qa/gmail-ia-01f/e2e.test.ts
+          deno test --no-config supabase/functions/romax-gmail-connection/ai-sync.test.ts
+      - name: Provider-independent AI adapter with mocked HTTP
+        run: |
+          deno check --node-modules-dir=none supabase/qa/gmail-ia-02a/e2e.test.ts
+          deno test --no-config supabase/functions/romax-gmail-connection/ai-provider.test.ts
+      - name: Gemini settings and connection test, with mocked HTTP
+        run: |
+          deno check --no-config supabase/functions/romax-ai-smoke/index.ts
+          deno test --no-config supabase/functions/romax-ai-smoke/smoke.test.ts supabase/functions/romax-ai-smoke/handler.test.ts
+      - name: Worker authentication and deployed handler authorization
+        run: deno test --node-modules-dir=none --allow-env supabase/functions/romax-gmail-connection/ai-security.test.ts
+      - name: Sender authenticity and shadow evaluation
+        run: |
+          deno check --node-modules-dir=none supabase/functions/romax-gmail-ai-shadow/index.ts supabase/qa/gmail-ia-03a/e2e.test.ts
+          deno test --no-config supabase/functions/romax-gmail-connection/ai-sender-auth.test.ts supabase/functions/romax-gmail-ai-shadow/shadow.test.ts
+      - name: Existing classifier and manual import regression
+        run: deno test --node-modules-dir=none supabase/functions/romax-gmail-connection/preview.test.ts supabase/functions/romax-gmail-connection/import.test.ts supabase/functions/romax-gmail-connection/handler.test.ts
+  clean-install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: "2.79.0"
+      - name: Migration matches reviewed sources and versions are unique
+        run: |
+          set -euo pipefail
+          bash scripts/qa/romax_gmail_ia_build_migration.sh --check
+          test -z "$(ls supabase/migrations | cut -d_ -f1 | sort | uniq -d)"
+      - name: Clean install of the full schema (disposable, never linked to Cloud)
+        run: |
+          set -euo pipefail
+          test ! -f supabase/.temp/project-ref
+          supabase start
+      - name: Full pgTAP regression
+        run: supabase test db
+      - name: Action engine and traceability invariants
+        run: |
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01c/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01d/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01f/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-02a/test.sql
+      - name: Shadow evaluation permissions, blind labelling, budget and retention
+        run: psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03a/test.sql
+      - name: Shadow evaluation rollback and reinstall
+        run: |
+          set -euo pipefail
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03a/rollback.sql
+          test "$(psql "$DB" -Atc "select count(*) from pg_class where relname like 'romax_ai_shadow%'")" = 0
+          test "$(psql "$DB" -Atc "select count(*) from pg_proc where proname like 'romax_ai_shadow%'")" = 0
+          psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$SHADOW_MIGRATION"
+      - name: Rollback, regression without GMAIL-IA, and reinstall
+        run: |
+          set -euo pipefail
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01e/rollback.sql
+          test "$(psql "$DB" -Atc "select count(*) from pg_class where relname like 'romax_gmail_ai%'")" = 0
+          test "$(psql "$DB" -Atc "select count(*) from pg_proc where proname like 'romax_gmail_ai%'")" = 0
+          supabase test db
+          psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$MIGRATION"
+      - name: Existing Gmail concurrency regressions
+        run: |
+          set -euo pipefail
+          for s in import_concurrency; do bash "scripts/qa/romax_gmail_$s.sh"; done
+          bash scripts/qa/romax_sol2_concurrency.sh
+      - name: Action engine concurrency
+        run: bash supabase/qa/gmail-ia-01c/concurrency.sh
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.4.5
+      - name: End to end - synthetic Gmail, simulated AI, real database through the API
+        run: bash supabase/qa/gmail-ia-01f/e2e.sh
+      - name: Shadow evaluation end to end, with commercial data unchanged
+        run: bash supabase/qa/gmail-ia-03a/e2e.sh
+      - name: Shadow rollback refuses to destroy human labels
+        run: |
+          if psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03a/rollback.sql; then exit 1; fi
+          test "$(psql "$DB" -Atc "select count(*)>0 from public.romax_ai_shadow_labels")" = t
+      - name: Rollback refuses to destroy recorded decisions
+        run: |
+          if psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01e/rollback.sql; then exit 1; fi
+          test "$(psql "$DB" -Atc "select count(*)>0 from public.romax_gmail_ai_decisions")" = t
+      - if: always()
+        run: supabase stop --no-backup
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # HIST-01-FIX: structural part of the migration already applied in Cloud (PR #160).
+      HIST01_SHA: 98da754cd773758c4ac7245a88a678af8eea8eb4
+      HIST01: supabase/migrations/20261205231437_romax_hist01_sales_and_line_reviews.sql
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: "2.79.0"
+      - name: Rebuild the previous base, including the PR 160 schema
+        run: |
+          set -euo pipefail
+          mv "$MIGRATION" /tmp/gmail-ia.sql
+          mv "$SHADOW_MIGRATION" /tmp/gmail-ia-shadow.sql
+          git fetch --depth=1 origin "$HIST01_SHA"
+          git show "$HIST01_SHA:$HIST01" >"$HIST01"
+          grep -q 'CREATE TABLE public.commercial_quote_line_reviews' "$HIST01"
+          test ! -f supabase/.temp/project-ref
+          supabase start
+      - name: Create pre-upgrade commercial data
+        run: |
+          set -euo pipefail
+          bash scripts/qa/romax_gmail_import_concurrency.sh
+          psql "$DB" -v ON_ERROR_STOP=1 -c "insert into public.romax_opportunities(organization_id,source_system,subject) values ('d3100000-0000-4000-8000-000000000001','manual','Synthetic pre-upgrade')"
+          psql "$DB" -Atc "select to_jsonb(o) from public.romax_opportunities o order by id" >/tmp/before.txt
+          test "$(wc -l </tmp/before.txt)" -ge 2
+      - name: Upgrade in place
+        run: |
+          set -euo pipefail
+          cp /tmp/gmail-ia.sql "$MIGRATION"
+          cp /tmp/gmail-ia-shadow.sql "$SHADOW_MIGRATION"
+          supabase migration up --local
+          psql "$DB" -Atc "select to_jsonb(o) from public.romax_opportunities o order by id" | diff /tmp/before.txt -
+          test "$(psql "$DB" -Atc "select count(*) from public.romax_gmail_ai_settings")" = 0
+      - name: Engine behaviour on the upgraded database
+        run: |
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01c/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01d/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01f/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-02a/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03a/test.sql
+          bash supabase/qa/gmail-ia-01c/concurrency.sh
+      - if: always()
+        run: supabase stop --no-backup
+  evaluation-screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Screen rules
+        run: node --experimental-strip-types --test tests/romax-shadow-evaluation.test.ts
+      - name: No type errors in the files this change touches
+        run: |
+          npx tsc --noEmit -p tsconfig.app.json >/tmp/tsc.log 2>&1 || true
+          cat /tmp/tsc.log
+          if grep -E 'ShadowEvaluationPanel|shadowEvaluation|OpportunitiesView' /tmp/tsc.log; then exit 1; fi
+      - name: Lint the new files
+        run: npx eslint src/components/provider/ShadowEvaluationPanel.tsx src/components/provider/shadowEvaluation.ts
+      - name: Production build, with the screen off and on
+        run: |
+          npm run build
+          VITE_ROMAX_AI_EVALUATION_ENABLED=true npm run build

@@ -1,0 +1,26 @@
+name: ROMAX GMAIL-IA-01A
+on:
+  pull_request:
+    paths:
+      - 'supabase/functions/romax-gmail-connection/ai-policy*.ts'
+      - '.github/workflows/romax-gmail-ia-policy.yml'
+  push:
+    branches:
+      - 'feature/romax-gmail-ia-*'
+    paths:
+      - 'supabase/functions/romax-gmail-connection/ai-policy*.ts'
+      - '.github/workflows/romax-gmail-ia-policy.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.4.5
+      - run: deno check --no-config supabase/functions/romax-gmail-connection/ai-policy.ts supabase/functions/romax-gmail-connection/ai-policy.test.ts
+      - run: deno test --no-config supabase/functions/romax-gmail-connection/ai-policy.test.ts
