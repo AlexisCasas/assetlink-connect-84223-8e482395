@@ -1,19 +1,21 @@
-name: ROMAX GMAIL-IA actions and security
+name: ROMAX GMAIL-IA integral QA
 on:
   pull_request:
     paths:
       - 'supabase/functions/romax-gmail-connection/ai-*.ts'
-      - 'supabase/qa/gmail-ia-01b/**'
-      - 'supabase/qa/gmail-ia-01c/**'
-      - 'supabase/qa/gmail-ia-01d/**'
+      - 'supabase/qa/gmail-ia-*/**'
       - 'supabase/migrations/**'
+      - 'scripts/qa/romax_gmail_ia_build_migration.sh'
       - '.github/workflows/romax-gmail-ia-actions.yml'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: romax-gmail-ia-01c-${{ github.ref }}
+  group: romax-gmail-ia-${{ github.ref }}
   cancel-in-progress: true
+env:
+  DB: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+  MIGRATION: supabase/migrations/20261211190000_romax_gmail_ia_foundation.sql
 jobs:
   engine:
     runs-on: ubuntu-latest
@@ -25,13 +27,13 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.4.5
-      - run: deno check --no-config supabase/functions/romax-gmail-connection/ai-engine.ts supabase/functions/romax-gmail-connection/ai-engine.test.ts
+      - run: deno check --no-config supabase/functions/romax-gmail-connection/ai-engine.ts supabase/functions/romax-gmail-connection/ai-engine.test.ts supabase/functions/romax-gmail-connection/ai-worker-auth.ts
       - run: deno test --no-config supabase/functions/romax-gmail-connection/ai-policy.test.ts supabase/functions/romax-gmail-connection/ai-engine.test.ts
       - name: Worker authentication and deployed handler authorization
         run: deno test --node-modules-dir=none --allow-env supabase/functions/romax-gmail-connection/ai-security.test.ts
       - name: Existing classifier and manual import regression
         run: deno test --node-modules-dir=none supabase/functions/romax-gmail-connection/preview.test.ts supabase/functions/romax-gmail-connection/import.test.ts supabase/functions/romax-gmail-connection/handler.test.ts
-  database:
+  clean-install:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -41,29 +43,85 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: "2.79.0"
-      - name: Start disposable stack with the full One Facility schema (never linked to Cloud)
+      - name: Migration matches reviewed sources and versions are unique
+        run: |
+          set -euo pipefail
+          bash scripts/qa/romax_gmail_ia_build_migration.sh --check
+          test -z "$(ls supabase/migrations | cut -d_ -f1 | sort | uniq -d)"
+      - name: Clean install of the full schema (disposable, never linked to Cloud)
         run: |
           set -euo pipefail
           test ! -f supabase/.temp/project-ref
           supabase start
-      - name: Apply queue and action engine candidates
-        env:
-          DB: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01b/queue.sql
-          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01c/actions.sql
-          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01d/trace.sql
-      - name: Full pgTAP regression with the candidates installed
+      - name: Full pgTAP regression
         run: supabase test db
-      - name: Action engine invariants
-        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01c/test.sql
-      - name: Traceability and dead-letter visibility
-        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01d/test.sql
-      - name: Existing Gmail import and request review concurrency
+      - name: Action engine and traceability invariants
         run: |
-          bash scripts/qa/romax_gmail_import_concurrency.sh
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01c/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01d/test.sql
+      - name: Rollback, regression without GMAIL-IA, and reinstall
+        run: |
+          set -euo pipefail
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01e/rollback.sql
+          test "$(psql "$DB" -Atc "select count(*) from pg_class where relname like 'romax_gmail_ai%'")" = 0
+          test "$(psql "$DB" -Atc "select count(*) from pg_proc where proname like 'romax_gmail_ai%'")" = 0
+          supabase test db
+          psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$MIGRATION"
+      - name: Existing Gmail concurrency regressions
+        run: |
+          set -euo pipefail
+          for s in import_concurrency; do bash "scripts/qa/romax_gmail_$s.sh"; done
           bash scripts/qa/romax_sol2_concurrency.sh
       - name: Action engine concurrency
         run: bash supabase/qa/gmail-ia-01c/concurrency.sh
+      - name: Rollback refuses to destroy recorded decisions
+        run: |
+          if psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01e/rollback.sql; then exit 1; fi
+          test "$(psql "$DB" -Atc "select count(*)>0 from public.romax_gmail_ai_decisions")" = t
+      - if: always()
+        run: supabase stop --no-backup
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Head of PR #160, whose migration is already applied in Cloud.
+      HIST01_SHA: aedc6aa351b524330f6fc85f07db43b5bd4ddb8e
+      HIST01: supabase/migrations/20261205231437_romax_hist01_sales_and_line_reviews.sql
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: "2.79.0"
+      - name: Rebuild the previous base, including the PR 160 schema
+        run: |
+          set -euo pipefail
+          mv "$MIGRATION" /tmp/gmail-ia.sql
+          git fetch --depth=1 origin "$HIST01_SHA"
+          # Its data attestation requires the 25 real records, which never exist outside Cloud.
+          git show "$HIST01_SHA:$HIST01" | sed '/^DO \$\$/,/^END \$\$;/d' >"$HIST01"
+          grep -q 'CREATE TABLE public.commercial_quote_line_reviews' "$HIST01"
+          test ! -f supabase/.temp/project-ref
+          supabase start
+      - name: Create pre-upgrade commercial data
+        run: |
+          set -euo pipefail
+          bash scripts/qa/romax_gmail_import_concurrency.sh
+          psql "$DB" -v ON_ERROR_STOP=1 -c "insert into public.romax_opportunities(organization_id,source_system,subject) values ('d3100000-0000-4000-8000-000000000001','manual','Synthetic pre-upgrade')"
+          psql "$DB" -Atc "select to_jsonb(o) from public.romax_opportunities o order by id" >/tmp/before.txt
+          test "$(wc -l </tmp/before.txt)" -ge 2
+      - name: Upgrade in place
+        run: |
+          set -euo pipefail
+          cp /tmp/gmail-ia.sql "$MIGRATION"
+          supabase migration up --local
+          psql "$DB" -Atc "select to_jsonb(o) from public.romax_opportunities o order by id" | diff /tmp/before.txt -
+          test "$(psql "$DB" -Atc "select count(*) from public.romax_gmail_ai_settings")" = 0
+      - name: Engine behaviour on the upgraded database
+        run: |
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01c/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01d/test.sql
+          bash supabase/qa/gmail-ia-01c/concurrency.sh
       - if: always()
         run: supabase stop --no-backup
