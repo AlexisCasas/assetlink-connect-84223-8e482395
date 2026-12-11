@@ -13,7 +13,7 @@ PDF: tres partidas globales valorizadas — Diagnóstico S/ 15,000, Trabajos de 
 - Caso adicional requerido: `RMX-2026-0197` (5 actividades con importe ausente, sin marcador de madre fiable): debe quedar **por revisar**, no autoasignar precio global.
 
 ## Seguridad
-- `commercial_quote_sale_confirmations`: tabla separada con PK por organización/histórico; lectura RLS, sin CRUD directo a authenticated. Se inserta el lote atestado con `ON CONFLICT DO NOTHING`, previo conteo exacto 25.
+- `commercial_quote_sale_confirmations`: tabla separada con PK por organización/histórico; lectura RLS, sin CRUD directo a authenticated. El lote atestado se inserta mediante el paso de datos separado (ver HIST-01-FIX), con `ON CONFLICT DO NOTHING` y previo conteo exacto 25.
 - `commercial_quote_line_reviews`: append-only con referencias compuestas por tenant/histórico/línea, RLS SELECT, INSERT solo membresía activa y rol owner/admin/manager/quote_manager, `reviewed_by=auth.uid()`. No hay UPDATE/DELETE. Cambiar una revisión requiere otro evento.
 - Importes de `included_detail`, `descriptive` o `alternative` no admiten sobrescribir unit_price ni line_total.
 - Usuario no puede convertir confirmación comercial en confirmación financiera, costo vigente ni resultado de ejecución.
@@ -41,3 +41,16 @@ El tipo estructural de una partida **no es** su revisión documental. En `Histó
 **Regla crítica:** una partida que la IA/heurística clasifica como `individually_priced` por tener cantidad, precio e importe **sigue pendiente de validar** hasta que un humano contraste el PDF y guarde la revisión. Las estadísticas de «pendientes» incluyen todas las partidas sin confirmación, no solo las ambiguas. Ejemplo `RMX-2026-0197`: las primeras tres partidas aparecen como `Precio individual + Pendiente de validar`; las otras cinco como `Tipo por determinar + Requiere aclaración`. En `RMX-2026-0209`, los padres globales y detalles incluidos también quedan pendientes de confirmación humana, aunque la sugerencia estructural sea fuerte.
 
 Este cambio **no introduce migraciones, no cambia importes, no actualiza automáticamente `review_state`, no altera las 25 ventas confirmadas**, ni fusiona la versión de trabajo. Se registra en PR #160 y se valida mediante CI específico, tests de presentación y QA en Preview.
+
+## HIST-01-FIX — instalación limpia (11/12/2026)
+**Fallo:** la migración `20261205231437` exigía 25 filas reales de ROMAX y abortaba cualquier base nueva, incluida la de CI.
+
+**Corrección:** la migración queda solo con estructura (tablas, índices, RLS, permisos). La atestación de las 25 ventas pasa, sin cambiar su lógica, a `supabase/data/romax_hist01_sale_attestation.sql`.
+
+| Entorno | Efecto |
+|---|---|
+| Cloud (versión ya aplicada) | Ninguno: Supabase no vuelve a ejecutar una versión registrada. Las 25 atestaciones permanecen. |
+| Instalación limpia | Crea la estructura sin datos. No se ejecuta el paso de datos. |
+| Base con las 25 filas pero sin la versión aplicada (p. ej. restauración) | Aplicar la migración y luego, manualmente, el paso de datos. |
+
+El paso de datos es repetible, no modifica el histórico y se niega a escribir si el lote no tiene exactamente 25 filas. Prueba: `supabase/qa/hist01/attestation.sh` (solo base desechable, filas sintéticas).

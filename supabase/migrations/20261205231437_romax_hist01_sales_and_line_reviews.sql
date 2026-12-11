@@ -17,23 +17,9 @@ GRANT SELECT ON public.commercial_quote_sale_confirmations TO authenticated;
 CREATE POLICY hist01_confirm_read ON public.commercial_quote_sale_confirmations
  FOR SELECT TO authenticated USING (public.is_organization_member(organization_id));
 
--- User attestation dated 2026-12-05 covers precisely the imported 25 ROMAX sale records.
--- Does not change commercial_status, price_review, line review, totals or original PDFs.
-DO $$
-DECLARE v_org uuid := 'a76fb740-78cf-4ed5-97dd-1e1e24fcab68';
-BEGIN
- IF (SELECT count(*) FROM public.commercial_quote_history
-     WHERE organization_id=v_org AND import_batch IS NOT NULL) <> 25 THEN
-   RAISE EXCEPTION 'HIST01 source batch must contain 25 rows; refusing partial attestation';
- END IF;
- INSERT INTO public.commercial_quote_sale_confirmations
-   (organization_id,history_id,attestation_source)
- SELECT organization_id,id,
-  'ROMAX commercial confirmation provided in project conversation on 2026-12-05; document extraction independently pending verification'
- FROM public.commercial_quote_history
- WHERE organization_id=v_org AND import_batch IS NOT NULL
- ON CONFLICT (organization_id,history_id) DO NOTHING;
-END $$;
+-- Structural migration only. The attestation of the 25 imported ROMAX sales depends
+-- on real rows and lives in supabase/data/romax_hist01_sale_attestation.sql.
+-- Environments that already applied this version are unaffected by that split.
 
 -- Reviews are append-only. The source import remains untouched and may be rechecked.
 CREATE UNIQUE INDEX IF NOT EXISTS hist01_line_org_history_id_uq

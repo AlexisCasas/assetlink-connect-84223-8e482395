@@ -2,15 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const migration=readFileSync(new URL('../supabase/migrations/20261205231437_romax_hist01_sales_and_line_reviews.sql',import.meta.url),'utf8');
+const attestation=readFileSync(new URL('../supabase/data/romax_hist01_sale_attestation.sql',import.meta.url),'utf8');
 const review=readFileSync(new URL('../src/components/provider/HistoricalQuoteReviewPanel.tsx',import.meta.url),'utf8');
 const history=readFileSync(new URL('../src/components/provider/CommercialQuoteHistoryView.tsx',import.meta.url),'utf8');
 test('business sale attestation is independent from document values',()=>{
  assert.match(migration,/CREATE TABLE public.commercial_quote_sale_confirmations/);
  assert.match(migration,/sale_status text NOT NULL DEFAULT 'confirmed_sale'/);
- assert.match(migration,/count\(\*\).*import_batch IS NOT NULL\) <> 25/s);
- assert.match(migration,/ON CONFLICT \(organization_id,history_id\) DO NOTHING/);
+ assert.match(attestation,/import_batch IS NOT NULL;\s+IF v_source <> 25 THEN/);
+ assert.match(attestation,/ON CONFLICT \(organization_id, history_id\) DO NOTHING/);
+ assert.doesNotMatch(attestation,/\b(UPDATE|DELETE)\b\s+(FROM\s+)?public\./);
  assert.doesNotMatch(migration,/UPDATE public.commercial_quote_history\b/);
  assert.match(history,/Venta confirmada · ROMAX/);
+});
+test('structural migration installs without any tenant data',()=>{
+ assert.doesNotMatch(migration,/\bINSERT INTO\b/i);
+ assert.doesNotMatch(migration,/RAISE EXCEPTION/i);
+ assert.doesNotMatch(migration,/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
 });
 test('line-review is append-only with tenant and role controls',()=>{
  assert.match(migration,/CREATE TABLE public.commercial_quote_line_reviews/);
