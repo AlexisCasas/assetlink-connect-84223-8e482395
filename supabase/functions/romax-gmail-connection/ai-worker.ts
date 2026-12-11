@@ -101,6 +101,11 @@ function engineDeps(db: Db, gmail: GmailReader, classifier: Classifier, job: Job
       const data = unwrap(await db.from("romax_gmail_ai_settings").select("auto_actions_enabled").eq("organization_id", organizationId).maybeSingle());
       return (data as { auto_actions_enabled?: boolean } | null)?.auto_actions_enabled === true;
     },
+    async release(_job, delaySeconds) {
+      unwrap(await db.rpc("romax_gmail_ai_release", {
+        p_org: job.organizationId, p_job: job.id, p_token: job.leaseToken, p_delay: delaySeconds,
+      }));
+    },
     async apply(_job, payload) {
       return unwrap(await db.rpc("romax_gmail_ai_apply", {
         p_org: job.organizationId, p_job: job.id, p_token: job.leaseToken, p_decision: payload,
@@ -132,6 +137,8 @@ export function createWorker(deps: WorkerDeps) {
         const job: Job = { id: row.id, organizationId: row.organization_id, messageId: row.message_id, threadId: row.thread_id, leaseToken: row.lease_token };
         const { outcome } = await processJob(job, engineDeps(db, gmail, classifier, job));
         jobs[outcome] = (jobs[outcome] ?? 0) + 1;
+        // The provider is unusable right now: leave the rest of the queue untouched.
+        if (outcome === "paused") break;
       }
       return reply({ sync, classifier: "ready", jobs });
     } catch (error) {

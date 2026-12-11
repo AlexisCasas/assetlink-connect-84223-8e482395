@@ -34,6 +34,10 @@ jobs:
         run: |
           deno check --node-modules-dir=none supabase/functions/romax-gmail-ai-worker/index.ts supabase/qa/gmail-ia-01f/e2e.test.ts
           deno test --no-config supabase/functions/romax-gmail-connection/ai-sync.test.ts
+      - name: Provider-independent AI adapter with mocked HTTP
+        run: |
+          deno check --node-modules-dir=none supabase/qa/gmail-ia-02a/e2e.test.ts
+          deno test --no-config supabase/functions/romax-gmail-connection/ai-provider.test.ts
       - name: Worker authentication and deployed handler authorization
         run: deno test --node-modules-dir=none --allow-env supabase/functions/romax-gmail-connection/ai-security.test.ts
       - name: Existing classifier and manual import regression
@@ -65,6 +69,7 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01c/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01d/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01f/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-02a/test.sql
       - name: Rollback, regression without GMAIL-IA, and reinstall
         run: |
           set -euo pipefail
@@ -133,6 +138,7 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01c/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01d/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01f/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-02a/test.sql
           bash supabase/qa/gmail-ia-01c/concurrency.sh
       - if: always()
         run: supabase stop --no-backup

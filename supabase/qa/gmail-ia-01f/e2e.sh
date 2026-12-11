@@ -25,3 +25,6 @@ eval "$(supabase status -o env | grep -E '^(API_URL|SERVICE_ROLE_KEY)=')"
 E2E_URL="$API_URL" E2E_SERVICE_KEY="$SERVICE_ROLE_KEY" \
   deno test --node-modules-dir=none --allow-env --allow-net=127.0.0.1 supabase/qa/gmail-ia-01f/e2e.test.ts
 echo 'ROMAX_GMAIL_IA_01F_E2E=PASS'
+E2E_URL="$API_URL" E2E_SERVICE_KEY="$SERVICE_ROLE_KEY" \
+  deno test --node-modules-dir=none --allow-env --allow-net=127.0.0.1 supabase/qa/gmail-ia-02a/e2e.test.ts
+echo 'ROMAX_GMAIL_IA_02A_E2E=PASS'

@@ -16,6 +16,13 @@ export type Payload =
     classifier_version: string; evidence: { messageId: string; excerpt: string }[]; references: string[];
     source: { subject: string; sender: string; own_sent: boolean; received_at: string; snippet: string };
   };
+/** The classifier cannot be used at all right now (budget, credentials, rate limit). Not the message's fault. */
+export class ClassifierPause extends Error {
+  constructor(readonly reason: string, readonly delaySeconds: number) {
+    super("AI classifier paused: " + reason);
+    this.name = "ClassifierPause";
+  }
+}
 export type ApplyResult = { outcome: "applied" | "retry" | "noop" | "lease_lost"; action?: string; reason?: string };
 export type Deps = {
   classifierVersion: string;
@@ -25,6 +32,8 @@ export type Deps = {
   match(job: Job, references: string[]): Promise<"none" | "unique" | "conflict">;
   autoEnabled(organizationId: string): Promise<boolean>;
   apply(job: Job, payload: Payload): Promise<ApplyResult>;
+  /** Returns the job to the queue without consuming an attempt. */
+  release?(job: Job, delaySeconds: number): Promise<void>;
 };
 
 const INTERNAL_DOMAIN = "romaxfm.com";
@@ -83,7 +92,7 @@ function errorCode(error: unknown, fallback: ErrorCode): ErrorCode {
   return name === "TimeoutError" || name === "AbortError" ? "timeout" : fallback;
 }
 
-export async function processJob(job: Job, deps: Deps): Promise<ApplyResult | { outcome: "deferred" }> {
+export async function processJob(job: Job, deps: Deps): Promise<ApplyResult | { outcome: "deferred" | "paused" }> {
   // A failed write rolled everything back. Try to record the retry; if that fails too,
   // the lease expires and the queue recovers the job. Nothing is lost either way.
   const apply = async (payload: Payload): Promise<ApplyResult | { outcome: "deferred" }> => {
@@ -133,6 +142,14 @@ export async function processJob(job: Job, deps: Deps): Promise<ApplyResult | { 
   try {
     raw = await deps.classify(texts, target.id);
   } catch (e) {
+    if (e instanceof ClassifierPause && deps.release) {
+      try {
+        await deps.release(job, e.delaySeconds);
+        return { outcome: "paused" };
+      } catch {
+        return { outcome: "deferred" };
+      }
+    }
     return retry(errorCode(e, "provider"));
   }
   const result = parseClassification(raw);
