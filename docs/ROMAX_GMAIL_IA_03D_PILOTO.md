@@ -1,6 +1,7 @@
 # GMAIL-IA-03D: piloto de 30 correos reales
 
-**Fecha:** 11/12/2026 · **Estado:** preparado, **no ejecutado**. No se ha enviado ningún correo real a Gemini.
+**Fecha:** 11/12/2026 · **Estado:** muestra y etiquetas hechas (30/30); Gemini **no** ejecutado.
+Este documento es la propuesta inicial; la guía vigente de privacidad está en 03D.1, 03D.2 y [03D.3](ROMAX_GMAIL_IA_03D3.md).
 
 ## 1. Decisiones del propietario (11/12/2026)
 
