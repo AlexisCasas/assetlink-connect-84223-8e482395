@@ -45,7 +45,7 @@ begin
   select * into strict j from public.romax_gmail_ai_claim(a,1);
   r:=public.romax_gmail_ai_apply(a,j.id,j.lease_token,jsonb_build_object('action','create','reason','synthetic','intent','quote_request',
     'classifier_version','mock-1','evidence',jsonb_build_array(jsonb_build_object('messageId','trace-1','excerpt','Synthetic')),'references','[]'::jsonb,
-    'source',jsonb_build_object('subject','Synthetic recovered','sender','buyer@example.test','received_at','2026-01-15T10:00:00Z','snippet','Synthetic')));
+    'source',jsonb_build_object('subject','Synthetic recovered','sender','buyer@example.test','sender_authenticated',true,'received_at','2026-01-15T10:00:00Z','snippet','Synthetic')));
   if r->>'action' is distinct from 'create' then raise exception 'recovered job %',r; end if;
 
   -- Death through lease expiry (a crashed worker), detected inside claim().

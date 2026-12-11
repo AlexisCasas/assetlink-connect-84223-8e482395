@@ -305,6 +305,9 @@ begin
       v_action:='alert'; v_reason:='automation_disabled';
     elsif v_status='conflict' then
       v_action:='alert'; v_reason:='conflicting_match';
+    elsif coalesce(v_source->>'sender_authenticated','')<>'true' then
+      -- gmail-ia-03a: no commercial effect from a sender the server could not authenticate.
+      v_action:='alert'; v_reason:='unauthenticated_sender';
     end if;
   end if;
 

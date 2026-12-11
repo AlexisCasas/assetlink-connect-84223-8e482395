@@ -2,9 +2,9 @@
 // Server to server only, disabled unless ROMAX_GMAIL_AI_WORKER_ENABLED=true.
 // Responses and errors carry counters, never message content, identifiers or credentials.
 import { createServiceClient } from "../_shared/adminAuth.ts";
-import { exactScope, importKey, unseal } from "./crypto.ts";
 import { authorizeWorker } from "./ai-worker-auth.ts";
-import { createGmailReader, type GmailReader } from "./ai-gmail.ts";
+import type { GmailReader } from "./ai-gmail.ts";
+import { openMailbox, ServiceError } from "./ai-mailbox.ts";
 import { type CursorStore, syncMailbox } from "./ai-sync.ts";
 import { type Deps, type Job, processJob } from "./ai-engine.ts";
 
@@ -28,49 +28,13 @@ const MAX_JOBS = 10;
 // A job lease lasts two minutes; stop taking work well before the function is cut off.
 const TIME_BUDGET_MS = 60000;
 
-class WorkerError extends Error {
-  constructor(readonly status: number, readonly code: string) {
-    super(code);
-  }
-}
-
-async function openMailbox(deps: WorkerDeps, db: Db, organizationId: string) {
-  const mailbox = (deps.readEnv("ROMAX_GMAIL_EXPECTED_EMAIL") ?? "").trim().toLowerCase();
-  const clientId = deps.readEnv("ROMAX_GMAIL_CLIENT_ID") ?? "";
-  const clientSecret = deps.readEnv("ROMAX_GMAIL_CLIENT_SECRET") ?? "";
-  const key = deps.readEnv("ROMAX_GMAIL_ENCRYPTION_KEY") ?? "";
-  if (!mailbox || !clientId || !clientSecret || !key) throw new WorkerError(503, "not_configured");
-  const { data: row, error } = await db.from("romax_gmail_connections")
-    .select("status,mailbox_email,refresh_ciphertext,connected_at").eq("organization_id", organizationId).maybeSingle();
-  if (error) throw new WorkerError(503, "database");
-  if (!row || row.status !== "connected" || row.mailbox_email !== mailbox) throw new WorkerError(409, "not_connected");
-  const refresh = await unseal(await importKey(key), row.refresh_ciphertext, organizationId + ":refresh");
-  const response = await deps.request("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, grant_type: "refresh_token", refresh_token: refresh }),
-    signal: AbortSignal.timeout(15000), redirect: "error",
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new WorkerError(409, "google_authorization");
-  }
-  const tokens = await response.json();
-  if (typeof tokens.access_token !== "string" || (tokens.scope !== undefined && !exactScope(tokens.scope))) {
-    throw new WorkerError(409, "google_authorization");
-  }
-  const gmail = createGmailReader(deps.request, tokens.access_token);
-  const profile = await gmail.profile();
-  if (profile.email !== mailbox) throw new WorkerError(403, "wrong_mailbox");
-  return { gmail, mailbox, historyId: profile.historyId, connectedAt: row.connected_at as string };
-}
-
 function cursorStore(db: Db, organizationId: string, mailbox: string, connectedAt: string): CursorStore {
   return {
     async read() {
       const { data, error } = await db.from("romax_gmail_ai_cursors")
         .select("version,mailbox_email,history_id,page_token,resync_after,resync_history_id,synced_at")
         .eq("organization_id", organizationId).maybeSingle();
-      if (error) throw new WorkerError(503, "database");
+      if (error) throw new ServiceError(503, "database");
       return data;
     },
     async ingest(expected, messages, next) {
@@ -78,7 +42,7 @@ function cursorStore(db: Db, organizationId: string, mailbox: string, connectedA
         p_org: organizationId, p_mailbox: mailbox, p_connected_at: connectedAt,
         p_expected: expected, p_messages: messages, p_next: next,
       });
-      if (error || !data) throw new WorkerError(503, "database");
+      if (error || !data) throw new ServiceError(503, "database");
       return data as { applied: boolean; enqueued: number };
     },
   };
@@ -131,7 +95,7 @@ export function createWorker(deps: WorkerDeps) {
       // One claim at a time, so no job waits out its lease behind a slow one.
       for (let i = 0; i < MAX_JOBS && Date.now() - started < TIME_BUDGET_MS; i++) {
         const { data, error } = await db.rpc("romax_gmail_ai_claim", { p_org: auth.organizationId, p_limit: 1 });
-        if (error) throw new WorkerError(503, "database");
+        if (error) throw new ServiceError(503, "database");
         const row = data?.[0];
         if (!row) break;
         const job: Job = { id: row.id, organizationId: row.organization_id, messageId: row.message_id, threadId: row.thread_id, leaseToken: row.lease_token };
@@ -142,7 +106,7 @@ export function createWorker(deps: WorkerDeps) {
       }
       return reply({ sync, classifier: "ready", jobs });
     } catch (error) {
-      if (error instanceof WorkerError) return reply({ error: error.code }, error.status);
+      if (error instanceof ServiceError) return reply({ error: error.code }, error.status);
       return reply({ error: "worker_failed" }, 503);
     }
   };

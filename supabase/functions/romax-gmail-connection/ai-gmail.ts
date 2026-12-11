@@ -2,6 +2,7 @@
 // no attachments downloaded, links never followed, nothing logged.
 import { extractMessageText } from "./preview.ts";
 import type { SourceMessage } from "./ai-engine.ts";
+import { verifySender } from "./ai-sender-auth.ts";
 
 export class GmailError extends Error {
   constructor(readonly status: number) {
@@ -90,6 +91,25 @@ export function createGmailReader(request: typeof fetch, accessToken: string) {
       });
       return { messages: refs(data.messages ?? []), next: nextToken(data.nextPageToken) };
     },
+    /** Conversation ids in a closed date range, for evaluation sampling. */
+    async threadIds(after: Date, before: Date, pageToken: string | null): Promise<{ ids: string[]; next: string | null }> {
+      const data = await get("threads", {
+        q: `after:${Math.floor(after.getTime() / 1000)} before:${Math.floor(before.getTime() / 1000)} -in:drafts -in:trash -in:spam -in:chats`,
+        maxResults: "500", ...(pageToken ? { pageToken } : {}),
+      });
+      const ids = (data.threads ?? []).map((t: { id?: unknown }) => t.id).filter(validId);
+      return { ids, next: nextToken(data.nextPageToken) };
+    },
+    /** Every readable message of a conversation, oldest first, as ids and labels only. */
+    async threadOutline(threadId: string): Promise<{ id: string; labels: string[]; receivedAt: number }[]> {
+      if (!validId(threadId)) throw new GmailError(400);
+      const data = await get("threads/" + encodeURIComponent(threadId), { format: "minimal" });
+      if (data.id !== threadId || !Array.isArray(data.messages)) throw new GmailError(502);
+      return (data.messages as RawMessage[])
+        .filter((m) => validId(m.id) && !m.labelIds?.some((l) => SKIPPED_LABELS.includes(l)))
+        .map((m) => ({ id: m.id!, labels: m.labelIds ?? [], receivedAt: Number(m.internalDate) }))
+        .sort((a, b) => a.receivedAt - b.receivedAt);
+    },
     /** The target message and what preceded it. `complete` is false whenever anything was cut. */
     async thread(threadId: string, targetId: string, maxChars: number): Promise<{ messages: SourceMessage[]; complete: boolean }> {
       if (!validId(threadId) || !validId(targetId)) throw new GmailError(400);
@@ -117,6 +137,8 @@ export function createGmailReader(request: typeof fetch, accessToken: string) {
           id: m.id!, from: header("from"), subject: header("subject"), body,
           receivedAt: new Date(Number(m.internalDate)).toISOString(),
           labels: m.labelIds ?? [], listUnsubscribe: header("list-unsubscribe") !== "",
+          // From the untouched headers: order and full length matter.
+          senderAuth: verifySender(m.payload?.headers ?? [], m.labelIds ?? []), payload: m.payload,
         });
       }
       return { messages, complete };

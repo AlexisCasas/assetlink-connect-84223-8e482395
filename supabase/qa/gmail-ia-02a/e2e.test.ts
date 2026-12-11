@@ -70,7 +70,7 @@ const network = ((input: string | URL, init?: RequestInit) => {
       id, threadId: "th-" + id, labelIds: ["INBOX"], internalDate: String(Date.now()),
       payload: {
         mimeType: "text/plain",
-        headers: [{ name: "From", value: `compras@${id}.example` }, { name: "Subject", value: "Solicitud de cotizacion " + id }],
+        headers: [{ name: "Authentication-Results", value: `mx.google.com; dmarc=pass header.from=${id}.example` }, { name: "From", value: `compras@${id}.example` }, { name: "Subject", value: "Solicitud de cotizacion " + id }],
         body: { data: b64(bodyOf(id)) },
       },
     }],

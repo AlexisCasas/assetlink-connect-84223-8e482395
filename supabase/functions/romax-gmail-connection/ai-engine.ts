@@ -2,10 +2,15 @@
 // Builds the server-side context, asks the IA-01A policy, and hands ONE decision to the
 // transactional RPC romax_gmail_ai_apply, which re-checks it and can only make it more conservative.
 import { type Classification, type Context, decide, parseClassification } from "./ai-policy.ts";
+import type { SenderAuth } from "./ai-sender-auth.ts";
 
 export type SourceMessage = {
   id: string; from: string; subject: string; body: string; receivedAt: string;
   labels: string[]; listUnsubscribe: boolean;
+  /** Absent means it was never verified, which counts as not authenticated. */
+  senderAuth?: SenderAuth;
+  /** Gmail's MIME tree, kept in memory only for the rule-based classifier. */
+  payload?: unknown;
 };
 export type Job = { id: string; organizationId: string; messageId: string; threadId: string; leaseToken: string };
 export type ErrorCode = "provider" | "timeout" | "invalid_response" | "internal";
@@ -14,7 +19,7 @@ export type Payload =
   | {
     action: "create" | "link" | "alert" | "exclude"; reason: string; intent: string | null;
     classifier_version: string; evidence: { messageId: string; excerpt: string }[]; references: string[];
-    source: { subject: string; sender: string; own_sent: boolean; received_at: string; snippet: string };
+    source: { subject: string; sender: string; own_sent: boolean; sender_authenticated: boolean; received_at: string; snippet: string };
   };
 /** The classifier cannot be used at all right now (budget, credentials, rate limit). Not the message's fault. */
 export class ClassifierPause extends Error {
@@ -123,15 +128,21 @@ export async function processJob(job: Job, deps: Deps): Promise<ApplyResult | { 
     subject: (target.subject.trim() || "Sin asunto").slice(0, 500),
     sender: senderAddress(target.from).slice(0, 320),
     own_sent: target.labels.includes("SENT"),
+    sender_authenticated: target.senderAuth?.status === "authenticated",
     received_at: target.receivedAt,
     snippet: currentText(target).replace(/\s+/g, " ").trim().slice(0, 500),
   };
   const send = (
     action: "create" | "link" | "alert" | "exclude", reason: string, result: Classification | null,
-  ) => apply({
-    action, reason, intent: result?.intent ?? null, classifier_version: deps.classifierVersion,
-    evidence: result?.evidence ?? [], references, source,
-  });
+  ) => {
+    // An unproven sender never causes a commercial effect: a person decides.
+    const unproven = (action === "create" || action === "link") && !source.sender_authenticated;
+    return apply({
+      action: unproven ? "alert" : action, reason: unproven ? "unauthenticated_sender" : reason,
+      intent: result?.intent ?? null, classifier_version: deps.classifierVersion,
+      evidence: result?.evidence ?? [], references, source,
+    });
+  };
 
   // Deterministic cases never reach the model.
   if (target.labels.includes("SPAM")) return send("exclude", "confirmed_spam", null);

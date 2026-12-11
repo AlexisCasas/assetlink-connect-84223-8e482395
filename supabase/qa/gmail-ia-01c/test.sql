@@ -49,7 +49,7 @@ returns jsonb language sql as $$
   select jsonb_build_object('action',p_action,'reason','synthetic_reason','intent',p_intent,'classifier_version','mock-1',
     'evidence',jsonb_build_array(jsonb_build_object('messageId',p_msg,'excerpt','Synthetic excerpt')),
     'references',to_jsonb(p_refs),
-    'source',jsonb_build_object('subject',coalesce(p_subject,'Synthetic '||p_msg),'sender','buyer@example.test',
+    'source',jsonb_build_object('subject',coalesce(p_subject,'Synthetic '||p_msg),'sender','buyer@example.test','sender_authenticated',true,
       'received_at','2026-01-15T10:00:00Z','snippet','Synthetic snippet'))
 $$;
 
@@ -141,6 +141,22 @@ begin
   j:=pg_temp.lease('m-evidence','th-evidence');
   perform pg_temp.expect(public.romax_gmail_ai_apply(j.organization_id,j.id,j.lease_token,pg_temp.payload('some-other-message','create','quote_request')),
     'alert','evidence_not_from_message','foreign evidence');
+end $$;
+
+-- gmail-ia-03a: the database refuses commercial effects from an unauthenticated sender,
+-- whether the server says so or says nothing.
+do $$
+declare j public.romax_gmail_ai_queue; before bigint:=pg_temp.opportunities();
+begin
+  j:=pg_temp.lease('m-spoof','th-spoof');
+  perform pg_temp.expect(public.romax_gmail_ai_apply(j.organization_id,j.id,j.lease_token,
+    jsonb_set(pg_temp.payload('m-spoof','create','quote_request'),'{source,sender_authenticated}','false')),
+    'alert','unauthenticated_sender','spoofed sender');
+  j:=pg_temp.lease('m-unsaid','th-unsaid');
+  perform pg_temp.expect(public.romax_gmail_ai_apply(j.organization_id,j.id,j.lease_token,
+    pg_temp.payload('m-unsaid','create','quote_request') #- '{source,sender_authenticated}'),
+    'alert','unauthenticated_sender','authentication not stated');
+  if pg_temp.opportunities()<>before then raise exception 'unauthenticated sender created an opportunity'; end if;
 end $$;
 
 -- 24/28/29/31: retry, wrong tenant, stale token, expired lease.

@@ -11,6 +11,7 @@ type Setup = {
   from?: string; subject?: string; body: string; intent?: string; excerpt?: string;
   labels?: string[]; listUnsubscribe?: boolean; match?: "none" | "unique" | "conflict"; auto?: boolean;
   complete?: boolean; classify?: Deps["classify"]; loadFails?: boolean; applyFailures?: number;
+  sender?: "authenticated" | "failed" | "unknown" | "unverified";
 };
 
 async function run(s: Setup) {
@@ -19,6 +20,7 @@ async function run(s: Setup) {
   const message: SourceMessage = {
     id: "m1", from: s.from ?? "Compras <compras@cliente.example>", subject: s.subject ?? "Consulta", body: s.body,
     receivedAt: "2026-01-15T10:00:00Z", labels: s.labels ?? [], listUnsubscribe: s.listUnsubscribe ?? false,
+    senderAuth: s.sender === "unverified" ? undefined : { status: s.sender ?? "authenticated", reason: "dmarc_pass", spf: null, dkim: null, dmarc: null },
   };
   const deps: Deps = {
     classifierVersion: "mock-1",
@@ -71,6 +73,11 @@ t("23 Gmail outage retries", { body: "x", loadFails: true }, "retry:internal");
 t("24 provider outage retries", { body: "x", classify: () => Promise.reject(new Error("503")) }, "retry:provider");
 t("24b provider timeout retries", { body: "x", classify: () => Promise.reject(new DOMException("slow", "TimeoutError")) }, "retry:timeout");
 t("33 contradictory deadlines alert", { body: "Solicitamos cotización. Plazo: 10/01. Fecha límite de entrega 15/01." }, "alert:contradictory_dates");
+t("41 failed authentication never creates", { body: "Solicitamos cotización de pintado.", sender: "failed" }, "alert:unauthenticated_sender");
+t("41b undeterminable authentication never creates", { body: "Solicitamos cotización de pintado.", sender: "unknown" }, "alert:unauthenticated_sender");
+t("41c a sender nobody verified never creates", { body: "Solicitamos cotización de pintado.", sender: "unverified" }, "alert:unauthenticated_sender");
+t("41d forged follow-up never links", { body: "Seguimiento a la solicitud SC-10001.", intent: "follow_up", match: "unique", sender: "failed" }, "alert:unauthenticated_sender");
+t("41e forged internal sender never links", { from: "ventas@romaxfm.com", body: "Adjuntamos nuestra cotización RMX-2026-001.", intent: "quoted", match: "unique", sender: "failed" }, "alert:unauthenticated_sender");
 t("40 disabled flag only alerts", { body: "Solicitamos cotización de pintado.", auto: false }, "alert:automation_disabled");
 
 Deno.test("14 confirmed spam is excluded without calling the model", async () => {

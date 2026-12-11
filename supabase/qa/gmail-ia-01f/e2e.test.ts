@@ -71,7 +71,7 @@ const google = ((input: string | URL, init?: RequestInit) => {
     id: thread,
     messages: found.map((m, i) => ({
       id: m.id, threadId: m.thread, labelIds: m.labels ?? ["INBOX"], internalDate: String(Date.now() - 60000 + i),
-      payload: { mimeType: "text/plain", headers: [{ name: "From", value: m.from }, { name: "Subject", value: m.subject }], body: { data: b64(m.body) } },
+      payload: { mimeType: "text/plain", headers: [{ name: "Authentication-Results", value: `mx.google.com; dmarc=pass header.from=${m.from.split("@")[1]}` }, { name: "From", value: m.from }, { name: "Subject", value: m.subject }], body: { data: b64(m.body) } },
     })),
   });
 }) as typeof fetch;

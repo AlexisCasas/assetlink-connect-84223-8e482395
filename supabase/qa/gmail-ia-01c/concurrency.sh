@@ -38,7 +38,7 @@ apply_sql() { # $1 job, $2 token, $3 message, $4 references json
   echo "select r->>'outcome'||':'||coalesce(r->>'action','') from public.romax_gmail_ai_apply('$ORG','$1','$2',
     jsonb_build_object('action','create','reason','synthetic','intent','quote_request','classifier_version','mock-1',
       'evidence',jsonb_build_array(jsonb_build_object('messageId','$3','excerpt','Synthetic')),'references','$4'::jsonb,
-      'source',jsonb_build_object('subject','Synthetic $3','sender','buyer@example.test','received_at','2026-01-15T10:00:00Z','snippet','Synthetic'))) r"
+      'source',jsonb_build_object('subject','Synthetic $3','sender','buyer@example.test','sender_authenticated',true,'received_at','2026-01-15T10:00:00Z','snippet','Synthetic'))) r"
 }
 
 q "insert into auth.users(id,email) values ('$OWNER','ia-race@example.test');
