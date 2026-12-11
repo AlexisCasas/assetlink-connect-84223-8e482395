@@ -60,6 +60,8 @@ const FIRST_NAMES = words(`
   silvana silvia sofia sonia stefany stephanie susan susana tania tatiana teresa thalia tito tomas ursula valeria
   vanessa veronica vicente victor victoria vilma violeta virginia vivian walter wendy wilfredo william wilmer wilson
   ximena yadira yanet yesenia yolanda yovana yuri zoila
+  frank willy yvan jhon yhon jhonatan jhonny kenny deivid brayan bryan jhoel anderson yessica yessenia
+  lizeth katty shirley yeni yenny
 `);
 
 // Words that follow a greeting or sit in a signature without being anybody's name.
@@ -170,6 +172,31 @@ function maskSignatures(text: string, people: People): string {
 }
 
 
+const NAME_WORD = "(?:\\p{Lu}[\\p{Ll}'’]+|\\p{Lu}{3,})";
+const NAME_SEQUENCE = NAME_WORD + "(?:[ \\t]+" + NAME_WORD + "){1,2}";
+const LIST_LABEL = "(?:asistentes?|participantes?|nombres?(?: y apellidos)?|contactos?|responsables?|residentes?|personal|atenci[oó]n|solicitante|ingresantes?|invitados?)";
+
+/** Two to three capitalised words with nothing that marks an area, a place or a company. */
+function looksLikeName(value: string): boolean {
+  const tokens = (value.match(/\p{L}+/gu) ?? []).map(fold);
+  return tokens.length >= 2 && tokens.length <= 3 && tokens.every((w) => w.length > 2 && !NOT_A_NAME.has(w)) && !COMPANY_MARK.test(value);
+}
+
+// Names around identifiers: "Name, [telefono]", "NAME [dni]", lists after "Asistentes:", and
+// "- Name - SC-…" in a subject. Heuristic: a name written alone and unannounced can still pass.
+function maskNamesNearIdentifiers(text: string): string {
+  return text
+    .replace(new RegExp("(" + NAME_SEQUENCE + ")(?=[ \\t]*[,;:\\-–]?[ \\t]*(?:\\[telefono\\]|\\[dni\\]|<\\[correo\\]>|<mailto))", "gu"),
+      (name) => looksLikeName(name) ? "[persona]" : name)
+    .replace(new RegExp("(" + LIST_LABEL + "[ \\t]*:[ \\t]*)([^\\n]+)", "giu"), (_, label: string, rest: string) =>
+      label + rest.split(/([,;])/).map((part) => {
+        const name = part.replace(/\[dni\]|\[telefono\]/g, "").trim();
+        return name && new RegExp("^" + NAME_SEQUENCE + "$", "u").test(name) && looksLikeName(name) ? part.replace(name, "[persona]") : part;
+      }).join(""))
+    .replace(new RegExp("(?<=[-–][ \\t])(\\p{Lu}[\\p{Ll}'’]+[ \\t]+\\p{Lu}[\\p{Ll}'’]+)(?=[ \\t]*[-–][ \\t]*\\uE000)", "gu"),
+      (name) => looksLikeName(name) ? "[persona]" : name);
+}
+
 // Contextual masking of contact lines and forwarded headers, including lowercase names.
 function maskContactContext(text: string): string {
   return text
@@ -189,6 +216,7 @@ function maskContactContext(text: string): string {
 export function cleanShadowText(text: string): string {
   return text.replace(/&#(?:x(?:200[bcdf]|034f|feff)|(?:8199|847|8203|8204|8205|65279));/gi, "")
     .replace(/[\u034f\u200b-\u200d\ufeff]/g, "")
+    .replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g, " ")
     .replace(/\[cid:[^\]\r\n]*\]/gi, "")
     .replace(/[ \t]{3,}/g, " ")
     .replace(/\n{4,}/g, "\n\n\n");
@@ -203,6 +231,6 @@ export function maskText(text: string, people: People = NOBODY): string {
     return "\uE000" + (references.length - 1).toString(36) + "\uE001";
   });
   const identifiers = RULES.reduce((out, [pattern, label]) => out.replace(pattern, label), protectedText);
-  return maskContactContext(maskPeople(maskSignatures(identifiers, people), people))
+  return maskNamesNearIdentifiers(maskContactContext(maskPeople(maskSignatures(identifiers, people), people)))
     .replace(/\uE000([0-9a-z]+)\uE001/g, (_, i: string) => references[parseInt(i, 36)] ?? "[referencia]");
 }
