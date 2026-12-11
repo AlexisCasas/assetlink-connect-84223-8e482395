@@ -135,15 +135,15 @@ Deno.test({ name: "shadow evaluation, end to end", sanitizeOps: false, sanitizeR
   if (shownText.includes("987654321") || shownText.includes("contacto@")) throw new Error("unmasked");
   if (/intent|would_|stratum|rules_category/.test(shownText)) throw new Error("hint shown to the labeller");
 
-  // 4. The AI runs first, answering with counters only.
-  const first = await call("classify", { run_id: pilot });
-  equal(Object.keys(first).sort(), ["classified", "deferred", "paused", "remaining"], "no results leaked");
-  for (let left = first.remaining; left > 0;) left = (await call("classify", { run_id: pilot })).remaining;
-  if (sentToModel.some((t) => t.includes("987654321") || t.includes("contacto@"))) throw new Error("unmasked text reached the model");
-  equal((await raw("report", { run_id: pilot })).status, 409, "no report before labelling");
+  // External transmission is denied by default, even for an authorized owner.
+  const denied = await raw("classify", { run_id: pilot });
+  equal([denied.status, denied.body.error], [403, "privacy_review_required"], "send disabled");
+  env.ROMAX_AI_SHADOW_SEND_ENABLED = "true"; // synthetic network only
+  const premature = await raw("classify", { run_id: pilot });
+  equal([premature.status, premature.body.error], [409, "labels_pending"], "labels required");
+  equal(sentToModel.length, 0, "no transmission before authorization and labels");
   equal((await raw("reveal", { run_id: pilot })).status, 409, "no reveal before labelling");
-
-  // 5. Label everything the way the synthetic mail was written.
+  // 4. Label everything the way the synthetic mail was written.
   const truth = async (itemId: string) => {
     const mail = await call("item", { item_id: itemId });
     const subject = mail.messages.find((m: { is_target: boolean }) => m.is_target).subject as string;
@@ -153,6 +153,28 @@ Deno.test({ name: "shadow evaluation, end to end", sanitizeOps: false, sanitizeR
     const intent = await truth(item.id);
     await call("label", { item_id: item.id, intent, should_create: intent === "quote_request" });
   }
+  // 5. AI runs after all blind labels, answering with counters only.
+  const preview = await call("item", { item_id: items[0].id });
+  const missing = await raw("classify", { run_id: pilot, item_id: items[0].id });
+  equal([missing.status, missing.body.error], [403, "privacy_review_required"], "digest required");
+  const stale = await raw("classify", { run_id: pilot, item_id: items[0].id, review_digest: "0".repeat(64) });
+  equal([stale.status, stale.body.error], [409, "privacy_content_changed"], "stale digest rejected");
+  equal(sentToModel.length, 0, "no transmission on stale approval");
+  const source = mails.find((m) => preview.messages.some((v: { subject: string }) => v.subject === m.subject))!;
+  const original = source.body;
+  source.body += " New synthetic content.";
+  const changed = await raw("classify", { run_id: pilot, item_id: items[0].id, review_digest: preview.review_digest });
+  equal([changed.status, changed.body.error], [409, "privacy_content_changed"], "changed Gmail payload rejected");
+  equal(sentToModel.length, 0, "no transmission on changed content");
+  source.body = original;
+  for (const item of items) {
+    const reviewed = await call("item", { item_id: item.id });
+    const result = await call("classify", { run_id: pilot, item_id: item.id, review_digest: reviewed.review_digest });
+    equal(Object.keys(result).sort(), ["classified", "deferred", "paused", "remaining"], "no results leaked");
+  }
+  if (sentToModel.some((t) => t.includes("987654321") || t.includes("contacto@"))) throw new Error("unmasked text reached the model");
+  equal((await raw("report", { run_id: pilot })).status, 409, "no report before reveal");
+
   await call("reveal", { run_id: pilot });
   const report = await call("report", { run_id: pilot });
   equal([report.metrics.pending, report.metrics.ai.recall, report.metrics.ai.precision, report.metrics.discardedRequests], [0, 1, 1, 0], "mock agrees");

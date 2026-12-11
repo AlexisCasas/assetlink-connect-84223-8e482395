@@ -169,9 +169,40 @@ function maskSignatures(text: string, people: People): string {
   return lines.join("\n");
 }
 
+
+// Contextual masking of contact lines and forwarded headers, including lowercase names.
+function maskContactContext(text: string): string {
+  return text
+    .replace(/(?<![\p{L}])(?:panamericana(?:\s+(?:sur|norte))?|carretera)\s+(?:km\.?\s*)\d+(?:[.,]\d+)?/giu, "[direccion]")
+    .replace(/(?:[\p{L}][\p{L}'’-]*[ \t]+){1,5}(?=\[persona\])/gu, (value) => {
+      const tokens = value.trim().split(/\s+/);
+      const last = tokens[tokens.length - 1];
+      return last && !NOT_A_NAME.has(fold(last)) && !PLACE_PREFIX.test(fold(last)) ? "" : value;
+    })
+    .replace(/(?:^|[;,]\s*|:\s*)([\p{L}][\p{L}'’-]*(?:[ \t]+[\p{L}][\p{L}'’-]*){1,4})(?=[ \t]*(?:<\[correo\]>|\[telefono\]))/gimu,
+      (whole, name: string) => {
+        const tokens = name.split(/\s+/).map(fold);
+        return tokens.some((w) => NOT_A_NAME.has(w)) || COMPANY_MARK.test(name) ? whole : whole.slice(0, whole.length - name.length) + "[persona]";
+      });
+}
+
+export function cleanShadowText(text: string): string {
+  return text.replace(/&#(?:x(?:200[bcdf]|034f|feff)|(?:8199|847|8203|8204|8205|65279));/gi, "")
+    .replace(/[\u034f\u200b-\u200d\ufeff]/g, "")
+    .replace(/\[cid:[^\]\r\n]*\]/gi, "")
+    .replace(/[ \t]{3,}/g, " ")
+    .replace(/\n{4,}/g, "\n\n\n");
+}
+
 const NOBODY: People = { names: new Set(), companies: new Set() };
 
 export function maskText(text: string, people: People = NOBODY): string {
-  const identifiers = RULES.reduce((out, [pattern, label]) => out.replace(pattern, label), text);
-  return maskPeople(maskSignatures(identifiers, people), people);
+  const references: string[] = [];
+  const protectedText = cleanShadowText(text).replace(/\b(?:SC|OC|RMX|TK)[- ]\d+(?:-\d+){1,4}\b/gi, (ref) => {
+    references.push(ref);
+    return "\uE000" + (references.length - 1).toString(36) + "\uE001";
+  });
+  const identifiers = RULES.reduce((out, [pattern, label]) => out.replace(pattern, label), protectedText);
+  return maskContactContext(maskPeople(maskSignatures(identifiers, people), people))
+    .replace(/\uE000([0-9a-z]+)\uE001/g, (_, i: string) => references[parseInt(i, 36)] ?? "[referencia]");
 }
