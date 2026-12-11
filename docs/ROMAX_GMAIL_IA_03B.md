@@ -53,7 +53,11 @@ se lanzó manualmente sobre `20f8bfd`.
 | Migraciones en Cloud | Sin cambios; la última es `20261205231437` |
 | Edge Functions | Sin cambios; ni worker ni modo sombra desplegados |
 | `ROMAX_AI_ENABLED` | No se modificó; `false` en la última verificación (02B) |
-| Recorrido con sesión iniciada | Pendiente: requiere que un usuario inicie sesión |
+| Recorrido con sesión iniciada (solo lectura) | Correcto, sin errores en consola |
+| Histórico y HIST-01 | 25 ventas confirmadas; detalle con partidas, panel de revisión y documento de origen |
+| Solicitudes comerciales | Listado y detalle cargan; solo las pestañas «Solicitudes registradas» y «Bandeja Gmail» |
+| Expediente de cotización | Análisis técnico y cotización económica cargan |
+| Catálogo de costos | 772 recursos activos |
 
 ## 5. PR cerrados como sustituidos
 
