@@ -1,6 +1,9 @@
 # GMAIL-IA-03C: preflight para instalar el modo sombra
 
-**Fecha:** 11/12/2026 · **Estado:** preparado, **no ejecutado**. Requiere autorización.
+**Fecha:** 11/12/2026 · **Estado:** ejecutado el 11/12/2026; ver [resultados](ROMAX_GMAIL_IA_03C.md).
+
+Lo que sigue es el plan previo. Cambió un punto: por decisión del propietario, el paso 4 **no se ejecutó**
+y `ROMAX_AI_SHADOW_ENABLED` sigue apagado. Se activa en 03D.
 
 ## 1. Alcance
 
@@ -25,7 +28,7 @@ llama a Gemini**: eso es 03D.
 | # | Acción | Detalle | Cómo se verifica |
 | --- | --- | --- | --- |
 | 1 | Preflight | `supabase/qa/gmail-ia-03c/preflight.sql` | `PREFLIGHT=PASS` |
-| 2 | Migración | Solo `20261212000000_romax_ai_shadow_evaluation.sql`: 7 tablas nuevas, ninguna existente se modifica | `postcheck.sql` |
+| 2 | Migración | Solo `20261211170904_romax_ai_shadow_evaluation.sql`: 7 tablas nuevas, ninguna existente se modifica | `postcheck.sql` |
 | 3 | Función | Desplegar solo `romax-gmail-ai-shadow`, **con** verificación JWT | Con el interruptor apagado responde `disabled` |
 | 4 | Secreto Supabase | `ROMAX_AI_SHADOW_ENABLED=true` (lo escribe el responsable) | Sin sesión responde 401 |
 | 5 | Variable Vercel | `VITE_ROMAX_AI_EVALUATION_ENABLED=true`, solo producción | — |
@@ -44,9 +47,8 @@ instalación solo de la migración sombra, postcheck, rollback, reinstalación y
 
 ## 5. Versión de la migración
 
-Al aplicarla, Cloud puede registrarla con la hora real en lugar de `20261212000000`. En ese caso se
-renombra el archivo del repositorio a la versión registrada, y la variable `SHADOW_MIGRATION` del
-flujo de CI, en un PR aparte (misma práctica que HIST-01).
+El archivo se numeró `20261212000000`. Cloud lo registró como `20261211170904`; el archivo del
+repositorio y la variable `SHADOW_MIGRATION` del flujo de CI se renombraron a esa versión.
 
 ## 6. Reversión
 

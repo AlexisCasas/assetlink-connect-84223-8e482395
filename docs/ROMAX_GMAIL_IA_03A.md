@@ -30,7 +30,7 @@ reemplazados: la decisión se anota en la evaluación y no se aplica.
 
 ## 3. Tablas
 
-Migración `20261212000000_romax_ai_shadow_evaluation.sql`, aditiva e independiente del motor.
+Migración `20261211170904_romax_ai_shadow_evaluation.sql`, aditiva e independiente del motor.
 
 | Tabla (`romax_ai_shadow_*`) | Contenido |
 | --- | --- |
@@ -109,7 +109,7 @@ El veredicto solo existe para una evaluación completa; un piloto es «no conclu
 
 ## 10. Para activarlo (03C, requiere autorización)
 
-1. Aplicar `20261212000000_romax_ai_shadow_evaluation.sql`.
+1. Aplicar `20261211170904_romax_ai_shadow_evaluation.sql`.
 2. Desplegar solo `romax-gmail-ai-shadow`, con verificación JWT.
 3. Secreto `ROMAX_AI_SHADOW_ENABLED=true` en Supabase.
 4. `VITE_ROMAX_AI_EVALUATION_ENABLED=true` en Vercel (requiere el frontend publicado).

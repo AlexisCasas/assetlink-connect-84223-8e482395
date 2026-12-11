@@ -63,7 +63,7 @@ flowchart TD
 | # | Componente | Estado | Lo principal que falta |
 |---|---|---|---|
 | 1 | Sincronización cada 5 minutos | 🟡 Construido, sin desplegar | Despliegue del worker y programación |
-| 2 | Clasificación con Gemini | 🟡 Construido, sin medir | Piloto y evaluación con correos reales |
+| 2 | Clasificación con Gemini | 🟡 Modo sombra instalado y apagado, sin medir | Piloto y evaluación con correos reales |
 | 3 | Oportunidades y seguimientos | 🟡 Motor construido | Pantalla de alertas; aplicar migración |
 | 4 | Clientes, sedes y contactos | 🟡 Directorio operativo | Identificación automática |
 | 5 | Documentos | 🟡 Lectores y revisión construidos | Entorno que ejecute los lectores; interpretación con IA |
@@ -101,12 +101,12 @@ Conteos en Cloud el 11/12/2026:
 ### 6.2 Clasificación inteligente con Gemini
 
 - **Existe:** adaptador independiente del proveedor (`ai-provider.ts`, `ai-gemini.ts`); política determinista (`ai-policy.ts`); verificación SPF/DKIM/DMARC (`ai-sender-auth.ts`); presupuesto y consumo (`romax_gmail_ai_usage`); evaluación en modo sombra con etiquetado a ciegas (`romax-gmail-ai-shadow`, tablas `romax_ai_shadow_*`, pestaña «Evaluación IA»); clasificador por reglas anterior (`preview.ts`) como comparación.
-- **Falta:** desplegar el modo sombra; piloto de 30 y evaluación de 300 correos reales; usar los ejemplos validados en las instrucciones.
+- **Falta:** activar el modo sombra (instalado y apagado desde el 11/12/2026); piloto de 30 y evaluación de 300 correos reales; usar los ejemplos validados en las instrucciones.
 - **Gemini:** modelo 3.1 Flash-Lite, salida estructurada, texto enmascarado, sin herramientas ni acciones.
 - **Reglas:** la IA devuelve una intención con evidencia; la política decide. Respuesta inválida o remitente dudoso → persona.
 - **Dependencias:** aceptar o mejorar el enmascarado (hoy no oculta nombres).
 - **Aceptación:** recall ≥ 95 %, precisión ≥ 85 %, ninguna solicitud real descartada, ≥ 98 % de respuestas válidas, evaluación ≤ USD 2.
-- **Incrementos:** `GMAIL-IA-03C` (activar sombra), `03D` (piloto), `03E` (evaluación).
+- **Incrementos:** `GMAIL-IA-03C` (instalar sombra, completado), `03D` (piloto), `03E` (evaluación).
 
 ### 6.3 Creación de oportunidades y vinculación de seguimientos
 
@@ -236,7 +236,7 @@ Conteos en Cloud el 11/12/2026:
 | Fase | Incrementos | Resultado visible | Depende de |
 | --- | --- | --- | --- |
 | **0. Consolidar** ✅ | `GMAIL-IA-03B` | HIST-01 e IA en `productization/mvp`, todo apagado | Completado el 11/12/2026 |
-| **1. Entrada confiable** | `03C`, `03D`, `03E` | Se sabe si Gemini detecta las solicitudes | Fase 0 |
+| **1. Entrada confiable** | `03C` ✅, `03D`, `03E` | Se sabe si Gemini detecta las solicitudes | Fase 0 |
 | **2. Entrada automática** | `03F`, `GMAIL-IA-04`, `GMAIL-IA-05`, `ID-01` | Oportunidades creadas solas, con cliente propuesto | Fase 1 aprobada |
 | **3. Conocimiento** (en paralelo desde ya) | `HIST-01R`, `ECO-00`, `HIST-02` | Precios verificados, tarifas y familias de servicio | Trabajo de ROMAX |
 | **4. Documentos** | `DOC-SEC`, `DOC-IA-01` | Partidas extraídas de adjuntos | Decisión de alojamiento |
@@ -258,7 +258,7 @@ autorización expresa para migraciones, despliegues y fusiones.
 | D3 | Política de márgenes, viáticos, movilidad y vigencia | `ECO-01` |
 | D4 | Si los nombres de personas y empresas pueden enviarse a Gemini | `03D` |
 | D5 | Dónde ejecutar la lectura de adjuntos y qué hacer sin antivirus | `DOC-SEC` |
-| D6 | Formato oficial, cláusulas y correlativo de la cotización | `DOC-01` |
+| D6 | Formato oficial, cláusulas y correlativo de la cotización (hay uno repetido en el histórico: issue #175) | `DOC-01` |
 | D7 | Quién puede aprobar y emitir; si el autor puede aprobar | `CTRL-01` |
 
 ## 10. Relación con documentos anteriores

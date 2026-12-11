@@ -23,7 +23,7 @@ concurrency:
 env:
   DB: postgresql://postgres:postgres@127.0.0.1:54322/postgres
   MIGRATION: supabase/migrations/20261211190000_romax_gmail_ia_foundation.sql
-  SHADOW_MIGRATION: supabase/migrations/20261212000000_romax_ai_shadow_evaluation.sql
+  SHADOW_MIGRATION: supabase/migrations/20261211170904_romax_ai_shadow_evaluation.sql
 jobs:
   engine:
     runs-on: ubuntu-latest
