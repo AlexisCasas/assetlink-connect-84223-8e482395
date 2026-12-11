@@ -126,6 +126,9 @@ Deno.test({ name: "shadow evaluation, end to end", sanitizeOps: false, sanitizeR
   const items = (await call("items", { run_id: pilot })).items as { id: string; label: unknown }[];
   if (items.length < 10) throw new Error("sample too small: " + items.length);
 
+  const progress = await call("overview");
+  equal([progress.runs.length, progress.runs[0].total, progress.runs[0].labelled, progress.runs[0].classified], [1, items.length, 0, 0], "progress");
+
   // 3. The person sees masked text and no hint of any answer.
   const shown = await call("item", { item_id: items[0].id });
   const shownText = JSON.stringify(shown);

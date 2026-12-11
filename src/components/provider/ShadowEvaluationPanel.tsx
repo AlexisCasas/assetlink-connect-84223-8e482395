@@ -163,7 +163,7 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
 
     {overview && <>
       <p className="text-xs text-muted-foreground">Gasto de IA en evaluaciones: {usd(overview.budget.spent_usd)} de {usd(overview.budget.limit_usd)}.</p>
-      <Card><CardContent className="grid gap-3 p-3 sm:grid-cols-4 sm:items-end">
+      <Card><CardContent className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
         <label className="grid gap-1 text-xs text-muted-foreground">Tipo<select className={selectClass} value={kind} onChange={(e) => setKind(e.target.value as Run['kind'])}>{Object.entries(kindLabels).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
         <label className="grid gap-1 text-xs text-muted-foreground">Correos desde<Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="grid gap-1 text-xs text-muted-foreground">Correos hasta<Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
