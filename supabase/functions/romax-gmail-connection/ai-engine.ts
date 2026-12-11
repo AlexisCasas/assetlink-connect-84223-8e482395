@@ -1,0 +1,177 @@
+// GMAIL-IA-01C: commercial action engine. Not imported by index.ts; no provider or network access.
+// Builds the server-side context, asks the IA-01A policy, and hands ONE decision to the
+// transactional RPC romax_gmail_ai_apply, which re-checks it and can only make it more conservative.
+import { type Classification, type Context, decide, parseClassification } from "./ai-policy.ts";
+
+export type SourceMessage = {
+  id: string; from: string; subject: string; body: string; receivedAt: string;
+  labels: string[]; listUnsubscribe: boolean;
+};
+export type Job = { id: string; organizationId: string; messageId: string; threadId: string; leaseToken: string };
+export type ErrorCode = "provider" | "timeout" | "invalid_response" | "internal";
+export type Payload =
+  | { action: "retry"; error_code: ErrorCode }
+  | {
+    action: "create" | "link" | "alert" | "exclude"; reason: string; intent: string | null;
+    classifier_version: string; evidence: { messageId: string; excerpt: string }[]; references: string[];
+    source: { subject: string; sender: string; received_at: string; snippet: string };
+  };
+export type ApplyResult = { outcome: "applied" | "retry" | "noop" | "lease_lost"; action?: string; reason?: string };
+export type Deps = {
+  classifierVersion: string;
+  loadThread(job: Job): Promise<{ messages: SourceMessage[]; complete: boolean }>;
+  /** Untrusted output. The classifier receives text only: no tools, no database, no credentials. */
+  classify(messages: { id: string; text: string }[], targetId: string): Promise<unknown>;
+  match(job: Job, references: string[]): Promise<"none" | "unique" | "conflict">;
+  autoEnabled(organizationId: string): Promise<boolean>;
+  apply(job: Job, payload: Payload): Promise<ApplyResult>;
+};
+
+const INTERNAL_DOMAIN = "romaxfm.com";
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+export function senderAddress(from: string): string {
+  return (from.match(/<([^<>]+)>\s*$/)?.[1] ?? from).trim().toLowerCase();
+}
+export const isInternal = (from: string) => senderAddress(from).endsWith("@" + INTERNAL_DOMAIN);
+
+/** Drops quoted history from replies; forwards keep it because the request usually lives there. */
+export function currentText(m: Pick<SourceMessage, "subject" | "body">): string {
+  if (/^\s*(rv|fw|fwd|reenv)\s*:/i.test(m.subject)) return m.body;
+  const cut = m.body.search(/^(>|-{3,}\s*(original|mensaje original)|(de|from)\s*:\s.+@|(el|on)\s.+(escribi[oó]|wrote)\s*:)/im);
+  return cut < 0 ? m.body : m.body.slice(0, cut);
+}
+
+export function extractReferences(text: string): string[] {
+  const found = text.toUpperCase().match(/\b(?:SC[-\s]?\d{4,12}(?:-\d{4})?|RMX[-\s]?\d{4}[-\s]?\d{3,12})(?![-\d])/g) ?? [];
+  const canonical = found.map((r) => r.replace(/\s+/g, "-").replace(/^(SC|RMX)-*/, "$1-").replace(/^RMX-(\d{4})-?(\d+)$/, "RMX-$1-$2"));
+  return [...new Set(canonical)].slice(0, 10);
+}
+
+// Independent server evidence that someone is asking ROMAX for something commercial.
+// Deliberately narrow: what it misses becomes a human alert, never a discard on its own.
+const REQUEST_CUE = new RegExp([
+  "\\b(solicit(o|amos|a cotiz|ud de)|requer(imos|imiento)|necesit(o|amos))",
+  "\\b(cotic|cotizar(nos|me)?\\b|cotizacion (de|para|del))",
+  "\\b(envi(ar|en|e)(nos|me)?|remit(ir|an|a)(nos|me)?|alcanz(ar|en)(nos|me)?)\\b.{0,60}\\b(cotizacion|propuesta|presupuesto)",
+  "\\binvit(acion|amos|a)\\b.{0,40}\\b(cotizar|participar|licitar|propuesta|concurso)",
+  "\\b(rfq|licitacion|request for quot)",
+  "\\b(pueden|podrian|podria)\\b.{0,60}\\b(cotiz|costo|precio|presupuest|visita)",
+  "\\b(cuanto (costaria|cuesta|saldria))",
+  "\\b(reajust|mejora de precio|ampli(a|o|acion).{0,30}plazo|prorroga|seguimiento|recordatorio|adjudica|orden de compra)",
+].join("|"));
+export const hasRequestCue = (text: string) => REQUEST_CUE.test(fold(text));
+
+export function isRecall(m: Pick<SourceMessage, "subject" | "body">): boolean {
+  return /^\s*(recall|recuperar|recuperacion)\s*:/.test(fold(m.subject)) ||
+    /(quiere|desea) recuperar el mensaje|would like to recall the message|message recall/.test(fold(m.subject + "\n" + m.body));
+}
+
+/** True when the new text states two or more different deadline dates. */
+export function hasContradictoryDates(text: string): boolean {
+  const dates = new Set<string>();
+  for (const line of fold(text).split(/[\n.;](?!\d)/)) {
+    if (!/plazo|fecha limite|vence|hasta el|entrega de (la )?(propuesta|cotizacion)/.test(line)) continue;
+    // "del 10/12 al 15/12" describes a change, not a contradiction.
+    if (/\b(del|desde)\b.+\b(al|hasta)\b/.test(line)) continue;
+    for (const d of line.matchAll(/\b(\d{1,2})[/-](\d{1,2})(?:[/-]\d{2,4})?\b/g)) dates.add(`${+d[1]}/${+d[2]}`);
+  }
+  return dates.size > 1;
+}
+
+function errorCode(error: unknown, fallback: ErrorCode): ErrorCode {
+  const name = error instanceof Error ? error.name : "";
+  return name === "TimeoutError" || name === "AbortError" ? "timeout" : fallback;
+}
+
+export async function processJob(job: Job, deps: Deps): Promise<ApplyResult | { outcome: "deferred" }> {
+  // A failed write rolled everything back. Try to record the retry; if that fails too,
+  // the lease expires and the queue recovers the job. Nothing is lost either way.
+  const apply = async (payload: Payload): Promise<ApplyResult | { outcome: "deferred" }> => {
+    try {
+      return await deps.apply(job, payload);
+    } catch {
+      try {
+        return await deps.apply(job, { action: "retry", error_code: "internal" });
+      } catch {
+        return { outcome: "deferred" };
+      }
+    }
+  };
+  const retry = (error_code: ErrorCode) => apply({ action: "retry", error_code });
+
+  let thread: Awaited<ReturnType<Deps["loadThread"]>>;
+  try {
+    thread = await deps.loadThread(job);
+  } catch (e) {
+    return retry(errorCode(e, "internal"));
+  }
+  const target = thread.messages.find((m) => m.id === job.messageId);
+  if (!target) return retry("internal");
+
+  const fresh = `${target.subject}\n${currentText(target)}`;
+  const references = extractReferences(fresh);
+  const source = {
+    subject: (target.subject.trim() || "Sin asunto").slice(0, 500),
+    sender: senderAddress(target.from).slice(0, 320),
+    received_at: target.receivedAt,
+    snippet: currentText(target).replace(/\s+/g, " ").trim().slice(0, 500),
+  };
+  const send = (
+    action: "create" | "link" | "alert" | "exclude", reason: string, result: Classification | null,
+  ) => apply({
+    action, reason, intent: result?.intent ?? null, classifier_version: deps.classifierVersion,
+    evidence: result?.evidence ?? [], references, source,
+  });
+
+  // Deterministic cases never reach the model.
+  if (target.labels.includes("SPAM")) return send("exclude", "confirmed_spam", null);
+  if (isRecall(target)) return send("alert", "recall_notice", null);
+
+  const texts = thread.messages.map((m) => ({ id: m.id, text: `${m.subject}\n${m.body}` }));
+  let raw: unknown;
+  try {
+    raw = await deps.classify(texts, target.id);
+  } catch (e) {
+    return retry(errorCode(e, "provider"));
+  }
+  const result = parseClassification(raw);
+  if (!result) return retry("invalid_response");
+
+  let match: "none" | "unique" | "conflict", autoEnabled: boolean;
+  try {
+    match = await deps.match(job, references);
+    autoEnabled = await deps.autoEnabled(job.organizationId);
+  } catch (e) {
+    return retry(errorCode(e, "internal"));
+  }
+
+  const cue = hasRequestCue(fresh);
+  const bulk = target.listUnsubscribe || target.labels.includes("CATEGORY_PROMOTIONS");
+  const context: Context = {
+    messages: texts,
+    complete: thread.complete,
+    confirmedSpam: false,
+    // The Gmail promotions label alone is never enough to discard.
+    confirmedMarketing: target.listUnsubscribe && target.labels.includes("CATEGORY_PROMOTIONS") && !cue,
+    alreadyProcessed: false, // enforced by the queue and the unique decision row
+    duplicate: false, // enforced inside the transaction
+    match,
+    verifiedCommercialEvidence: cue,
+    verifiedNonCommercialEvidence: !cue && bulk,
+    autoEnabled,
+    providerFailed: false,
+  };
+  const decision = decide(raw, context);
+  if (decision.action === "retry") return retry("invalid_response");
+  if (decision.action === "noop") return { outcome: "noop" };
+
+  const verified = decision.reason !== "unverified_or_incomplete_evidence";
+  if (verified && hasContradictoryDates(currentText(target))) return send("alert", "contradictory_dates", result);
+
+  // ROMAX's own messages never open an opportunity.
+  if (verified && isInternal(target.from)) {
+    if (match === "unique") return send("link", "internal_message", result);
+    return send("alert", match === "conflict" ? "conflicting_match" : "internal_sender", result);
+  }
+  return send(decision.action, decision.reason, result);
+}
