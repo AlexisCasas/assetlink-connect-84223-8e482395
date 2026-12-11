@@ -40,6 +40,8 @@ export const verdictLabels = { cumple: 'Cumple los criterios', no_cumple: 'No cu
 
 const errors: Record<string, string> = {
   disabled: 'La evaluación está desactivada en el servidor.',
+  privacy_review_required: 'El envío a IA está bloqueado hasta autorizar y revisar el contenido enmascarado.',
+  privacy_content_changed: 'El contenido cambió desde la revisión. Vuelve a cargar y revisar la muestra antes de enviar.',
   unauthorized: 'Tu sesión venció. Vuelve a iniciar sesión.',
   forbidden: 'No tienes permiso para esta evaluación.',
   not_configured: 'Falta configuración en el servidor.',
