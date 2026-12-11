@@ -1,10 +1,11 @@
-name: ROMAX GMAIL-IA-01C
+name: ROMAX GMAIL-IA actions and security
 on:
   pull_request:
     paths:
       - 'supabase/functions/romax-gmail-connection/ai-*.ts'
       - 'supabase/qa/gmail-ia-01b/**'
       - 'supabase/qa/gmail-ia-01c/**'
+      - 'supabase/qa/gmail-ia-01d/**'
       - 'supabase/migrations/**'
       - '.github/workflows/romax-gmail-ia-actions.yml'
   workflow_dispatch:
@@ -26,6 +27,8 @@ jobs:
           deno-version: v2.4.5
       - run: deno check --no-config supabase/functions/romax-gmail-connection/ai-engine.ts supabase/functions/romax-gmail-connection/ai-engine.test.ts
       - run: deno test --no-config supabase/functions/romax-gmail-connection/ai-policy.test.ts supabase/functions/romax-gmail-connection/ai-engine.test.ts
+      - name: Worker authentication and deployed handler authorization
+        run: deno test --node-modules-dir=none --allow-env supabase/functions/romax-gmail-connection/ai-security.test.ts
       - name: Existing classifier and manual import regression
         run: deno test --node-modules-dir=none supabase/functions/romax-gmail-connection/preview.test.ts supabase/functions/romax-gmail-connection/import.test.ts supabase/functions/romax-gmail-connection/handler.test.ts
   database:
@@ -49,10 +52,13 @@ jobs:
         run: |
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01b/queue.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01c/actions.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01d/trace.sql
       - name: Full pgTAP regression with the candidates installed
         run: supabase test db
       - name: Action engine invariants
         run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01c/test.sql
+      - name: Traceability and dead-letter visibility
+        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01d/test.sql
       - name: Existing Gmail import and request review concurrency
         run: |
           bash scripts/qa/romax_gmail_import_concurrency.sh
