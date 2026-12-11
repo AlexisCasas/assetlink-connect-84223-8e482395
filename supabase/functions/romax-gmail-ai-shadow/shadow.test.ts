@@ -2,7 +2,7 @@
 import type { SourceMessage } from "../romax-gmail-connection/ai-engine.ts";
 import { ClassifierPause } from "../romax-gmail-connection/ai-engine.ts";
 import { type ShadowClassifier, shadowClassify } from "./classify.ts";
-import { maskText } from "./mask.ts";
+import { maskText, participants } from "./mask.ts";
 import { computeMetrics, type Row } from "./metrics.ts";
 import { orderPool, QUOTAS, sampleBatch, STRATA } from "./sample.ts";
 
@@ -21,6 +21,37 @@ Deno.test("personal identifiers are masked", () => {
     ["DNI: 45678912.", "DNI: [dni]."],
     ["CCI 00219300123456789011", "CCI [cuenta]"],
     ["Ver https://portal.example/orden?token=abc ahora", "Ver [enlace] ahora"],
+  ];
+  for (const [input, expected] of cases) equal(maskText(input), expected, input);
+});
+Deno.test("people are masked, company names and amounts are kept", () => {
+  const people = participants([{
+    from: "Yamileth Quispe Ccori <yquispe@acmeretail.example>",
+    body: "De: Proveedor Andino S.A.C. <ventas@andino.example>",
+    payload: { headers: [{ name: "To", value: '"Huaman, Percy" <phuaman@romax.example>, Acme Retail <compras@acmeretail.example>' }] },
+  }]);
+  const cases: [string, string][] = [
+    ["Hola Percy, necesitamos pintar.", "Hola [persona], necesitamos pintar."],
+    ["Estimado Ing. Rodolfo Paredes Soto:", "Estimado Ing. [persona]:"],
+    ["Coordinar con Yamileth Quispe antes.", "Coordinar con [persona] antes."],
+    ["Atendido por la señora QUISPE CCORI.", "Atendido por la señora [persona]."],
+    ["Saludos,\n\nBrayhan Ñahui Poma\nAcme Retail", "Saludos,\n\n[persona]\nAcme Retail"],
+    ["Acme Retail y Proveedor Andino S.A.C. piden S/ 1,500.00", "Acme Retail y Proveedor Andino S.A.C. piden S/ 1,500.00"],
+    ["Estimados señores, buenos días", "Estimados señores, buenos días"],
+    ["Sede San Miguel, tienda Santa Anita", "Sede San Miguel, tienda Santa Anita"],
+    ["Plazo: julio. Adjuntamos la propuesta.", "Plazo: julio. Adjuntamos la propuesta."],
+  ];
+  for (const [input, expected] of cases) equal(maskText(input, people), expected, input);
+});
+Deno.test("exact addresses are masked, sites and quantities are kept", () => {
+  const cases: [string, string][] = [
+    ["Visitar Av. Javier Prado Este 4200, Surco", "Visitar [direccion], Surco"],
+    ["en Jr. Las Begonias N° 451 Of. 302.", "en [direccion]."],
+    ["Calle Los Pinos 123, piso 4", "[direccion]"],
+    ["Carretera Central km 12.5", "[direccion]"],
+    ["Mz. B Lt. 14, Urb. Los Álamos", "[direccion], Urb. Los Álamos"],
+    ["tienda de la Av. Larco", "tienda de la Av. Larco"],
+    ["pintar la calle 120 m2", "pintar la calle 120 m2"],
   ];
   for (const [input, expected] of cases) equal(maskText(input), expected, input);
 });

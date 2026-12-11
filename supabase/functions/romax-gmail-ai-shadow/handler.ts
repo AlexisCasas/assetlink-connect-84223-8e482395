@@ -51,7 +51,7 @@ const id = (value: unknown): string => {
   return value;
 };
 
-type Label = { version: number; intent: string; should_create: boolean; after_reveal: boolean };
+type Label = { version: number; intent: string; should_create: boolean; after_reveal: boolean; note?: string | null };
 const latest = (labels: Label[]) => [...labels].sort((a, b) => b.version - a.version)[0] ?? null;
 
 export function createShadowHandler(deps: ShadowDeps) {
@@ -231,7 +231,7 @@ export function createShadowHandler(deps: ShadowDeps) {
         if (r.status !== "review" && r.status !== "closed") throw new ServiceError(409, "labels_pending");
         const items = await itemsOf(
           r.id,
-          "id,position,romax_ai_shadow_labels(version,intent,should_create,after_reveal),romax_ai_shadow_predictions(classifier_called,valid,intent,would_action,would_reason,rules_category,sender_status,input_tokens,output_tokens,latency_ms),romax_ai_shadow_usage(cost_usd),romax_ai_shadow_evidence(excerpt)",
+          "id,position,romax_ai_shadow_labels(version,intent,should_create,after_reveal,note),romax_ai_shadow_predictions(classifier_called,valid,intent,would_action,would_reason,rules_category,sender_status,input_tokens,output_tokens,latency_ms),romax_ai_shadow_usage(cost_usd),romax_ai_shadow_evidence(excerpt)",
         );
         const spent = items.flatMap((i) => list<{ cost_usd: number }>(i.romax_ai_shadow_usage)).reduce((n, u) => n + Number(u.cost_usd), 0);
         const rows = items.map((i) => {
@@ -251,7 +251,7 @@ export function createShadowHandler(deps: ShadowDeps) {
             .map((x) => ({
               item_id: x.id, position: x.position, human: x.final.intent, ai: x.prediction!.intent, rules: x.prediction!.rules_category,
               would_action: x.prediction!.would_action, would_reason: x.prediction!.would_reason,
-              sender_status: x.prediction!.sender_status, excerpt: x.excerpt,
+              sender_status: x.prediction!.sender_status, excerpt: x.excerpt, note: x.final.note ?? null,
             })),
         };
       }
