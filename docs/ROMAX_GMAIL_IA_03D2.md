@@ -1,0 +1,5 @@
+# GMAIL-IA-03D.2 — Bulk privacy review
+
+Frontend only; preserve existing run, labels, server send gate and per-item digest. Expand visible messages, inspect content, explicitly confirm eligible opened messages as a group. Local heuristic warns about possible residual email, phone, ID, address, name or incomplete thread. Warnings are not proof of a leak or safety; individual human review required. Mark actual exceptions to exclude them from approval and revoke prior local approval. No mailbox data is sent to any new service. Reviews reset on run changes and stale digest. Do not reveal results until all classifications complete. No automatic approval, no merge/deploy or Gemini in this increment.
+
+QA: load 30 existing items; expand visible; verify unopened/unloaded items cannot bulk approve; confirm group; flag one exception and verify review revoked; inspect warnings individually; ensure old labels unchanged and send remains blocked. Repeat with a synthetic 300-item sample before scaling. Heuristics cannot recognize every personal name or address.
