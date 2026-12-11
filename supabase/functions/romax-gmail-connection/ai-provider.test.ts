@@ -159,3 +159,30 @@ Deno.test("the engine releases a paused job instead of consuming an attempt", as
   const result = await processJob({ id: "j", organizationId: "o", messageId: "m", threadId: "t", leaseToken: "l" }, deps);
   equal([result.outcome, released, applied], ["paused", [3600], 0], "paused");
 });
+
+Deno.test("reasoning effort is sent only when configured", async () => {
+  const plain = harness([completion(JSON.stringify(answer))]);
+  await plain.run();
+  equal(JSON.parse(plain.sent[0].init.body as string).reasoning_effort, undefined, "absent by default");
+  const set = harness([completion(JSON.stringify(answer))], { ROMAX_AI_REASONING_EFFORT: "minimal" });
+  await set.run();
+  equal(JSON.parse(set.sent[0].init.body as string).reasoning_effort, "minimal", "configured");
+  equal(load({ ROMAX_AI_REASONING_EFFORT: "extreme" }).state, "invalid", "unknown value rejected");
+});
+
+Deno.test("reasoning tokens reported only in the total are billed as output", async () => {
+  const h = harness([new Response(JSON.stringify({
+    choices: [{ finish_reason: "stop", message: { content: JSON.stringify(answer) } }],
+    usage: { prompt_tokens: 1000, completion_tokens: 100, total_tokens: 1400 },
+  }))]);
+  await h.run();
+  equal([h.settled[0].outputTokens, h.settled[0].costUsd], [400, 0.0018], "thinking included");
+});
+
+Deno.test("a rejected key answered with HTTP 400 pauses instead of burning attempts", async () => {
+  const h = harness([new Response(JSON.stringify([{ error: { message: "API key not valid.", status: "INVALID_ARGUMENT" } }]), { status: 400 })]);
+  const error = await failure(h.run);
+  equal(error instanceof ClassifierPause && error.reason, "auth", "paused");
+  const other = harness([new Response(JSON.stringify({ error: { message: "Unknown field" } }), { status: 400 })]);
+  equal((await failure(other.run)).message, "AI provider error", "other bad requests stay errors");
+});

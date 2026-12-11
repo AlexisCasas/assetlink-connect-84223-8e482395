@@ -10,6 +10,8 @@ export type ProviderConfig = {
   structuredOutput: "json_schema" | "json_object" | "none";
   tokenParam: "max_tokens" | "max_completion_tokens";
   temperature: number | null;
+  /** Sent as `reasoning_effort` only when configured; not every provider accepts it. */
+  reasoningEffort: "none" | "minimal" | "low" | "medium" | "high" | null;
   timeoutMs: number; maxRetries: number; maxOutputTokens: number; maxInputChars: number;
   inputUsdPerMTok: number; outputUsdPerMTok: number; dailyBudgetUsd: number; monthlyBudgetUsd: number;
 };
@@ -36,6 +38,7 @@ export const openAiCompatible: Adapter = {
         messages: [{ role: "system", content: prompt.system }, { role: "user", content: prompt.user }],
         [config.tokenParam]: config.maxOutputTokens,
         ...(config.temperature === null ? {} : { temperature: config.temperature }),
+        ...(config.reasoningEffort === null ? {} : { reasoning_effort: config.reasoningEffort }),
         ...(config.structuredOutput === "json_schema"
           ? { response_format: { type: "json_schema", json_schema: { name: "email_classification", strict: true, schema: prompt.schema } } }
           : config.structuredOutput === "json_object"
@@ -47,15 +50,22 @@ export const openAiCompatible: Adapter = {
   read(data) {
     const d = data as {
       choices?: { finish_reason?: string; message?: { content?: unknown; refusal?: unknown } }[];
-      usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
+      usage?: { prompt_tokens?: unknown; completion_tokens?: unknown; total_tokens?: unknown };
     } | null;
     const choice = d?.choices?.[0];
     const content = choice?.message?.content;
     const unusable = choice?.message?.refusal || ["length", "content_filter"].includes(choice?.finish_reason ?? "");
+    const input = count(d?.usage?.prompt_tokens);
+    const completion = count(d?.usage?.completion_tokens);
+    const total = count(d?.usage?.total_tokens);
+    // Reasoning tokens are billed as output, and some providers report them only in the total.
+    const output = completion !== null && total !== null && input !== null
+      ? Math.max(completion, total - input)
+      : completion;
     return {
       text: !unusable && typeof content === "string" ? content : null,
-      inputTokens: count(d?.usage?.prompt_tokens),
-      outputTokens: count(d?.usage?.completion_tokens),
+      inputTokens: input,
+      outputTokens: output,
     };
   },
 };
@@ -111,6 +121,9 @@ export function loadProviderConfig(readEnv: (name: string) => string | undefined
     structuredOutput: choice("STRUCTURED_OUTPUT", ["json_schema", "json_object", "none"] as const),
     tokenParam: choice("TOKEN_LIMIT_PARAM", ["max_tokens", "max_completion_tokens"] as const),
     temperature: get("TEMPERATURE") === "" ? null : number("TEMPERATURE", 0, 2),
+    reasoningEffort: get("REASONING_EFFORT") === ""
+      ? null
+      : choice("REASONING_EFFORT", ["none", "minimal", "low", "medium", "high"] as const),
     timeoutMs: number("TIMEOUT_MS", 1000, 60000, 30000),
     maxRetries: number("MAX_RETRIES", 0, 2, 1),
     maxOutputTokens: number("MAX_OUTPUT_TOKENS", 100, 8000, 800),
@@ -241,12 +254,15 @@ export function createProviderClassifier(
         }
 
         if (!response.ok) {
-          await response.body?.cancel();
           const status = response.status;
+          // Some providers (Gemini among them) answer 400, not 401, to a bad key.
+          const detail = status === 400 ? JSON.stringify(await readJson(response)) : "";
+          if (status !== 400) await response.body?.cancel();
+          const badKey = /API_KEY_INVALID|API key not valid|invalid_api_key/i.test(detail);
           // Rejected requests are not billed; server errors may have been.
           await failed("http_" + status, status < 500 ? 0 : null);
           // Problems that retrying a message cannot fix: stop without spending its attempts.
-          if ([401, 403].includes(status)) throw new ClassifierPause("auth", 3600);
+          if (badKey || [401, 403].includes(status)) throw new ClassifierPause("auth", 3600);
           if (status === 402) throw new ClassifierPause("billing", 3600);
           if (status === 404) throw new ClassifierPause("endpoint_or_model", 3600);
           if (status === 429) {
