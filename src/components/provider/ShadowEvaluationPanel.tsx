@@ -15,7 +15,7 @@ import {
 type Run = { id: string; kind: keyof typeof kindLabels; status: keyof typeof statusLabels; seed: string; window_start: string; window_end: string; total: number; labelled: number; classified: number };
 type Overview = { runs: Run[]; budget: { limit_usd: number; spent_usd: number } };
 type Item = { id: string; position: number; received_at?: string; label: { intent: string; should_create: boolean } | null };
-type Mail = { complete: boolean; messages: { is_target: boolean; own: boolean; sender_domain: string; received_at: string; subject: string; body: string }[] };
+type Mail = { complete: boolean; review_digest: string; messages: { is_target: boolean; own: boolean; sender_domain: string; received_at: string; subject: string; body: string }[] };
 type Binary = { falsePositives: number; falseNegatives: number; precision: number | null; recall: number | null };
 type Report = {
   model: string; prompt_version: string;
@@ -134,15 +134,24 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
   const classify = () => work('La IA está clasificando. Los resultados siguen ocultos…', async () => {
     if (items.length === 0 || items.some((i) => !reviewed.includes(i.id))) return;
     if (!window.confirm('Confirmo que revisé el contenido enmascarado de toda la muestra. ¿Enviar a IA?')) return;
-    let remaining = 1;
-    while (remaining > 0 && mounted.current) {
-      const step = await call<{ classified: number; remaining: number; paused: string | null }>('classify', { run_id: runId });
-      remaining = step.remaining;
-      setBusy(`La IA está clasificando. Faltan ${remaining}; los resultados siguen ocultos…`);
-      if (step.paused) { setNotice(pauseText[step.paused] ?? 'La clasificación se detuvo.'); break; }
-      if (step.classified === 0) { if (remaining > 0) setNotice('No se pudo clasificar algunos correos. Inténtalo más tarde.'); break; }
-    }
-    await refresh();
+    try {
+      for (const item of items) {
+        if (!mounted.current) break;
+        const digest = summaries[item.id]?.review_digest;
+        if (!digest) throw new Error('privacy_review_required');
+        const step = await call<{ classified: number; remaining: number; paused: string | null }>('classify', {
+          run_id: runId, item_id: item.id, review_digest: digest,
+        });
+        setBusy(`La IA está clasificando. Faltan ${step.remaining}; los resultados siguen ocultos…`);
+        if (step.paused) { setNotice(pauseText[step.paused] ?? 'La clasificación se detuvo.'); break; }
+        if (step.remaining === 0) break;
+      }
+    } catch (failure) {
+      if (failure instanceof Error && failure.message === 'privacy_content_changed') {
+        setReviewed([]); setSummaries({}); setSelected([]);
+      }
+      throw failure;
+    } finally { await refresh(); }
     if (run && run.status !== 'labeling') setReport(await call<Report>('report', { run_id: runId }));
   });
 
@@ -207,7 +216,7 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
       </li>)}</ul>
     </>}
 
-    {run?.status === 'labeling' && <Card><CardContent className="space-y-3 p-3">
+    {(run?.status === 'labeling' || run?.status === 'review') && <Card><CardContent className="space-y-3 p-3">
       <h3 className="font-semibold">Bandeja de etiquetado y revisión de privacidad</h3>
       <p className="text-xs text-muted-foreground">Lee el contenido completo de cada conversación antes de confirmar su privacidad y seleccionar una etiqueta. No se muestran resultados de IA. Las etiquetas existentes se conservan.</p>
       <div className="flex flex-wrap items-center gap-2">
@@ -222,11 +231,11 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
           <td className="p-2"><input aria-label={'Seleccionar correo ' + i.position} type="checkbox" disabled={!!busy || !!i.label || !reviewed.includes(i.id)} checked={selected.includes(i.id)} onChange={(e) => setSelected((old) => e.target.checked ? [...old, i.id] : old.filter((id) => id !== i.id))}/></td>
           <td className="p-2"><details><summary className="cursor-pointer">{i.position}. {summaries[i.id]?.messages.find((m) => m.is_target)?.subject || 'Correo seleccionado'} {i.received_at && day(i.received_at)}</summary>
             {!summaries[i.id] && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void work('Cargando correo…', async () => { const data = await call<Mail>('item', { item_id: i.id }); setSummaries((old) => ({ ...old, [i.id]: data })); })}>Cargar contenido</Button>}
-            {summaries[i.id] && !summaries[i.id].complete && <p className="text-destructive">Conversación incompleta: requiere revisión.</p>}
+            {summaries[i.id] && !summaries[i.id].complete && <p className="text-destructive">Conversación limitada: revisa el texto disponible; únicamente este extracto podrá enviarse.</p>}
             {summaries[i.id]?.messages.map((m,j) => <article key={j} className={'border rounded p-2 my-2 ' + (m.is_target ? 'border-primary' : '')}><p>{m.is_target ? 'Mensaje a etiquetar' : 'Contexto'} · {m.sender_domain}</p><strong>{m.subject}</strong><p className="whitespace-pre-wrap break-words">{m.body}</p></article>)}
           </details>{!i.label && <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void work('Abriendo correo…', () => showItem(i.id, items))}>Etiquetar individualmente</Button>}</td>
           <td className="p-2">{i.label ? intentName(i.label.intent) : 'Pendiente'}</td>
-          <td className="p-2"><label><input type="checkbox" disabled={!!busy || !summaries[i.id]?.complete} checked={reviewed.includes(i.id)} onChange={(e) => { setReviewed((old) => e.target.checked ? [...old,i.id] : old.filter((id) => id !== i.id)); if (!e.target.checked) setSelected((old) => old.filter((id) => id !== i.id)); }}/> Revisado</label></td>
+          <td className="p-2"><label><input type="checkbox" disabled={!!busy || !summaries[i.id]?.review_digest} checked={reviewed.includes(i.id)} onChange={(e) => { setReviewed((old) => e.target.checked ? [...old,i.id] : old.filter((id) => id !== i.id)); if (!e.target.checked) setSelected((old) => old.filter((id) => id !== i.id)); }}/> Revisado</label></td>
         </tr>)}
       </tbody></table></div>
     </CardContent></Card>}
