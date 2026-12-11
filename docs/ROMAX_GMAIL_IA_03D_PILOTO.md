@@ -1,61 +1,100 @@
-# GMAIL-IA-03D: piloto de 30 correos reales (propuesta)
+# GMAIL-IA-03D: piloto de 30 correos reales
 
-**Fecha:** 11/12/2026 · **Estado:** propuesta, **no ejecutada**. Requiere aprobación.
+**Fecha:** 11/12/2026 · **Estado:** preparado, **no ejecutado**. No se ha enviado ningún correo real a Gemini.
 
-## 1. Para qué sirve
+## 1. Decisiones del propietario (11/12/2026)
 
-Comprobar, con correos reales y sin ningún efecto comercial, si Gemini reconoce las solicitudes de
-cotización, y ajustar las instrucciones antes de la evaluación de 300 correos (`03E`). El piloto
-**no da un veredicto**: su resultado figura como «no concluyente» por diseño.
+| Tema | Decisión |
+| --- | --- |
+| Muestra | 30 correos reales |
+| Rango | 01/09/2026 al 30/11/2026 |
+| Modelo | Gemini 3.1 Flash-Lite (`gemini-3.1-flash-lite`) |
+| Presupuesto | Máximo USD 2 (lo impone la base de datos) |
+| Nombres de empresas e importes | Se mantienen |
+| Nombres de personas y direcciones exactas | Se ocultan |
+| Adjuntos | No se envían |
+| Etiquetado | Una persona, en One Facility |
+| Comparación | Persona, Gemini y clasificador por reglas |
+| Interruptores | `ROMAX_AI_ENABLED=false`, sin cron |
+| Datos comerciales | No se crean ni modifican oportunidades |
 
-## 2. Qué ocurre
+## 2. Qué se envía a Google
 
-1. Se crea una evaluación «piloto» con un rango de fechas pasado.
-2. El sistema toma una muestra de 30 conversaciones: 10 probables solicitudes, 6 comerciales de otro
-   tipo, 10 no comerciales y 4 casos difíciles.
-3. Una persona etiqueta los 30 **sin ver la respuesta de la IA**.
-4. Se ejecuta la IA y se comparan ambos criterios y las reglas actuales.
-5. Se revisan los desacuerdos y se cierra.
+Solo asunto y texto de la conversación. No se envían remitente, destinatarios ni adjuntos.
 
-No crea ni modifica oportunidades, alertas ni la cola. Gmail se usa solo en lectura.
+| Se oculta | Se mantiene |
+| --- | --- |
+| Nombres de personas | Nombres de empresas y sedes |
+| Direcciones con número, kilómetro o manzana y lote | Distritos, ciudades y calles sin número |
+| Correos, teléfonos, DNI, RUC, cuentas, enlaces | Importes, fechas, metrados, referencias SC y RMX |
 
-## 3. Qué se envía a Google
+**Límite conocido:** la ocultación usa reglas, no comprende el texto. Puede escaparse un nombre poco
+común escrito solo, un apodo o una dirección descrita sin número; también puede ocultar de más (por
+ejemplo, una orden de compra de 8 dígitos se trata como DNI). Quien etiqueta ve exactamente el texto
+oculto y puede avisar si algo se escapó. Probado solo con datos sintéticos.
 
-Asunto y texto de la conversación, ocultando enlaces, correos, teléfonos, DNI, RUC y cuentas.
-**Los nombres de personas y empresas no se ocultan**, y tampoco las direcciones físicas ni los
-importes. No se envían adjuntos.
+## 3. Privacidad y facturación (condiciones de Google, vigentes desde el 23/03/2026)
 
-## 4. Costo
+Consultado el 11/12/2026 en los [términos](https://aistudio.google.com/docs/terms) y la
+[política de uso](https://aistudio.google.com/docs/usage-policies) de la API de Gemini.
 
-Estimado: menos de USD 0,20 para los 30. La base impide superar USD 2 en total para la evaluación.
+| Con facturación activa (de pago) | Sin facturación (gratuito) |
+| --- | --- |
+| Google no usa el contenido para mejorar sus productos | Sí lo usa y personas pueden revisarlo |
+| Aplica un acuerdo de tratamiento de datos | Google pide no enviar datos personales ni confidenciales |
+| Guarda entradas y respuestas 55 días para detectar abusos | — |
 
-## 5. Decisiones necesarias
+El piloto **solo puede ejecutarse con facturación activa**. No hay retención cero con esta API.
 
-| # | Decisión | Sugerencia |
-| --- | --- | --- |
-| D4 | ¿Pueden enviarse nombres de personas y empresas a Gemini? | Sí, solo si la clave pertenece a un proyecto de Google con facturación activa; confirmar en sus condiciones que ese contenido no se usa para entrenar |
-| — | Rango de fechas | Los últimos 3 meses cerrados |
-| — | Quién etiqueta | Quien hoy decide qué correo es una solicitud de cotización (unos 45 minutos) |
+## 4. Confirmaciones previas
 
-## 6. Activación (tras la aprobación)
+| # | Confirmación | Quién | Estado |
+| --- | --- | --- | --- |
+| 1 | El proyecto de la clave figura como de pago en [AI Studio → API keys](https://aistudio.google.com/api-keys), columna «Plan» | Propietario | Pendiente |
+| 2 | ROMAX autoriza enviar a Google los correos del 01/09 al 30/11/2026 en las condiciones de las secciones 2 y 3 | Propietario, en nombre de ROMAX (indicar quién autoriza y la fecha) | Pendiente |
+| 3 | Publicar la ocultación mejorada (función y pantalla) | Propietario autoriza | Pendiente |
 
-1. Supabase → Edge Functions → Secrets: `ROMAX_AI_SHADOW_ENABLED` = `true`. Lo hace el responsable.
-2. `ROMAX_AI_ENABLED` se mantiene en `false`: el modo sombra tiene su propio interruptor y **sí llama
-   a Gemini** aunque ese siga apagado.
-3. Oportunidades → «Evaluación IA» → «Nueva evaluación» → Piloto.
+## 5. Guía paso a paso (cuando las tres estén confirmadas)
 
-La configuración del proveedor quedó comprobada en 02B (ningún ajuste faltante ni diferente).
+1. **Supabase** → Edge Functions → Secrets: `ROMAX_AI_SHADOW_ENABLED` = `true`. No tocar los demás.
+2. **One Facility** → Oportunidades → pestaña «Evaluación IA» → «Actualizar». Debe mostrar gasto USD 0.00 de USD 2.00.
+3. Tipo «Piloto (30 correos)», desde `01/09/2026`, hasta `30/11/2026` → «Nueva evaluación».
+4. «Preparar muestra». Lee Gmail; todavía no envía nada a Google.
+5. «Etiquetar siguiente» y abrir los primeros correos. **Control:** si se ve el nombre de una persona o una dirección exacta que no debería salir, detenerse y avisar.
+6. «Ejecutar IA sin ver resultados». **Aquí se envían los correos a Gemini.** Las respuestas quedan ocultas.
+7. Terminar de etiquetar los 30. Para cada uno: qué es el correo y si debe crear una oportunidad.
+8. «Ver resultados».
+9. Revisar cada desacuerdo: «Corregir etiqueta», escribir en el comentario por qué falló la IA (si la etiqueta era correcta, no cambiarla) y «Guardar». Usar «Guardar como ejemplo» en los casos que sirvan de referencia.
+10. «Cerrar evaluación».
+11. **Supabase:** `ROMAX_AI_SHADOW_ENABLED` = `false`.
 
-## 7. Criterios para pasar a 03E
+Para detener en cualquier momento: paso 11. Las etiquetas se conservan.
 
-- Los 30 correos etiquetados y clasificados.
-- Al menos 98 % de respuestas válidas (como máximo 0 inválidas en 30).
+## 6. Criterios para pasar a la evaluación de 300 (`03E`)
+
+El piloto no da veredicto: sirve para ajustar las instrucciones.
+
+- Muestra completa, etiquetada y clasificada.
+- Ninguna respuesta inválida.
 - Ninguna solicitud real marcada para descartar.
-- Cada desacuerdo revisado y, si procede, instrucciones ajustadas.
-- Gasto dentro del límite.
+- Cada desacuerdo revisado y comentado.
+- Ningún dato personal visible que obligue a mejorar antes la ocultación.
 - Datos comerciales sin cambios.
 
-## 8. Detener y revertir
+## 7. Resultados
 
-`ROMAX_AI_SHADOW_ENABLED` = `false` tiene efecto inmediato. Las etiquetas se conservan. Los extractos
-de evidencia se eliminan 30 días después de cerrar la evaluación (90 como máximo).
+Pendiente de ejecución. Se completará con cifras agregadas, sin contenido de correos.
+
+| Medida | Gemini | Reglas |
+| --- | --- | --- |
+| Solicitudes detectadas (recall) | — | — |
+| Precisión | — | — |
+| Falsos positivos / negativos | — | — |
+
+Correos en la muestra: — · Costo: — · Respuestas inválidas: —
+
+### Desacuerdos y mejoras de las instrucciones
+
+| Patrón observado | Casos | Cambio propuesto |
+| --- | --- | --- |
+| — | — | — |
