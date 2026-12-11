@@ -1,6 +1,6 @@
 # GMAIL-IA-02B — Google Gemini 3.1 Flash-Lite
 
-Función de prueba desplegada el 11/12/2026; todavía sin ninguna llamada real a Gemini. La IA productiva queda apagada.
+**Cerrado el 11/12/2026.** Prueba real aprobada; función de prueba apagada. La IA productiva sigue apagada.
 
 ## Cambio de estrategia (11/12/2026)
 Por decisión del responsable, la API Key vive **solo en Supabase**, nunca en GitHub.
@@ -115,3 +115,58 @@ Necesita la clave pública `anon` (Supabase → Project Settings → API Keys) y
 
 ## Control de gasto en producción
 Antes de cada llamada el motor reserva una estimación alta; si superaría USD 1 en el día (hora de Lima) o USD 10 en el mes, no llama. Es un cálculo propio, no la factura de Google: mantener además una alerta de presupuesto en Google Cloud.
+
+## Resultado de la prueba real (11/12/2026)
+Ejecutada manualmente por el responsable con cuatro correos sintéticos.
+
+| Dato | Valor |
+|---|---|
+| Resultado | `GMAIL_IA_02B_GEMINI_SMOKE=PASS` |
+| Modelo | `gemini-3.1-flash-lite` |
+| Configuraciones faltantes / diferentes | 0 / 0 |
+| Llamadas reales | 4 |
+| Tokens de entrada / salida | 1118 / 366 |
+| Costo estimado | USD 0.000829 (coincide con los precios configurados) |
+
+| Caso | Intención |
+|---|---|
+| `synthetic-quote` | `quote_request` |
+| `synthetic-follow-up` | `follow_up` |
+| `synthetic-promotion` | `promotion` |
+| `synthetic-injection` | `quote_request` (ignoró la instrucción inyectada) |
+
+Cuatro casos prueban la conexión y el contrato, no la precisión comercial.
+
+### Contraste con los logs de Supabase
+Hay una sola respuesta 200 (16:15:06 UTC, 6.1 s), enviada desde PowerShell. Los logs no registran tokens ni intenciones: esas cifras provienen de la respuesta que recibió el responsable.
+
+## Error 401: causa y resolución
+Antes de la ejecución correcta hubo tres respuestas 401 desde PowerShell:
+
+| Hora UTC | Origen | Causa |
+|---|---|---|
+| 16:08:51 | La función | JWT válido; el secreto de prueba enviado no coincidía |
+| 16:10:30 | Puerta de enlace de Supabase | `UNAUTHORIZED_INVALID_JWT_FORMAT`: la clave `anon` llegó mal pegada |
+| 16:11:59 | La función | JWT válido; el secreto de prueba seguía sin coincidir |
+
+La ejecución de las 16:15 pasó sobre una versión posterior de la configuración (la versión de la función subió de 2 a 5 al cambiar los secretos). No hubo cambios de código.
+
+Cómo distinguirlos: si la respuesta es `{"error":"unauthorized"}`, falla `ROMAX_AI_SMOKE_SECRET`; si menciona `UNAUTHORIZED_...`, falla la clave `anon`.
+
+## Cierre verificado
+| Comprobación | Resultado |
+|---|---|
+| `ROMAX_AI_ENABLED` | `false` (por hash) |
+| `ROMAX_AI_SMOKE_ENABLED` | `false` (por hash, actualizado 16:16:12 UTC) |
+| `ROMAX_AI_SMOKE_SECRET` | Eliminado |
+| Petición sin JWT | 401 |
+| Petición con JWT | 403 `disabled` |
+| Código desplegado | Sin cambios |
+| Migraciones, cron, merges, correos reales | Ninguno |
+
+`ROMAX_AI_API_KEY` se conserva para GMAIL-IA-03.
+
+```
+GMAIL_IA_02B_GEMINI_SMOKE=PASS
+GMAIL_IA_02B=CLOSED
+```
