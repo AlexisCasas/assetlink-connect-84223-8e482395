@@ -1,0 +1,53 @@
+name: ROMAX GMAIL-IA-01B
+on:
+  pull_request:
+    paths:
+      - 'supabase/qa/gmail-ia-01b/**'
+      - '.github/workflows/romax-gmail-ia-queue.yml'
+  push:
+    branches:
+      - 'feature/romax-gmail-ia-01b'
+    paths:
+      - 'supabase/qa/gmail-ia-01b/**'
+      - '.github/workflows/romax-gmail-ia-queue.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  queue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: qa_only
+          POSTGRES_DB: queue_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: qa_only
+      PGDATABASE: queue_qa
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bootstrap synthetic roles and tenant table
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin bypassrls;
+          create table public.organizations(id uuid primary key);
+          grant usage on schema public to service_role;
+          SQL
+      - name: Apply isolated schema candidate
+        run: psql -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01b/queue.sql
+      - name: Verify queue invariants
+        run: psql -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01b/test.sql

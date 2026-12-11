@@ -1,0 +1,48 @@
+name: ROMAX HIST-01ABCD audit and UI QA
+on:
+  pull_request:
+    branches: ["productization/mvp"]
+    paths:
+      - "supabase/migrations/*romax_hist01*"
+      - "supabase/data/romax_hist01*"
+      - "supabase/qa/hist01/**"
+      - "src/components/provider/HistoricalQuoteReviewPanel.tsx"
+      - "src/components/provider/CommercialQuoteHistoryView.tsx"
+      - "tests/romax-hist01-abcd.test.ts"
+      - ".github/workflows/romax-hist01-abcd-qa.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  hist01:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: node --experimental-strip-types --test tests/romax-hist01-abcd.test.ts
+      - run: npx eslint src/components/provider/HistoricalQuoteReviewPanel.tsx src/components/provider/CommercialQuoteHistoryView.tsx
+      - run: npm run build
+  clean-install-and-data-step:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: "2.79.0"
+      - name: Clean install on a disposable stack (not linked to Cloud)
+        run: supabase start
+      - name: Full pgTAP
+        run: supabase test db
+      - name: HIST-01 data step on synthetic rows
+        run: bash supabase/qa/hist01/attestation.sh
+      - if: always()
+        run: supabase stop --no-backup

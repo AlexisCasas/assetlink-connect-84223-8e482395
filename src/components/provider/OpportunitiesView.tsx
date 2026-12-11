@@ -13,6 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import GmailConnectionPanel from './GmailConnectionPanel';
+import ShadowEvaluationPanel from './ShadowEvaluationPanel';
 import RequestDetail from './RequestDetail';
 import RequestDocuments from './RequestDocuments';
 import RequestEnrichment from './RequestEnrichment';
@@ -26,6 +27,8 @@ type Props={focusOpportunityId?:string;memory?:ListMemory};
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db=supabase as any;
 const ROMAX='a76fb740-78cf-4ed5-97dd-1e1e24fcab68';
+// Off until the shadow evaluation backend is deployed.
+const shadowEnabled=import.meta.env.VITE_ROMAX_AI_EVALUATION_ENABLED==='true';
 const selectClass='h-10 min-w-0 max-w-full rounded-md border bg-background px-2 text-sm';
 const statusName=(v:string)=>statusLabels[v]??'Estado desconocido';
 const matchName=(v:string)=>matchLabels[v]??'Vinculación desconocida';
@@ -147,7 +150,7 @@ function ScopedView({focusOpportunityId,memory,organizationId,gmailAllowed,extra
       <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={loading} onClick={()=>void loadData()}><RefreshCw className="mr-2 h-4 w-4"/>Actualizar</Button><Button disabled={!data||!!error} onClick={()=>{resetForm();setManualOpen(true);}}><Plus className="mr-2 h-4 w-4"/>Nueva solicitud</Button></div>
     </header>
     <Tabs value={tab} onValueChange={setTab}>
-      <TabsList className="h-auto max-w-full flex-wrap justify-start"><TabsTrigger value="registered">Solicitudes registradas</TabsTrigger>{gmailAllowed&&<TabsTrigger value="gmail"><Mail className="mr-2 h-4 w-4"/>Bandeja Gmail</TabsTrigger>}</TabsList>
+      <TabsList className="h-auto max-w-full flex-wrap justify-start"><TabsTrigger value="registered">Solicitudes registradas</TabsTrigger>{gmailAllowed&&<TabsTrigger value="gmail"><Mail className="mr-2 h-4 w-4"/>Bandeja Gmail</TabsTrigger>}{gmailAllowed&&shadowEnabled&&<TabsTrigger value="evaluation">Evaluación IA</TabsTrigger>}</TabsList>
       <TabsContent value="registered" forceMount className={tab==='registered'?'space-y-4':'hidden'}>
         {notice&&<p role="status" className="text-sm text-muted-foreground">{notice}</p>}
         {loading&&<p role="status" className="text-sm text-muted-foreground">{data?'Actualizando solicitudes…':'Cargando solicitudes…'}</p>}
@@ -185,6 +188,7 @@ function ScopedView({focusOpportunityId,memory,organizationId,gmailAllowed,extra
         </>}
       </TabsContent>
       {gmailAllowed&&<TabsContent value="gmail" forceMount className={tab==='gmail'?'space-y-3':'hidden'}><GmailConnectionPanel organizationId={organizationId} onImported={onImported} onOpenOpportunity={openDetail}/></TabsContent>}
+      {gmailAllowed&&shadowEnabled&&<TabsContent value="evaluation"><ShadowEvaluationPanel organizationId={organizationId}/></TabsContent>}
     </Tabs>
     <Dialog open={manualOpen} onOpenChange={v=>{if(!savingRef.current){setManualOpen(v);if(!v)resetForm();}}}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl"><DialogHeader><DialogTitle>Nueva solicitud</DialogTitle><DialogDescription>Registro manual. La fecha de recepción se interpreta en horario de Lima.</DialogDescription></DialogHeader>
