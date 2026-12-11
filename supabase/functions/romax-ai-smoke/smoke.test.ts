@@ -1,7 +1,7 @@
 // Mocked HTTP only: proves the connection test and the Gemini settings without a key.
 import { CASES, runSmoke } from "./smoke.ts";
-import { loadProviderConfig } from "../../functions/romax-gmail-connection/ai-provider.ts";
-import { GEMINI_SETTINGS } from "../../functions/romax-gmail-connection/ai-gemini.ts";
+import { loadProviderConfig } from "../romax-gmail-connection/ai-provider.ts";
+import { GEMINI_SETTINGS } from "../romax-gmail-connection/ai-gemini.ts";
 
 function equal(actual: unknown, expected: unknown, label: string) {
   const a = JSON.stringify(actual), e = JSON.stringify(expected);

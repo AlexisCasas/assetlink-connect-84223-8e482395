@@ -1,8 +1,8 @@
 // GMAIL-IA-02B: first real connection to the AI provider. Four invented emails, no database,
 // no Gmail, no production. Spends at most a few US cents. Never prints the key.
-import { createProviderClassifier, type Ledger, loadProviderConfig } from "../../functions/romax-gmail-connection/ai-provider.ts";
-import { GEMINI_SETTINGS } from "../../functions/romax-gmail-connection/ai-gemini.ts";
-import { parseClassification } from "../../functions/romax-gmail-connection/ai-policy.ts";
+import { createProviderClassifier, type Ledger, loadProviderConfig } from "../romax-gmail-connection/ai-provider.ts";
+import { GEMINI_SETTINGS } from "../romax-gmail-connection/ai-gemini.ts";
+import { parseClassification } from "../romax-gmail-connection/ai-policy.ts";
 
 const MAX_CALLS = 8;
 const MAX_USD = 0.05;
@@ -96,9 +96,4 @@ export async function runSmoke(apiKey: string, request: typeof fetch, log: (line
   log(`Total calls ${calls}, estimated spend USD ${spent.toFixed(6)}`);
   log("GMAIL_IA_02B_GEMINI_SMOKE=" + (passed ? "PASS" : "FAIL"));
   return passed;
-}
-
-if (import.meta.main) {
-  const ok = await runSmoke(Deno.env.get("ROMAX_AI_API_KEY") ?? "", fetch, (line) => console.log(line));
-  Deno.exit(ok ? 0 : 1);
 }

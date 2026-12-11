@@ -4,6 +4,7 @@ on:
     paths:
       - 'supabase/functions/romax-gmail-connection/ai-*.ts'
       - 'supabase/functions/romax-gmail-ai-worker/**'
+      - 'supabase/functions/romax-ai-smoke/**'
       - 'supabase/qa/gmail-ia-*/**'
       - 'supabase/migrations/**'
       - 'scripts/qa/romax_gmail_ia_build_migration.sh'
@@ -40,8 +41,8 @@ jobs:
           deno test --no-config supabase/functions/romax-gmail-connection/ai-provider.test.ts
       - name: Gemini settings and connection test, with mocked HTTP
         run: |
-          deno check --no-config supabase/qa/gmail-ia-02b/smoke.ts
-          deno test --no-config supabase/qa/gmail-ia-02b/smoke.test.ts
+          deno check --no-config supabase/functions/romax-ai-smoke/index.ts
+          deno test --no-config supabase/functions/romax-ai-smoke/smoke.test.ts supabase/functions/romax-ai-smoke/handler.test.ts
       - name: Worker authentication and deployed handler authorization
         run: deno test --node-modules-dir=none --allow-env supabase/functions/romax-gmail-connection/ai-security.test.ts
       - name: Existing classifier and manual import regression

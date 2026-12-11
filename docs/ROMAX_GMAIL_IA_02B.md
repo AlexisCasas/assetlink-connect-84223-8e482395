@@ -1,37 +1,42 @@
 # GMAIL-IA-02B — Google Gemini 3.1 Flash-Lite
 
-Preparado, sin conexión real todavía. Nada desplegado. La IA en producción queda apagada.
+Preparado, sin conexión real todavía. La función de prueba **no está desplegada**. La IA productiva queda apagada.
+
+## Cambio de estrategia (11/12/2026)
+Por decisión del responsable, la API Key vive **solo en Supabase**, nunca en GitHub.
+
+| | Antes | Ahora |
+|---|---|---|
+| Dónde se guarda la clave | Entorno `gemini-smoke` de GitHub | Secretos de Edge Functions en Supabase |
+| Cómo se ejecuta la prueba real | Workflow lanzado por etiqueta | Edge Function aislada `romax-ai-smoke` |
+| GitHub Actions | Simuladas + prueba real | Solo pruebas simuladas |
+
+El workflow de prueba real y la etiqueta `gemini-smoke` se eliminaron. La clave nunca se cargó en GitHub.
 
 ## Verificación en documentación oficial (11/12/2026)
 
 | Dato | Resultado | Fuente |
 |---|---|---|
 | `gemini-3.1-flash-lite` | Estable. Retiro no antes del 07/05/2027; reemplazo `gemini-3.5-flash-lite` | [Modelo](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite), [retiros](https://ai.google.dev/gemini-api/docs/deprecations) |
-| Precio de pago, texto | Entrada USD 0.25, salida USD 1.50 por millón; la salida **incluye razonamiento** | [Precios](https://ai.google.dev/gemini-api/docs/pricing) |
-| Compatibilidad OpenAI | `…/v1beta/openai/chat/completions` con `Bearer`. La capa sigue en **beta** | [Compatibilidad](https://ai.google.dev/gemini-api/docs/openai) |
-| Razonamiento | No se puede apagar; `reasoning_effort: minimal` es el mínimo | misma página |
-| Datos, modalidad de pago | No se usan para mejorar productos; se registran por tiempo limitado (hasta 55 días) | [Términos](https://ai.google.dev/gemini-api/terms), [uso](https://ai.google.dev/gemini-api/docs/usage-policies) |
-| Claves | Las nuevas son claves de autorización; las estándar sin restricción se rechazan | [Claves](https://ai.google.dev/gemini-api/docs/api-key) |
+| Precio de pago, texto | Entrada USD 0.25, salida USD 1.50 por millón; la salida incluye razonamiento | [Precios](https://ai.google.dev/gemini-api/docs/pricing) |
+| Compatibilidad OpenAI | `…/v1beta/openai/chat/completions` con `Bearer`. La capa sigue en beta | [Compatibilidad](https://ai.google.dev/gemini-api/docs/openai) |
+| Razonamiento | No se puede apagar; `minimal` es el mínimo | misma página |
+| Datos, modalidad de pago | No se usan para mejorar productos; se registran por tiempo limitado | [Términos](https://ai.google.dev/gemini-api/terms) |
 
-**No documentado para el endpoint compatible** y por tanto solo confirmable con la prueba real: `response_format` de tipo `json_schema`, el parámetro `max_tokens` y si `completion_tokens` incluye el razonamiento.
+No documentado para el endpoint compatible, y por tanto solo confirmable con la prueba real: `json_schema`, `max_tokens` y si `completion_tokens` incluye el razonamiento.
 
-## Cambios en el adaptador
-- `ROMAX_AI_REASONING_EFFORT` opcional.
-- El costo usa `max(completion_tokens, total_tokens − prompt_tokens)`, para no omitir el razonamiento.
-- Una clave inválida respondida con HTTP 400 pausa la cola sin gastar intentos.
+## La función aislada `romax-ai-smoke`
+- Envía cuatro correos inventados a Gemini, con tope de USD 0.05 por ejecución. El cuerpo de la petición se ignora.
+- No crea cliente de base de datos, no accede a Gmail, no toca oportunidades ni la cola.
+- Exige: JWT del proyecto, interruptor `ROMAX_AI_SMOKE_ENABLED=true` y la cabecera `x-romax-smoke-secret`. Rechaza navegadores.
+- Se niega a ejecutar si `ROMAX_AI_ENABLED=true`.
+- Usa los valores aprobados de `ai-gemini.ts` más la clave guardada, e informa por nombre qué secretos faltan o difieren.
+- El tope es por ejecución, no diario: cerrar el interruptor al terminar.
 
-## Primera prueba real (aislada: GitHub Actions, sin Supabase, sin Gmail)
-Cuatro correos inventados, tope de USD 0.05.
+## Secretos en Supabase
+Supabase → proyecto `hplchnsseylngjopgbtl` → Edge Functions → Secrets.
 
-1. En Google AI Studio (<https://aistudio.google.com/api-keys>) crea una clave en un proyecto **con facturación activa**. Recomendado: clave exclusiva para esta prueba, alerta de presupuesto en el proyecto y registro de solicitudes (logs) desactivado.
-2. En GitHub: repositorio → Settings → Environments → New environment → nombre `gemini-smoke`. Activa *Required reviewers* y añádete.
-3. En ese entorno: *Add environment secret* → nombre `ROMAX_AI_API_KEY` → pega la clave → *Add secret*.
-4. Abre el PR de GMAIL-IA-02B y añade la etiqueta `gemini-smoke`.
-5. En la pestaña Actions, abre la ejecución y aprueba (*Review deployments*).
-6. Resultado esperado: `GMAIL_IA_02B_GEMINI_SMOKE=PASS`. Para repetir, quita y vuelve a poner la etiqueta.
-
-## Secretos definitivos en Supabase (para cuando se autorice el despliegue)
-Supabase → proyecto → Edge Functions → Secrets.
+### Definitivos
 
 | Nombre | Valor |
 |---|---|
@@ -40,7 +45,7 @@ Supabase → proyecto → Edge Functions → Secrets.
 | `ROMAX_AI_ADAPTER` | `openai-compatible` |
 | `ROMAX_AI_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta/openai/` |
 | `ROMAX_AI_MODEL` | `gemini-3.1-flash-lite` |
-| `ROMAX_AI_API_KEY` | tu clave (solo tú la escribes) |
+| `ROMAX_AI_API_KEY` | la clave de Gemini (solo la escribe el responsable) |
 | `ROMAX_AI_AUTH_STYLE` | `bearer` |
 | `ROMAX_AI_STRUCTURED_OUTPUT` | `json_schema` |
 | `ROMAX_AI_TOKEN_LIMIT_PARAM` | `max_tokens` |
@@ -51,7 +56,45 @@ Supabase → proyecto → Edge Functions → Secrets.
 | `ROMAX_AI_DAILY_BUDGET_USD` | `1` |
 | `ROMAX_AI_MONTHLY_BUDGET_USD` | `10` |
 
-Cargarlos no activa nada: la función que los lee no está desplegada y `ROMAX_AI_ENABLED=false`.
+### Temporales, solo para la prueba
 
-## Control de gasto
-Antes de cada llamada se reserva una estimación alta; si superaría USD 1 en el día (hora de Lima) o USD 10 en el mes, no se llama y el correo espera en cola. Es un cálculo propio, no la factura de Google: conviene mantener también una alerta de presupuesto en Google Cloud.
+| Nombre | Valor |
+|---|---|
+| `ROMAX_AI_SMOKE_ENABLED` | `true` (poner `false` al terminar) |
+| `ROMAX_AI_SMOKE_SECRET` | cadena aleatoria de 32 caracteres o más |
+
+Generar el secreto en PowerShell (queda en el portapapeles, no se imprime):
+
+```powershell
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b) | Set-Clipboard
+```
+
+## Despliegue (requiere autorización)
+Se despliega **solo** esta función, con verificación JWT activa (valor por defecto):
+
+```powershell
+supabase functions deploy romax-ai-smoke --project-ref hplchnsseylngjopgbtl
+```
+
+`--project-ref` es obligatorio: el `project_id` de `supabase/config.toml` apunta a otro proyecto. No ejecutar `supabase db push` ni `supabase link`.
+
+## Prueba
+Necesita la clave pública `anon` (Supabase → Project Settings → API Keys) y el secreto de prueba. Pegar en PowerShell:
+
+```powershell
+$anon = Read-Host "Clave anon"
+$s = Read-Host "ROMAX_AI_SMOKE_SECRET" -AsSecureString
+$plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))
+Invoke-RestMethod -Method Post -Uri "https://hplchnsseylngjopgbtl.supabase.co/functions/v1/romax-ai-smoke" -Headers @{ Authorization = "Bearer $anon"; "x-romax-smoke-secret" = $plain } | ConvertTo-Json -Depth 5
+Remove-Variable plain, s
+```
+
+Éxito: `"result": "PASS"` y `settings.missing` / `settings.different` vacíos. La respuesta no contiene la clave y puede compartirse.
+
+## Cierre
+1. `ROMAX_AI_SMOKE_ENABLED` = `false`.
+2. Eliminar `ROMAX_AI_SMOKE_SECRET`.
+3. Eliminar la función cuando ya no se necesite (Supabase → Edge Functions → `romax-ai-smoke` → Delete).
+
+## Control de gasto en producción
+Antes de cada llamada el motor reserva una estimación alta; si superaría USD 1 en el día (hora de Lima) o USD 10 en el mes, no llama. Es un cálculo propio, no la factura de Google: mantener además una alerta de presupuesto en Google Cloud.
