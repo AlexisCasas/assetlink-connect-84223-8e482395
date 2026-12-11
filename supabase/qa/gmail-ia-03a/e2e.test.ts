@@ -166,6 +166,8 @@ Deno.test({ name: "shadow evaluation, end to end", sanitizeOps: false, sanitizeR
   if (example.data!.masked_text.includes("987654321")) throw new Error("unmasked example");
   const note = await db.from("romax_ai_shadow_labels").select("note,after_reveal").eq("item_id", items[0].id).eq("version", 2).single();
   equal(note.data, { note: "Llamar al [telefono]", after_reveal: true }, "correction recorded");
+  const noted = (await call("report", { run_id: pilot })).disagreements.find((d: { item_id: string }) => d.item_id === items[0].id);
+  equal(noted?.note, "Llamar al [telefono]", "comment shown with the disagreement");
   await call("close", { run_id: pilot });
 
   // 7. The evaluation never reuses a pilot conversation, and its examples are refused.

@@ -1,10 +1,25 @@
 // Hides personal identifiers before text leaves the mailbox: to the model, to the labelling
-// screen and to anything stored. Request references (SC-…, RMX-…) and dates survive.
-// Names of people and companies are NOT detected; that limit is documented.
+// screen and to anything stored. Company names, amounts, dates and request references
+// (SC-…, RMX-…) survive, because the classification needs them.
+// Names of people and exact addresses are found by rules, not by understanding the text:
+// an unusual name written alone can get through. That limit is documented.
 const NOT_REFERENCE = "(?<![A-Za-z0-9-])(?<!\\b(?:SC|RMX) )";
 const RULES: [RegExp, string][] = [
   [/\b(?:https?:\/\/|www\.)[^\s<>"')\]]+/gi, "[enlace]"],
   [/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[correo]"],
+  // Exact addresses: a street with its number or kilometre. A street name alone often names a site.
+  [
+    new RegExp(
+      "(?<![\\p{L}\\d])(?:av(?:\\.|da\\.?|enida)?|jr\\.?|jir[oó]n|calle|ca\\.|psje\\.?|pje\\.?|pasaje|prolongaci[oó]n|prol\\.|carretera|alameda|malec[oó]n)(?![\\p{L}])\\.?" +
+        "[ \\t]*(?:[\\p{L}\\d'.°º-]+[ \\t]+){0,6}?(?:(?:n[°º]\\.?|nro\\.?|n\\.|#|km\\.?)[ \\t]*)?\\d{1,5}(?:\\.\\d)?(?![\\d/\\p{L}]|[.,]\\d)" +
+        "(?![ \\t]*(?:m2|m²|ml|mts?|metros|und|unid\\p{L}*|d[ií]as|pisos|puertas)(?![\\p{L}]))" +
+        "(?:[ \\t]*(?:n[°º]\\.?|nro\\.?|#)[ \\t]*\\d{1,5})?" +
+        "(?:[ \\t]*,?[ \\t]*(?:int|interior|of|oficina|dpto|depto|piso)\\.?[ \\t]*\\d{1,4})?",
+      "giu",
+    ),
+    "[direccion]",
+  ],
+  [/(?<![\p{L}\d])mz\.?[ \t]*[a-z0-9]{1,3}[ \t,-]*(?:lt|lte|lote)\.?[ \t]*\d{1,4}/giu, "[direccion]"],
   // Bank accounts and cards: 13 digits or more, possibly grouped.
   [new RegExp(NOT_REFERENCE + "\\d(?:[ -]?\\d){12,22}(?!\\d)", "g"), "[cuenta]"],
   // RUC.
@@ -18,6 +33,145 @@ const RULES: [RegExp, string][] = [
   [new RegExp(NOT_REFERENCE + "(?<!\\d[.,])\\d{8}(?![\\d-]|[.,]\\d)", "g"), "[dni]"],
 ];
 
-export function maskText(text: string): string {
-  return RULES.reduce((out, [pattern, label]) => out.replace(pattern, label), text);
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const words = (list: string) => new Set(list.trim().split(/\s+/));
+
+// Common first names in Peru. Month names and everyday words (julio, rosa, luz) are left out.
+const FIRST_NAMES = words(`
+  aaron abel abraham adolfo adrian adriana agustin alan alberto aldo alejandra alejandro alex alexander alexandra alexis
+  alfonso alfredo alicia alonso alvaro amalia amanda ana analia andrea andres angel angela angelica anthony antonio
+  araceli arturo augusto aurora beatriz benjamin berenice bertha brenda brian bruno carla carlos carmen carolina cecilia
+  cesar christian cinthia cindy clara claudia claudio cristhian cristian cristina cynthia daniel daniela dante dario david
+  dayana deisy denis denisse diana diego dina dora edgar edith eduardo edwin elena elias elisa elizabeth elmer elsa elvis
+  emilio emma enrique erick erika ernesto esteban esther evelyn fabian fabiola fatima federico felipe felix fernanda
+  fernando fiorella flavio flor francisco franco franklin fredy gabriel gabriela gaby genesis george gerardo german
+  gianfranco gina giovanna giovanni gisela giuliana gladys gloria gonzalo grace graciela grecia gustavo guillermo hans
+  hector helen henry hernan hilda hugo ignacio ines ingrid irene iris isaac isabel israel ivan ivonne jackeline jaime
+  james janet janeth javier jazmin jean jefferson jenny jeremy jesica jessica jesus jimena jimmy joan joaquin joel
+  johana johanna john johnny jonathan jorge jose josue juan juana juanita judith julia julian juliana julissa junior
+  karen karina karla katherine katia kelly kevin kiara kimberly lady laura leonardo leslie leticia lidia liliana linda
+  lisbeth liset lizbeth lorena lourdes lucero lucia luciana luis luisa lupe magaly manuel marcela marcelo marco marcos
+  margarita maria mariana maribel maricarmen marilyn marina mario marisol maritza marlene marta martha martin mary
+  mateo mauricio max mayra melissa mercy michael michelle miguel milagros milton mirian miriam moises monica nadia
+  nancy natalia natalie natalio nathaly nelly nelson nestor nicolas nicole nilda noelia noemi nora norma octavio olga
+  omar orlando oscar pablo paola patricia patricio paul paula pedro percy peter piero rafael ramiro ramon raquel raul
+  rebeca renato renzo ricardo richard rina robert roberto rocio rodolfo rodrigo roger rolando romina ronald rosario
+  rosaura roxana ruben ruth sabrina sally samuel sandra sandro santiago sara saul sebastian segundo sergio sheyla
+  silvana silvia sofia sonia stefany stephanie susan susana tania tatiana teresa thalia tito tomas ursula valeria
+  vanessa veronica vicente victor victoria vilma violeta virginia vivian walter wendy wilfredo william wilmer wilson
+  ximena yadira yanet yesenia yolanda yovana yuri zoila
+`);
+
+// Words that follow a greeting or sit in a signature without being anybody's name.
+// Spelled without accents: every comparison is made on folded text.
+const NOT_A_NAME = words(`
+  senor senora senores sres sr sra srta todos todas equipo area cliente clientes proveedor proveedores colega colegas
+  buenos buenas buen dia dias tardes noches estimado estimada estimados estimadas hola saludos atentamente atte
+  cordialmente gracias favor adjunto adjunta cotizacion cotizaciones propuesta presupuesto solicitud requerimiento
+  servicio servicios trabajo trabajos mantenimiento compras ventas logistica operaciones administracion gerencia
+  jefatura coordinacion coordinador coordinadora supervisor supervisora jefe jefa gerente asistente analista residente
+  ingeniero ingenieria proyecto proyectos infraestructura facturacion contabilidad soporte notificaciones informes info
+  tienda sede local oficina planta almacen obra piso torre pabellon sac saa srl eirl sa corp corporacion grupo empresa
+  company holding retail center peru lima norte sur este oeste centro mall plaza real san santa santo universidad
+  instituto clinica banco municipalidad el la los las un una de del por para con sin que se su mi nos les le lo en al
+  es son ante segun asunto fecha enviado
+`);
+const HONORIFIC = /^(sr|sra|srta|senor|senora|senorita|ing|arq|lic|dr|dra|don|dona|mg)$/;
+const GREETING = /^(estimado|estimada|querido|querida|hola|dear)$/;
+const CONNECTOR = /^(de|del|la|las|los)$/;
+const PLACE_PREFIX = /^(san|santa|santo|av|avenida|jr|jiron|calle)$/;
+const COMPANY_MARK = /(?<![\p{L}])(s\.?a\.?c|s\.?r\.?l|e\.?i\.?r\.?l|s\.?a\.?a?)\.?(?![\p{L}])/iu;
+const CLOSING = /^\s*(saludos( cordiales)?|atentamente|atte\.?|cordialmente|gracias|slds\.?)[\s,.!:]*$/i;
+
+/** Who takes part in a conversation: name words to hide, and company words to keep. */
+export type People = { names: Set<string>; companies: Set<string> };
+export type Participant = { from: string; body: string; payload?: unknown };
+
+export function participants(messages: Participant[]): People {
+  const entries: string[] = [];
+  for (const m of messages) {
+    entries.push(m.from);
+    const headers = (m.payload as { headers?: { name: string; value: string }[] } | undefined)?.headers ?? [];
+    entries.push(...headers.filter((h) => /^(from|to|cc|bcc|reply-to)$/i.test(h.name)).map((h) => h.value));
+    // Quoted and forwarded headers inside the text.
+    for (const line of m.body.matchAll(/^[\s>*]*(?:de|from|para|to|cc)\s*:\s*(.+)$/gim)) entries.push(line[1]);
+  }
+  const companies = new Set<string>();
+  for (const entry of entries) {
+    for (const address of entry.matchAll(/@([A-Za-z0-9.-]+)/g)) {
+      for (const label of fold(address[1]).split(".")) {
+        if (label.length > 2 && !["com", "edu", "gob", "net", "org", "gmail", "hotmail", "outlook", "yahoo"].includes(label)) companies.add(label);
+      }
+    }
+  }
+  const names = new Set<string>();
+  for (const entry of entries) {
+    for (const part of entry.split(/[;>]/)) {
+      const display = part.replace(/<.*$/, "").replace(/\[?mailto:.*$/i, "").replace(/\S+@\S+/g, " ").replace(/["']/g, " ");
+      for (const segment of display.split(/[-|/()\[\],:_]/)) {
+        const found = (segment.match(/\p{L}+/gu) ?? []).map(fold);
+        if (!found.length || found.length > 5 || COMPANY_MARK.test(segment)) continue;
+        // An area or a company, not a person.
+        if (found.some((w) => (NOT_A_NAME.has(w) && !CONNECTOR.test(w)) || companies.has(w)) || companies.has(found.join(""))) continue;
+        if (found.length === 1 && !FIRST_NAMES.has(found[0])) continue;
+        for (const w of found) if (w.length > 2 && !CONNECTOR.test(w)) names.add(w);
+      }
+    }
+  }
+  return { names, companies };
+}
+
+function maskPeople(text: string, people: People): string {
+  const tokens = [...text.matchAll(/\p{L}+/gu)].map((m) => ({ start: m.index!, end: m.index! + m[0].length, raw: m[0], key: fold(m[0]) }));
+  const between = (a: number, b: number) => text.slice(tokens[a].end, tokens[b].start);
+  const canBeName = (i: number) => {
+    const t = tokens[i];
+    return t.raw.length > 1 && /^\p{Lu}/u.test(t.raw) && !HONORIFIC.test(t.key) && !NOT_A_NAME.has(t.key) && !people.companies.has(t.key);
+  };
+  const starts = (i: number) => {
+    if (!canBeName(i)) return false;
+    const t = tokens[i];
+    if (people.names.has(t.key) && t.key.length > 2) return true;
+    const previous = i > 0 ? tokens[i - 1].key : "";
+    if (FIRST_NAMES.has(t.key) && !PLACE_PREFIX.test(previous)) return true;
+    return i > 0 && (HONORIFIC.test(previous) || GREETING.test(previous)) && /^[.,]?[ \t]+$/.test(between(i - 1, i));
+  };
+  let out = "", copied = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    if (!starts(i)) continue;
+    let end = i;
+    for (let j = i + 1, taken = 0; j < tokens.length && taken < 3 && /^[ \t]+$/.test(between(j - 1, j)); j++) {
+      if (canBeName(j)) {
+        end = j;
+        taken++;
+      } else if (!CONNECTOR.test(tokens[j].key)) break;
+    }
+    out += text.slice(copied, tokens[i].start) + "[persona]";
+    copied = tokens[end].end;
+    i = end;
+  }
+  return out + text.slice(copied);
+}
+
+/** The line under "Saludos" or "Atentamente" is usually who signs, even with an unknown name. */
+function maskSignatures(text: string, people: People): string {
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    if (!CLOSING.test(lines[i])) continue;
+    let next = i + 1;
+    while (next < lines.length && !lines[next].trim()) next++;
+    const line = lines[next]?.trim() ?? "";
+    if (!/^\p{Lu}[\p{L}'.]*(?:[ \t]+(?:(?:de|del|la)[ \t]+)?\p{Lu}[\p{L}'.]*){1,4}$/u.test(line) || COMPANY_MARK.test(line)) continue;
+    const found = (line.match(/\p{L}+/gu) ?? []).map(fold);
+    if (found.some((w) => (NOT_A_NAME.has(w) && !CONNECTOR.test(w)) || people.companies.has(w))) continue;
+    lines[next] = "[persona]";
+  }
+  return lines.join("\n");
+}
+
+const NOBODY: People = { names: new Set(), companies: new Set() };
+
+export function maskText(text: string, people: People = NOBODY): string {
+  const identifiers = RULES.reduce((out, [pattern, label]) => out.replace(pattern, label), text);
+  return maskPeople(maskSignatures(identifiers, people), people);
 }

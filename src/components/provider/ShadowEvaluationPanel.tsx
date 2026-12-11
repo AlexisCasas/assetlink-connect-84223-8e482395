@@ -26,7 +26,7 @@ type Report = {
     criteria: { key: string; target: number; value: number | null; met: boolean }[];
     verdict: keyof typeof verdictLabels;
   };
-  disagreements: { item_id: string; position: number; human: string; ai: string | null; rules: string; would_action: string | null; sender_status: string; excerpt: string | null }[];
+  disagreements: { item_id: string; position: number; human: string; ai: string | null; rules: string; would_action: string | null; sender_status: string; excerpt: string | null; note: string | null }[];
 };
 
 const selectClass = 'h-10 w-full rounded-md border bg-background px-3 text-sm';
@@ -188,7 +188,7 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
 
     {mail && <Card><CardContent className="space-y-3 p-3">
       <p className="text-sm font-medium">Correo {position} de {items.length}. Etiqueta el mensaje destacado.</p>
-      <p className="text-xs text-muted-foreground">Los correos, teléfonos y documentos de identidad aparecen ocultos.{!mail.complete && ' La conversación se muestra incompleta.'}</p>
+      <p className="text-xs text-muted-foreground">Los nombres de personas, direcciones exactas, correos, teléfonos y documentos de identidad se ocultan; revisa que no se haya escapado alguno.{!mail.complete && ' La conversación se muestra incompleta.'}</p>
       {mail.messages.map((m, index) => <article key={index} className={'min-w-0 rounded-md border p-3 text-sm ' + (m.is_target ? 'border-primary' : 'opacity-70')}>
         <p className="text-xs text-muted-foreground">{m.own ? 'Enviado por ROMAX' : `Remitente @${m.sender_domain}`} · {day(m.received_at)}{m.is_target && ' · Mensaje a etiquetar'}</p>
         <p className="break-words font-medium">{m.subject || 'Sin asunto'}</p>
@@ -222,10 +222,12 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
       </details>
       <p className="text-xs text-muted-foreground">Modelo {report.model}, instrucciones {report.prompt_version}. {report.metrics.usage.inputTokens} tokens de entrada, {report.metrics.usage.outputTokens} de salida, {usd(report.metrics.usage.costUsd)}. {report.metrics.pending} sin clasificar, {report.metrics.notEvaluable} no evaluables, {report.metrics.corrections} etiquetas corregidas.</p>
       <h3 className="font-semibold">Desacuerdos ({report.disagreements.length})</h3>
+      {run?.status === 'review' && report.disagreements.length > 0 && <p className="text-xs text-muted-foreground">Para anotar cómo mejorar las instrucciones de la IA, usa «Corregir etiqueta» y escribe un comentario. Si tu etiqueta era correcta, no la cambies.</p>}
       <ul className="space-y-2">{report.disagreements.map((d) => <li key={d.item_id} className="rounded-lg border p-3 text-sm">
         <p>Correo {d.position}. Persona: <strong>{intentName(d.human)}</strong>. IA: <strong>{intentName(d.ai)}</strong>. Reglas: {intentName(d.rules)}.</p>
         <p className="text-xs text-muted-foreground">{d.would_action ? actionLabels[d.would_action] : 'Sin decisión'}{d.sender_status !== 'authenticated' && ' · Remitente no autenticado'}</p>
         {d.excerpt && <p className="mt-1 break-words text-xs italic">“{d.excerpt}”</p>}
+        {d.note && <p className="mt-1 break-words text-xs">Comentario: {d.note}</p>}
         <div className="mt-2 flex flex-wrap gap-2">
           {run?.status === 'review' && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void work('Abriendo correo…', () => showItem(d.item_id, items))}>Corregir etiqueta</Button>}
           {run?.kind === 'pilot' && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void promote(d.item_id)}>Guardar como ejemplo</Button>}
