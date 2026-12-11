@@ -1,6 +1,6 @@
 # ONE FACILITY ROMAX — Arquitectura maestra de IA comercial
 
-**Fecha:** 11/12/2026 · **Estado:** propuesta para revisión · **Base auditada:** `integration/romax-gmail-ia-03b`
+**Fecha:** 11/12/2026 · **Estado:** **aprobado** por el propietario como hoja de ruta integral · **Base auditada:** `integration/romax-gmail-ia-03b`
 (`productization/mvp` + HIST-01 + GMAIL-IA-01 a 03A) y conteos de solo lectura en Supabase Cloud del 11/12/2026.
 
 Este documento no activa nada. Reúne en un solo lugar lo que existe, lo que falta y en qué orden
@@ -22,6 +22,15 @@ adjudicada, con una persona decidiendo precios, alcances y emisión.
 6. **Todo apagado por defecto.** Cada capacidad tiene su interruptor y su autorización.
 7. **Aislamiento por organización** (RLS) y datos de clientes fuera del repositorio público.
 8. **El contenido de correos y adjuntos no es de confianza:** nunca se ejecutan sus instrucciones ni se abren sus enlaces.
+
+### Criterios de priorización aprobados (11/12/2026)
+
+1. El desarrollo **no espera** a que los 772 recursos del catálogo tengan tarifa.
+2. Materiales, servicios y tarifas se priorizan según las necesidades comerciales.
+3. Se permiten **propuestas técnicas parciales** cuando falten precios validados.
+4. La búsqueda de servicios históricos similares se desarrolla de forma progresiva.
+5. La validación humana de importes y la emisión de cotizaciones se mantienen.
+6. La retroalimentación y el aprendizaje continuo forman parte del alcance final.
 
 ## 3. Esquema maestro
 
@@ -54,7 +63,7 @@ flowchart TD
 | # | Componente | Estado | Lo principal que falta |
 |---|---|---|---|
 | 1 | Sincronización cada 5 minutos | 🟡 Construido, sin desplegar | Despliegue del worker y programación |
-| 2 | Clasificación con Gemini | 🟡 Construido, sin medir | Piloto y evaluación con correos reales |
+| 2 | Clasificación con Gemini | 🟡 Modo sombra instalado y apagado, sin medir | Piloto y evaluación con correos reales |
 | 3 | Oportunidades y seguimientos | 🟡 Motor construido | Pantalla de alertas; aplicar migración |
 | 4 | Clientes, sedes y contactos | 🟡 Directorio operativo | Identificación automática |
 | 5 | Documentos | 🟡 Lectores y revisión construidos | Entorno que ejecute los lectores; interpretación con IA |
@@ -71,7 +80,7 @@ flowchart TD
 
 Conteos en Cloud el 11/12/2026:
 
-1. **Hay 772 recursos en el catálogo y 1 sola tarifa aprobada.** Sin tarifas no puede haber propuesta económica automática. Es el principal bloqueo, y es de negocio más que de código.
+1. **Hay 772 recursos en el catálogo y 1 sola tarifa aprobada.** Limita la valorización, no el desarrollo: la propuesta técnica avanza sin precios y las tarifas se cargan por prioridad comercial.
 2. **Las 25 cotizaciones históricas constan como ventas confirmadas, pero 0 tienen el precio verificado y no hay ninguna revisión de partidas.** Sirven como referencia de alcance; todavía no como referencia de precio.
 3. **El PDF actual contiene textos fijos del caso piloto de mallas** (`RomaxQuotationPdf.tsx`). No sirve para otro servicio sin generalizarlo.
 4. **Los 4 análisis técnicos existentes son manuales.** `romax_opportunity_analyses.source_type` ya admite `ai`, pero nada lo usa.
@@ -92,12 +101,12 @@ Conteos en Cloud el 11/12/2026:
 ### 6.2 Clasificación inteligente con Gemini
 
 - **Existe:** adaptador independiente del proveedor (`ai-provider.ts`, `ai-gemini.ts`); política determinista (`ai-policy.ts`); verificación SPF/DKIM/DMARC (`ai-sender-auth.ts`); presupuesto y consumo (`romax_gmail_ai_usage`); evaluación en modo sombra con etiquetado a ciegas (`romax-gmail-ai-shadow`, tablas `romax_ai_shadow_*`, pestaña «Evaluación IA»); clasificador por reglas anterior (`preview.ts`) como comparación.
-- **Falta:** desplegar el modo sombra; piloto de 30 y evaluación de 300 correos reales; usar los ejemplos validados en las instrucciones.
+- **Falta:** activar el modo sombra (instalado y apagado desde el 11/12/2026); piloto de 30 y evaluación de 300 correos reales; usar los ejemplos validados en las instrucciones.
 - **Gemini:** modelo 3.1 Flash-Lite, salida estructurada, texto enmascarado, sin herramientas ni acciones.
 - **Reglas:** la IA devuelve una intención con evidencia; la política decide. Respuesta inválida o remitente dudoso → persona.
 - **Dependencias:** aceptar o mejorar el enmascarado (hoy no oculta nombres).
 - **Aceptación:** recall ≥ 95 %, precisión ≥ 85 %, ninguna solicitud real descartada, ≥ 98 % de respuestas válidas, evaluación ≤ USD 2.
-- **Incrementos:** `GMAIL-IA-03C` (activar sombra), `03D` (piloto), `03E` (evaluación).
+- **Incrementos:** `GMAIL-IA-03C` (instalar sombra, completado), `03D` (piloto), `03E` (evaluación).
 
 ### 6.3 Creación de oportunidades y vinculación de seguimientos
 
@@ -142,12 +151,12 @@ Conteos en Cloud el 11/12/2026:
 ### 6.7 Catálogo de materiales, servicios, unidades y tarifas
 
 - **Existe:** `provider_cost_categories`, `_units`, `_items`, `_suppliers`, `_rates` (versionadas, con tipo de cambio e impuesto), `_settings`; familias y subfamilias; normalización de unidades; capacidades por usuario (`provider_pricing_access_grants`); interfaz (`CostCatalogView.tsx`, `CostRatesPanel.tsx`, `RomaxMaterialCatalogPanel.tsx`, `PricingRulesPanel.tsx`).
-- **Falta:** tarifas aprobadas y vigentes; tarifario de servicios y mano de obra; segundo validador.
+- **Falta:** tarifas aprobadas y vigentes, empezando por lo que más se cotiza; tarifario de servicios y mano de obra; segundo validador.
 - **Gemini:** puede sugerir a qué recurso del catálogo corresponde una partida (`suggested_cost_item_id`). **Nunca propone un precio.**
 - **Reglas:** costo, tarifa de venta y precio congelado en la cotización son distintos; no aplicar margen dos veces; tarifa vencida no se usa.
 - **Dependencias:** decisiones de ROMAX sobre márgenes, vigencias y quién aprueba.
-- **Aceptación:** ≥ 80 % de las partidas de las familias piloto con tarifa aprobada y vigente.
-- **Incremento:** `ECO-00` (carga y aprobación de tarifas prioritarias).
+- **Aceptación:** lista priorizada por frecuencia comercial y revisada cada mes; meta de ≥ 80 % de las partidas de las familias piloto con tarifa vigente, sin que bloquee otros incrementos.
+- **Incremento:** `ECO-00` (carga progresiva de tarifas prioritarias).
 
 ### 6.8 Identificación de servicios similares ya cotizados
 
@@ -164,8 +173,8 @@ Conteos en Cloud el 11/12/2026:
 - **Existe:** análisis técnico versionado con partidas (`OpportunityAnalysisView.tsx`, `romax_save_opportunity_analysis_v2`); cotización económica versionada con precios tecleados y totales calculados en la base (`RomaxOpportunityQuotation.tsx`, `romax_save_quote_draft`).
 - **Falta:** borrador técnico generado; evaluación de «datos suficientes» por familia; costos por recurso (materiales, mano de obra, equipos, subcontratos, logística, indirectos, margen).
 - **Gemini:** redacta alcance, partidas, faltantes, riesgos y necesidad de visita, a partir de solicitud, documentos y antecedentes. El precio lo calcula el motor con tarifas del catálogo.
-- **Reglas:** alcance incompleto no se valoriza salvo excepción con responsable y motivo; partida sin tarifa queda vacía.
-- **Dependencias:** 6.5, 6.7, 6.8.
+- **Reglas:** se entrega propuesta técnica aunque falten precios: la partida sin tarifa validada queda marcada «pendiente de precio», sin inventar importe, y la cotización no puede aprobarse ni emitirse como completa hasta que una persona la resuelva. Un alcance incompleto no se valoriza salvo excepción con responsable y motivo.
+- **Dependencias:** para la propuesta técnica, 6.3. Documentos (6.5), tarifas (6.7) y similares (6.8) la mejoran a medida que estén disponibles.
 - **Aceptación:** exactitud aritmética 100 %; 100 % de precios con origen; en 10 casos, el cotizador acepta con correcciones menores al menos 7 borradores técnicos.
 - **Incrementos:** `TEC-01` (alcance), `ECO-01` (motor de costos).
 
@@ -226,15 +235,16 @@ Conteos en Cloud el 11/12/2026:
 
 | Fase | Incrementos | Resultado visible | Depende de |
 | --- | --- | --- | --- |
-| **0. Consolidar** | `GMAIL-IA-03B` | HIST-01 e IA en `productization/mvp`, todo apagado | Autorización de fusión |
-| **1. Entrada confiable** | `03C`, `03D`, `03E` | Se sabe si Gemini detecta las solicitudes | Fase 0 |
+| **0. Consolidar** ✅ | `GMAIL-IA-03B` | HIST-01 e IA en `productization/mvp`, todo apagado | Completado el 11/12/2026 |
+| **1. Entrada confiable** | `03C` ✅, `03D`, `03E` | Se sabe si Gemini detecta las solicitudes | Fase 0 |
 | **2. Entrada automática** | `03F`, `GMAIL-IA-04`, `GMAIL-IA-05`, `ID-01` | Oportunidades creadas solas, con cliente propuesto | Fase 1 aprobada |
 | **3. Conocimiento** (en paralelo desde ya) | `HIST-01R`, `ECO-00`, `HIST-02` | Precios verificados, tarifas y familias de servicio | Trabajo de ROMAX |
 | **4. Documentos** | `DOC-SEC`, `DOC-IA-01` | Partidas extraídas de adjuntos | Decisión de alojamiento |
-| **5. Cotización asistida** | `HIST-03`, `TEC-01`, `ECO-01`, `CTRL-01`, `DOC-01` | **`GO-01`: una solicitud real llega a PDF aprobado** | Fases 2, 3 y 4 |
+| **5. Cotización asistida** | `TEC-01` (admite propuestas parciales), `HIST-03` (progresivo), `ECO-01`, `CTRL-01`, `DOC-01` | **`GO-01`: una solicitud real llega a PDF aprobado** | Fase 2; las fases 3 y 4 aportan de forma incremental |
 | **6. Ciclo completo** | `COM-01`, `FB-01` | Seguimiento, adjudicación y aprendizaje | `GO-01` |
 
-La fase 3 no depende del correo y es la ruta crítica: conviene empezarla ya.
+La fase 3 no depende del correo y avanza en paralelo, por prioridad comercial. Ningún incremento
+espera a que el catálogo esté completo.
 
 Cada incremento mantiene la misma disciplina: rama propia, PR borrador, CI, documentación y
 autorización expresa para migraciones, despliegues y fusiones.
@@ -248,7 +258,7 @@ autorización expresa para migraciones, despliegues y fusiones.
 | D3 | Política de márgenes, viáticos, movilidad y vigencia | `ECO-01` |
 | D4 | Si los nombres de personas y empresas pueden enviarse a Gemini | `03D` |
 | D5 | Dónde ejecutar la lectura de adjuntos y qué hacer sin antivirus | `DOC-SEC` |
-| D6 | Formato oficial, cláusulas y correlativo de la cotización | `DOC-01` |
+| D6 | Formato oficial, cláusulas y correlativo de la cotización (hay uno repetido en el histórico: issue #175) | `DOC-01` |
 | D7 | Quién puede aprobar y emitir; si el autor puede aprobar | `CTRL-01` |
 
 ## 10. Relación con documentos anteriores

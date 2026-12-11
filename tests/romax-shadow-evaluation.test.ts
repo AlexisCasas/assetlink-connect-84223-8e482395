@@ -6,7 +6,7 @@ import { criterionText, errorText, intentLabels, intentName, percent, suggestedC
 const read = (path: string) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 
 test('every intent the server accepts has a Spanish label', () => {
-  const sql = read('supabase/migrations/20261212000000_romax_ai_shadow_evaluation.sql');
+  const sql = read('supabase/migrations/20261211170904_romax_ai_shadow_evaluation.sql');
   const accepted = sql.match(/intent text not null check \(intent in \(([^)]*)\)/)![1].split(',').map((s) => s.trim().replaceAll("'", ''));
   assert.deepEqual(Object.keys(intentLabels).sort(), accepted.sort());
   assert.equal(intentName(null), 'Sin respuesta');
