@@ -60,3 +60,28 @@ export const pauseText: Record<string, string> = {
   budget: 'Se alcanzó el presupuesto de USD 2.', auth: 'El proveedor de IA rechazó la clave.', billing: 'El proveedor de IA reporta un problema de cobro.',
   rate_limit: 'El proveedor de IA pidió esperar. Continúa en unos minutos.', endpoint_or_model: 'El modelo de IA configurado no está disponible.',
 };
+
+
+// Local, conservative triage of already masked content. No network or persistence.
+// A warning is a reason to inspect individually, not evidence of a privacy violation.
+export type PrivacyMail = { complete: boolean; review_digest: string; messages: { subject: string; body: string; is_target: boolean }[] };
+export function privacyWarnings(mail: PrivacyMail): string[] {
+  const text = mail.messages.map(m => m.subject + '\n' + m.body).join('\n')
+    .replace(/\b(?:SC|OC|RMX|TK)[- ]\d+(?:-\d+){1,4}\b/gi, ' ');
+  const warnings: string[] = [];
+  if (!mail.complete) warnings.push('Conversación limitada');
+  if (!mail.messages.some(m => m.is_target)) warnings.push('Mensaje objetivo ausente');
+  if (/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(text)) warnings.push('Posible correo electrónico');
+  if (/(?<![\d-])(?:\+51[ .-]?)?9\d{2}[ .-]?\d{3}[ .-]?\d{3}(?![\d-])/.test(text)) warnings.push('Posible teléfono');
+  if (/(?<![\d-])\d{8}(?![\d-])/.test(text)) warnings.push('Posible documento o referencia numérica');
+  if (/\b(?:km\.?|nro\.?|n[°º])\s*\d+(?:[.,]\d+)?/i.test(text) && /\b(?:av(?:enida)?\.?|carretera|calle|jir[oó]n|panamericana)\b/i.test(text)) warnings.push('Posible dirección');
+  if (/(?:^|\n)\s*(?:contacto|atenci[oó]n|de|from|para|to|cc)\s*:\s*[\p{L}][\p{L}'’-]+[ \t]+[\p{L}][\p{L}'’-]+/iu.test(text) || /\b[\p{L}][\p{L}'’-]+\s+\[persona\]/u.test(text)) warnings.push('Posible nombre residual');
+  return warnings;
+}
+export function canBulkReview(mail: PrivacyMail | undefined): boolean {
+  return !!mail && /^[0-9a-f]{64}$/.test(mail.review_digest) && mail.messages.length > 0 && privacyWarnings(mail).length === 0;
+}
+export function bulkReviewIds(ids: string[], opened: string[], reviewed: string[], mails: Record<string, PrivacyMail>): string[] {
+  const seen = new Set(opened), done = new Set(reviewed);
+  return [...new Set(ids)].filter(id => seen.has(id) && !done.has(id) && canBulkReview(mails[id]));
+}
