@@ -14,7 +14,7 @@ import {
 
 type Run = { id: string; kind: keyof typeof kindLabels; status: keyof typeof statusLabels; seed: string; window_start: string; window_end: string; total: number; labelled: number; classified: number };
 type Overview = { runs: Run[]; budget: { limit_usd: number; spent_usd: number } };
-type Item = { id: string; position: number; label: { intent: string; should_create: boolean } | null };
+type Item = { id: string; position: number; received_at?: string; label: { intent: string; should_create: boolean } | null };
 type Mail = { complete: boolean; messages: { is_target: boolean; own: boolean; sender_domain: string; received_at: string; subject: string; body: string }[] };
 type Binary = { falsePositives: number; falseNegatives: number; precision: number | null; recall: number | null };
 type Report = {
@@ -37,6 +37,11 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
   const [runId, setRunId] = useState('');
   const [items, setItems] = useState<Item[]>([]);
   const [itemId, setItemId] = useState('');
+  const [selected, setSelected] = useState<string[]>([]);
+  const [filter, setFilter] = useState('pending');
+  const [bulkIntent, setBulkIntent] = useState('');
+  const [summaries, setSummaries] = useState<Record<string, Mail>>({});
+  const [reviewed, setReviewed] = useState<string[]>([]);
   const [mail, setMail] = useState<Mail | null>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [intent, setIntent] = useState('');
@@ -80,7 +85,7 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
   };
   const closeItem = () => { setItemId(''); setMail(null); };
   const openRun = (selected: Run) => work('Abriendo evaluación…', async () => {
-    setRunId(selected.id); setReport(null); closeItem(); setNotice(''); setItems([]);
+    setSelected([]); setSummaries({}); setReviewed([]); setRunId(selected.id); setReport(null); closeItem(); setNotice(''); setItems([]);
     if (selected.status === 'review' || selected.status === 'closed') setReport(await call<Report>('report', { run_id: selected.id }));
     if (selected.status !== 'sampling') setItems((await call<{ items: Item[] }>('items', { run_id: selected.id })).items);
   });
@@ -89,7 +94,7 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
     // Dates are whole days in Lima.
     const created = await call<{ run_id: string }>('create', { kind, from: `${from}T00:00:00-05:00`, to: `${to}T23:59:59-05:00` });
     await refresh();
-    setRunId(created.run_id); setItems([]); setReport(null); closeItem();
+    setSelected([]); setSummaries({}); setReviewed([]); setRunId(created.run_id); setItems([]); setReport(null); closeItem();
   });
 
   const prepare = () => work('Seleccionando correos…', async () => {
@@ -104,7 +109,31 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
     setItems((await call<{ items: Item[] }>('items', { run_id: runId })).items);
   });
 
+  const loadSummaries = () => work('Cargando correos para revisión…', async () => {
+    for (const item of items) {
+      if (!mounted.current) break;
+      if (summaries[item.id]) continue;
+      const data = await call<Mail>('item', { item_id: item.id });
+      setSummaries((old) => ({ ...old, [item.id]: data }));
+    }
+  });
+  const bulkLabel = () => work('Guardando etiquetas seleccionadas…', async () => {
+    const eligible = items.filter((i) => selected.includes(i.id) && !i.label && reviewed.includes(i.id));
+    if (!bulkIntent || !eligible.length) return;
+    if (!window.confirm('¿Guardar ' + eligible.length + ' etiquetas? Las etiquetas existentes se conservan.')) return;
+    try {
+      for (const item of eligible) {
+        await call('label', { item_id: item.id, intent: bulkIntent, should_create: suggestedCreate(bulkIntent), note: '' });
+        setSelected((old) => old.filter((id) => id !== item.id));
+      }
+    } finally {
+      setItems((await call<{ items: Item[] }>('items', { run_id: runId })).items);
+      await refresh();
+    }
+  });
   const classify = () => work('La IA está clasificando. Los resultados siguen ocultos…', async () => {
+    if (items.length === 0 || items.some((i) => !reviewed.includes(i.id))) return;
+    if (!window.confirm('Confirmo que revisé el contenido enmascarado de toda la muestra. ¿Enviar a IA?')) return;
     let remaining = 1;
     while (remaining > 0 && mounted.current) {
       const step = await call<{ classified: number; remaining: number; paused: string | null }>('classify', { run_id: runId });
@@ -178,10 +207,33 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
       </li>)}</ul>
     </>}
 
+    {run?.status === 'labeling' && <Card><CardContent className="space-y-3 p-3">
+      <h3 className="font-semibold">Bandeja de etiquetado y revisión de privacidad</h3>
+      <p className="text-xs text-muted-foreground">Lee el contenido completo de cada conversación antes de confirmar su privacidad y seleccionar una etiqueta. No se muestran resultados de IA. Las etiquetas existentes se conservan.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" disabled={!!busy} onClick={() => void loadSummaries()}>Cargar contenido enmascarado</Button>
+        <select aria-label="Filtro de correos" value={filter} onChange={(e) => setFilter(e.target.value)} className="rounded border p-2 text-sm"><option value="pending">Pendientes</option><option value="labelled">Etiquetados</option><option value="all">Todos</option></select>
+        <select aria-label="Clasificación masiva" value={bulkIntent} onChange={(e) => setBulkIntent(e.target.value)} className="rounded border p-2 text-sm"><option value="">Clasificación masiva</option>{Object.entries(intentLabels).map(([v,t]) => <option key={v} value={v}>{t}</option>)}</select>
+        <Button disabled={!!busy || !bulkIntent || !selected.length} onClick={() => void bulkLabel()}>Guardar selección ({selected.length})</Button>
+      </div>
+      <p className="text-xs">Privacidad revisada: {reviewed.length}/{items.length}. Para revisar etiquetas existentes, usa el filtro Todos.</p>
+      <div className="overflow-x-auto"><table className="w-full text-sm text-left"><thead><tr><th className="p-2">Seleccionar</th><th>Correo / contenido</th><th>Etiqueta</th><th>Privacidad</th></tr></thead><tbody>
+        {items.filter((i) => filter === 'all' || (filter === 'pending' ? !i.label : !!i.label)).map((i) => <tr key={i.id} className="border-t align-top">
+          <td className="p-2"><input aria-label={'Seleccionar correo ' + i.position} type="checkbox" disabled={!!busy || !!i.label || !reviewed.includes(i.id)} checked={selected.includes(i.id)} onChange={(e) => setSelected((old) => e.target.checked ? [...old, i.id] : old.filter((id) => id !== i.id))}/></td>
+          <td className="p-2"><details><summary className="cursor-pointer">{i.position}. {summaries[i.id]?.messages.find((m) => m.is_target)?.subject || 'Correo seleccionado'} {i.received_at && day(i.received_at)}</summary>
+            {!summaries[i.id] && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void work('Cargando correo…', async () => { const data = await call<Mail>('item', { item_id: i.id }); setSummaries((old) => ({ ...old, [i.id]: data })); })}>Cargar contenido</Button>}
+            {summaries[i.id] && !summaries[i.id].complete && <p className="text-destructive">Conversación incompleta: requiere revisión.</p>}
+            {summaries[i.id]?.messages.map((m,j) => <article key={j} className={'border rounded p-2 my-2 ' + (m.is_target ? 'border-primary' : '')}><p>{m.is_target ? 'Mensaje a etiquetar' : 'Contexto'} · {m.sender_domain}</p><strong>{m.subject}</strong><p className="whitespace-pre-wrap break-words">{m.body}</p></article>)}
+          </details>{!i.label && <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void work('Abriendo correo…', () => showItem(i.id, items))}>Etiquetar individualmente</Button>}</td>
+          <td className="p-2">{i.label ? intentName(i.label.intent) : 'Pendiente'}</td>
+          <td className="p-2"><label><input type="checkbox" disabled={!!busy || !summaries[i.id]?.complete} checked={reviewed.includes(i.id)} onChange={(e) => { setReviewed((old) => e.target.checked ? [...old,i.id] : old.filter((id) => id !== i.id)); if (!e.target.checked) setSelected((old) => old.filter((id) => id !== i.id)); }}/> Revisado</label></td>
+        </tr>)}
+      </tbody></table></div>
+    </CardContent></Card>}
     {run && <div className="flex flex-wrap gap-2">
       {run.status === 'sampling' && <Button disabled={!!busy} onClick={() => void prepare()}>Preparar muestra</Button>}
       {run.status === 'labeling' && nextUnlabelled && <Button disabled={!!busy} onClick={() => void work('Abriendo correo…', () => showItem(nextUnlabelled.id, items))}>Etiquetar siguiente</Button>}
-      {(run.status === 'labeling' || run.status === 'review') && run.classified < run.total && <Button variant="outline" disabled={!!busy} onClick={() => void classify()}>Ejecutar IA sin ver resultados</Button>}
+      {(run.status === 'labeling' || run.status === 'review') && run.classified < run.total && <Button variant="outline" disabled={!!busy || run.labelled < run.total || items.length !== run.total || reviewed.length !== run.total} onClick={() => void classify()}>Ejecutar IA sin ver resultados</Button>}
       {run.status === 'labeling' && <Button variant="outline" disabled={!!busy || run.total === 0 || run.labelled < run.total} onClick={() => void reveal()}>Ver resultados</Button>}
       {run.status === 'review' && <Button variant="outline" disabled={!!busy} onClick={() => void close()}>Cerrar evaluación</Button>}
     </div>}
