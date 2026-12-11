@@ -210,7 +210,10 @@ function maskContactContext(text: string): string {
       (whole, name: string) => {
         const tokens = name.split(/\s+/).map(fold);
         return tokens.some((w) => NOT_A_NAME.has(w)) || COMPANY_MARK.test(name) ? whole : whole.slice(0, whole.length - name.length) + "[persona]";
-      });
+      })
+    // GMAIL-IA-03D.4: a header can wrap inside a name ("Name\nSurname <[correo]>").
+    .replace(/((?:^|[;,:])[ \t]*)(\p{Lu}[\p{Ll}'’]+)[ \t]*\n[ \t]*(\p{Lu}[\p{Ll}'’]+(?:[ \t]+\p{Lu}[\p{Ll}'’]+)?)(?=[ \t]*(?:<\[correo\]>|\[telefono\]))/gmu,
+      (whole, lead: string, first: string, rest: string) => looksLikeName(first + " " + rest) ? lead + "[persona]" : whole);
 }
 
 export function cleanShadowText(text: string): string {
