@@ -22,7 +22,6 @@ export type ShadowDeps = {
 };
 
 const SAMPLE_THREADS = 30;
-const CLASSIFY_ITEMS = 15;
 const TIME_BUDGET_MS = 45000;
 const BUDGET_USD = 2;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -53,6 +52,15 @@ const id = (value: unknown): string => {
 
 type Label = { version: number; intent: string; should_create: boolean; after_reveal: boolean; note?: string | null };
 const latest = (labels: Label[]) => [...labels].sort((a, b) => b.version - a.version)[0] ?? null;
+
+// Hash precisely the ordered message text and target sent by the decision engine.
+// No email text is persisted; changes on refetch invalidate the approval.
+async function reviewDigest(thread: ReturnType<typeof maskThread>, target: string, actor: string, item: string): Promise<string> {
+  const payload = JSON.stringify({ actor, item, target, complete: thread.complete,
+    messages: thread.messages.map((m) => ({ id: m.id, text: m.subject + "\n" + m.body })) });
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload));
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 export function createShadowHandler(deps: ShadowDeps) {
   async function run(db: Db, org: string, actor: string, body: Record<string, unknown>) {
@@ -141,9 +149,12 @@ export function createShadowHandler(deps: ShadowDeps) {
       case "item": {
         // Read live from Gmail and masked; never stored. No prediction is included.
         const item = await loadItem();
-        const thread = maskThread(await (await mailbox()).thread(item.thread_id, item.message_id, 24000));
+        const loaded = loadProviderConfig((name) => name === "ROMAX_AI_ENABLED" ? "true" : deps.readEnv(name));
+        if (loaded.state !== "ready") throw new ServiceError(503, "not_configured");
+        const thread = maskThread(await (await mailbox()).thread(item.thread_id, item.message_id, loaded.config.maxInputChars));
         return {
           complete: thread.complete,
+          review_digest: await reviewDigest(thread, item.message_id, actor, item.id),
           messages: thread.messages.map((m) => ({
             is_target: m.id === item.message_id,
             own: m.labels.includes("SENT"),
@@ -175,9 +186,14 @@ export function createShadowHandler(deps: ShadowDeps) {
         const deadline = Date.now() + TIME_BUDGET_MS;
         const items = await itemsOf(r.id, "id,message_id,thread_id,romax_ai_shadow_predictions(id)");
         const pending = items.filter((i) => !list(i.romax_ai_shadow_predictions).length);
-        const gmail = pending.length ? await mailbox() : null;
+        const requested = id(body.item_id);
+        if (!items.some((i) => i.id === requested)) throw new ServiceError(404, "not_found");
+        if (typeof body.review_digest !== "string" || !/^[0-9a-f]{64}$/.test(body.review_digest)) throw new ServiceError(403, "privacy_review_required");
+        const selected = pending.filter((i) => i.id === requested);
+        if (!selected.length) return { classified: 0, deferred: 0, remaining: pending.length, paused: null };
+        const gmail = await mailbox();
         let classified = 0, deferred = 0, paused: string | null = null;
-        for (const item of pending.slice(0, CLASSIFY_ITEMS)) {
+        for (const item of selected) {
           if (Date.now() > deadline) break;
           const usage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
           const estimates = new Map<string, number>();
@@ -205,6 +221,11 @@ export function createShadowHandler(deps: ShadowDeps) {
             if (!(error instanceof GmailError)) throw error;
             deferred++;
             continue;
+          }
+          const masked = maskThread(thread);
+          if (!masked.messages.some((m) => m.id === item.message_id) ||
+              await reviewDigest(masked, item.message_id, actor, item.id) !== body.review_digest) {
+            throw new ServiceError(409, "privacy_content_changed");
           }
           const outcome = await shadowClassify({
             organizationId: org, itemId: item.id, threadId: item.thread_id, messageId: item.message_id,
