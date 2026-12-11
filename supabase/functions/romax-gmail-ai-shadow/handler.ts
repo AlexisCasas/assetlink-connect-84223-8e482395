@@ -164,6 +164,9 @@ export function createShadowHandler(deps: ShadowDeps) {
       case "classify": {
         const r = await loadRun();
         if (r.status !== "labeling" && r.status !== "review") throw new ServiceError(409, "invalid_state");
+        if (deps.readEnv("ROMAX_AI_SHADOW_SEND_ENABLED") !== "true") throw new ServiceError(403, "privacy_review_required");
+        const labelled = await itemsOf(r.id, "id,romax_ai_shadow_labels(version)");
+        if (!labelled.length || labelled.some((i) => !list(i.romax_ai_shadow_labels).length)) throw new ServiceError(409, "labels_pending");
         // The production switch stays off; this evaluation has its own.
         const loaded = loadProviderConfig((name) => name === "ROMAX_AI_ENABLED" ? "true" : deps.readEnv(name));
         if (loaded.state !== "ready") throw new ServiceError(503, "not_configured");
