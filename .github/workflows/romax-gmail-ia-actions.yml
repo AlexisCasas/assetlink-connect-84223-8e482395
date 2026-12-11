@@ -175,6 +175,41 @@ jobs:
           bash supabase/qa/gmail-ia-01c/concurrency.sh
       - if: always()
         run: supabase stop --no-backup
+  shadow-only-install:
+    # GMAIL-IA-03C installs the shadow evaluation on a database that does not have the action engine.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: "2.79.0"
+      - name: Rebuild the schema as Cloud has it today
+        run: |
+          set -euo pipefail
+          mv "$MIGRATION" /tmp/gmail-ia.sql
+          mv "$SHADOW_MIGRATION" /tmp/gmail-ia-shadow.sql
+          test ! -f supabase/.temp/project-ref
+          supabase start
+      - name: Preflight, install the shadow migration alone, postcheck
+        run: |
+          set -euo pipefail
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03c/preflight.sql
+          psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f /tmp/gmail-ia-shadow.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03c/postcheck.sql
+          test "$(psql "$DB" -Atc "select count(*) from pg_class where relname like 'romax_gmail_ai%'")" = 0
+      - name: Rollback returns to the starting point
+        run: |
+          set -euo pipefail
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03a/rollback.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03c/preflight.sql
+          psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f /tmp/gmail-ia-shadow.sql
+      - name: Shadow behaviour without the action engine
+        run: psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03a/test.sql
+      - if: always()
+        run: supabase stop --no-backup
   evaluation-screen:
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -1,7 +1,7 @@
 # GMAIL-IA-03B: integración de HIST-01 y la cadena de IA
 
-**Fecha:** 11/12/2026 · **Rama:** `integration/romax-gmail-ia-03b` · **PR:** #173 (borrador).
-**No fusionado.** Sin migraciones en Cloud, sin despliegue de funciones, sin correos reales, `ROMAX_AI_ENABLED=false`.
+**Fecha:** 11/12/2026 · **Rama:** `integration/romax-gmail-ia-03b` · **PR:** #173.
+**Cerrado el 11/12/2026: fusionado y publicado.** Sin migraciones en Cloud, sin despliegue de funciones, sin correos reales, `ROMAX_AI_ENABLED=false`.
 
 ## 1. Composición sobre `productization/mvp` (`9777e94`)
 
@@ -29,21 +29,37 @@ Todo aprobado: 18 trabajos del PR y 5 flujos lanzados a mano.
 
 No se ejecutó el flujo de detalle de materiales: no admite lanzamiento manual y este PR no toca su archivo.
 
-## 3. Qué pasa al fusionar (requiere autorización)
+## 3. Fusión y publicación
 
-- Vercel publica el frontend. Cambio visible: las funciones de HIST-01 (ventas confirmadas y revisión
-  de partidas), cuya migración ya está en Cloud. La pestaña «Evaluación IA» queda oculta.
-- No se aplica ninguna migración ni se despliega ninguna función por el hecho de fusionar:
-  `20261211190000` y `20261212000000` siguen pendientes de autorización.
+| Paso | Resultado |
+| --- | --- |
+| Autorización | Del propietario, el 11/12/2026 |
+| Candidato | `817f213`, 20 de 20 checks aprobados |
+| Merge commit | `20f8bfd` (árbol idéntico al candidato) |
+| Despliegue Vercel | `dpl_HL6nYnMhc2z5FfG76PykwpDckyov`, READY, en `one-facility.vercel.app` |
+| Despliegue anterior (reversión) | `dpl_H5tKFi4PwPnhCLcufM7VJYEygKpF` |
 
-## 4. Procedimiento
+El despliegue automático de `productization/mvp` está desactivado en `vercel.json`; la publicación
+se lanzó manualmente sobre `20f8bfd`.
 
-1. Confirmar que `productization/mvp` sigue en `9777e94`; si avanzó, actualizar la rama y repetir la CI.
-2. Fusionar #173 con **Create a merge commit** (conserva separados HIST-01 y la IA).
-3. Verificar el despliegue en Vercel y el histórico en producción.
-4. Cerrar #162–#172 como reemplazados y #167 como incluido.
+## 4. Verificación posterior
 
-No incluidos: #161 (documentación IA-00) y #158 (roadmap del 05/12).
+| Comprobación | Resultado |
+| --- | --- |
+| Rutas `/`, `/login`, `/dashboard`, `/gmail/callback` | 200 |
+| Pantalla de acceso | Carga sin errores en consola |
+| Código publicado incluye HIST-01, Gmail, cotizaciones y catálogo | Sí |
+| Pestaña «Evaluación IA» | Desactivada en el código publicado; la variable no existe en Vercel |
+| Migraciones en Cloud | Sin cambios; la última es `20261205231437` |
+| Edge Functions | Sin cambios; ni worker ni modo sombra desplegados |
+| `ROMAX_AI_ENABLED` | No se modificó; `false` en la última verificación (02B) |
+| Recorrido con sesión iniciada | Pendiente: requiere que un usuario inicie sesión |
 
-**Reversión:** revertir el merge en un PR nuevo, o promover en Vercel el despliegue anterior. No hay
+## 5. PR cerrados como sustituidos
+
+#162–#166 y #168–#172 (contenido en el squash `6c90139`) y #167 (commits en `6dd9922`). GitHub marcó
+#160 como fusionado. Las ramas y las discusiones se conservan. Siguen abiertos #161 y #158, que no
+formaban parte de esta integración.
+
+**Reversión:** promover en Vercel el despliegue anterior, o revertir `20f8bfd` en un PR nuevo. No hay
 cambios de base de datos que deshacer.
