@@ -16,6 +16,8 @@ import {
 } from '@/components/ui/dialog';
 import { AlertCircle, ExternalLink, FileSearch, FileText, Loader2, Search, X } from 'lucide-react';
 import { HistoricalQuoteTables } from './HistoricalQuoteTables';
+import { HistoricalQuoteReviewPanel } from './HistoricalQuoteReviewPanel';
+import { supabase } from '@/integrations/supabase/client';
 import {
   EMPTY_QUOTE_HISTORY_FILTERS, QUOTE_HISTORY_PAGE_SIZE,
   getCommercialQuoteDirectory, getCommercialQuoteDocuments, getCommercialQuoteHistory,
@@ -68,6 +70,7 @@ export function CommercialQuoteHistoryView() {
   const [reloadCounter, setReloadCounter] = useState(0);
   const [rows, setRows] = useState<CommercialQuoteHistory[]>([]);
   const [total, setTotal] = useState(0);
+  const [confirmedIds, setConfirmedIds] = useState<Set<string>>(new Set());
   const [loadedOrganizationId, setLoadedOrganizationId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -143,6 +146,18 @@ export function CommercialQuoteHistoryView() {
     return () => { active = false; };
   }, [organizationId, filters, page, reloadCounter]);
 
+  useEffect(() => {
+    let active = true;
+    setConfirmedIds(new Set());
+    if (!organizationId) return () => { active = false; };
+    // Confirmed business sales are separate from financial and documentary validation.
+    const client = supabase as unknown as {from: (table: string) => {
+      select: (cols: string) => {eq: (key: string, value: string) => PromiseLike<{data: Array<{history_id:string}> | null;error: {message:string}|null}>}
+    }};
+    void Promise.resolve(client.from('commercial_quote_sale_confirmations').select('history_id').eq('organization_id',organizationId))
+      .then(({data,error})=>{if(active&&!error)setConfirmedIds(new Set((data??[]).map(x=>x.history_id)));});
+    return ()=>{active=false;};
+  },[organizationId,reloadCounter]);
   const visibleSelected = selected?.organization_id === organizationId ? selected : null;
   const selectedQuoteId = visibleSelected?.id ?? null;
   useEffect(() => {
@@ -223,10 +238,10 @@ export function CommercialQuoteHistoryView() {
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">Histórico de cotizaciones</h1>
-          <Badge variant="outline">Solo lectura</Badge>
+          <Badge variant="outline">Histórico de ventas · revisión auditada</Badge>
         </div>
         <p className="text-sm text-muted-foreground">
-          Consulta propuestas anteriores de {currentOrganization?.name}. Este archivo es independiente de las cotizaciones y solicitudes operativas.
+          Consulta las ventas históricas de {currentOrganization?.name}. La confirmación comercial se conserva por separado de la revisión de importes, cantidades y documentos.
         </p>
       </div>
 
@@ -410,7 +425,7 @@ export function CommercialQuoteHistoryView() {
                       </TableCell>
                       <TableCell>
                         <Badge variant="secondary" className="whitespace-nowrap">
-                          {getCommercialStatusLabel(quote.commercial_status)}
+                          {confirmedIds.has(quote.id)?'Venta confirmada · ROMAX':getCommercialStatusLabel(quote.commercial_status)}
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right">
@@ -444,7 +459,7 @@ export function CommercialQuoteHistoryView() {
           <DialogHeader>
             <DialogTitle>Detalle de cotización histórica</DialogTitle>
             <DialogDescription>
-              Archivo de referencia de ROMAX. No acredita adjudicación ni constituye un precio actualizado.
+              Venta confirmada por ROMAX cuando se muestra la certificación comercial. La verificación de cada importe y la evidencia documental siguen siendo independientes.
             </DialogDescription>
           </DialogHeader>
           {visibleSelected && (
@@ -459,7 +474,7 @@ export function CommercialQuoteHistoryView() {
                 <div><dt className="text-muted-foreground">Sede</dt><dd>{visibleSelected.commercial_site_id
                   ? (siteNames.get(visibleSelected.commercial_site_id) || visibleSelected.source_site_name || '—')
                   : (visibleSelected.source_site_name || 'No especificada')}</dd></div>
-                <div><dt className="text-muted-foreground">Estado</dt><dd>{getCommercialStatusLabel(visibleSelected.commercial_status)}</dd></div>
+                <div><dt className="text-muted-foreground">Estado</dt><dd>{confirmedIds.has(visibleSelected.id)?'Venta confirmada por ROMAX':getCommercialStatusLabel(visibleSelected.commercial_status)}</dd></div>
               </dl>
               <div>
                 <p className="text-muted-foreground">Servicio propuesto</p>
@@ -489,7 +504,10 @@ export function CommercialQuoteHistoryView() {
                 )}
                 {breakdownError && <p className="text-destructive" role="alert">{breakdownError}</p>}
                 {breakdown && loadedBreakdownId === selectedQuoteId && (
-                  <HistoricalQuoteTables breakdown={breakdown} />
+                  <>
+                    <HistoricalQuoteTables breakdown={breakdown} />
+                    <HistoricalQuoteReviewPanel organizationId={organizationId} historyId={selectedQuoteId!} lines={breakdown.lines}/>
+                  </>
                 )}
               </div>
               <div className="space-y-2">
