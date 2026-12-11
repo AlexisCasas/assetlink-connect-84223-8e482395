@@ -154,7 +154,7 @@ Deno.test('OAuth attempt is scoped, expires, bound to owner and consumed once',a
   assert(responses.filter(r=>r.code===200).length===1 && responses.filter(r=>r.code===409).length===1);
   assert(f.exchanges===1 && f.row?.status==='connected' && f.row.attempt_hash===null);
   assert(!JSON.stringify(f.row).includes('refresh-secret'));
-  const status=await f.call('status');assert(status.body.mailbox===mailbox && !JSON.stringify(status).includes('refresh'));
+  const status=await f.call('status');assert(status.body.mailbox===mailbox && status.body.import_enabled===false && !JSON.stringify(status).includes('refresh'));
   assert((await f.call('verify')).body.verified===true);
   assert((await f.call('disconnect')).body.status==='disconnected' && f.revokes===1 && f.row?.refresh_ciphertext===null);
   assert((await f.call('verify')).code===409);
@@ -357,4 +357,14 @@ Deno.test('4F.2: Office allowlist only, explicit acknowledgement and checksum be
   if(mime.includes('openxmlformats')){assert(a.code===200&&a.headers.get('Content-Type')==='application/octet-stream'&&f.accessCommits===1);f.corruptObject();assert((await f.call('download_unscanned_attachment',args)).code===409&&f.accessCommits===1);}
   else assert(a.code===503&&f.accessCommits===0);
  }
+});
+
+Deno.test('Gmail status reports import availability without exposing any secret',async()=>{
+ const disabled=fixture(undefined,false);
+ const enabled=fixture(undefined,true);
+ const a=await disabled.call('status'), b=await enabled.call('status');
+ assert(a.code===200&&a.body.import_enabled===false);
+ assert(b.code===200&&b.body.import_enabled===true);
+ assert(!JSON.stringify(a.body).includes('ROMAX_GMAIL_IMPORT_ENABLED'));
+ assert(!JSON.stringify(b.body).includes('ROMAX_GMAIL_IMPORT_ENABLED'));
 });
