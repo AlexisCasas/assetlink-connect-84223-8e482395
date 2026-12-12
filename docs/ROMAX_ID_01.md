@@ -1,12 +1,12 @@
 # ID-01 — Identificación de clientes, sedes y contactos
 
-**Estado:** construido y probado en CI. **Sin aplicar en Cloud, sin desplegar, sin Gemini.**
+**Estado:** ID-01-AUTO actualizado; nuevo CI pendiente de verificación. **Sin aplicar en Cloud, sin desplegar, sin Gemini.**
 
 ## Qué hace
 
 Al crearse una solicitud (worker, alerta resuelta, importación o alta manual), la base compara remitente, asunto y
 extracto con el directorio de la misma organización y guarda una **propuesta** en `suggested_match`
-(`match_status` = `suggested` o `ambiguous`). No vincula nada y no crea clientes, sedes ni contactos.
+(`match_status` = `suggested` o `ambiguous`). No crea clientes, sedes ni contactos. Para nuevas solicitudes del worker con remitente autenticado, coincidencia única por contacto o dominio, y sin señales contradictorias, vincula automáticamente los registros existentes. El resto conserva la propuesta para revisión. La creación de la oportunidad nunca depende de identificar al cliente.
 
 | Nivel | Señal | Condición |
 | --- | --- | --- |
@@ -21,11 +21,11 @@ extracto con el directorio de la misma organización y guarda una **propuesta** 
 - Dos sedes o dos contactos posibles: no se elige.
 - «Remitente autenticado» solo consta en las solicitudes creadas por el worker (`verified_new_request`).
 
-## Persona
+## Automatización y persona
 
 En la solicitud, pestaña «General»: **Confirmar**, **Corregir**, **Rechazar** y **Volver a identificar**. Confirmar y
 corregir usan la revisión existente (`romax_save_request_review`): versionada, con autor e idempotente. Lo rechazado no
-se vuelve a proponer en esa solicitud. Una vinculación confirmada no la modifica el motor. Propietario, administrador o
+se vuelve a proponer en esa solicitud. Una vinculación confirmada no la modifica el motor. El resultado automático conserva evidencia, método y fecha en suggested_match; solo se permite al insertar desde service_role, no desde el RPC del navegador. El contacto automático requiere correo exacto; nombres mencionados en el texto no bastan. Si no hay sede o contacto inequívoco, se conserva sin asignar. Las señales contradictorias o múltiples candidatos impiden la vinculación automática. Propietario, administrador o
 gerente pueden guardar un alias del cliente.
 
 ## Límites
