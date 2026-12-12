@@ -122,6 +122,37 @@ begin
     then raise exception 'privileges'; end if;
 end $$;
 
+-- Worker-role inserts exercise the real trigger, not a direct private function call.
+set local role service_role;
+do $
+declare v uuid; r public.romax_opportunities%rowtype; a jsonb;
+begin
+  v:=pg_temp.opp('ana@andina.example','Automatic exact contact');
+  select * into strict r from public.romax_opportunities where id=v;
+  if r.match_status<>'confirmed' or r.commercial_client_id is distinct from '1d000000-0000-4000-8000-0000000000c1'::uuid
+    or r.commercial_site_id is distinct from '1d000000-0000-4000-8000-0000000000d1'::uuid
+    or r.commercial_contact_id is distinct from '1d000000-0000-4000-8000-0000000000e1'::uuid
+    or r.suggested_match->>'assignment' is distinct from 'automatic'
+    or r.suggested_match->>'assigned_at' is null then raise exception 'verified automatic exact association failed'; end if;
+  v:=pg_temp.opp('nuevo@pacifico.example','Automatic domain');
+  select * into strict r from public.romax_opportunities where id=v;
+  if r.commercial_client_id is distinct from '1d000000-0000-4000-8000-0000000000c2'::uuid
+    or r.commercial_contact_id is not null or r.match_status<>'confirmed' then raise exception 'domain auto failed'; end if;
+  v:=pg_temp.opp('x@tercero.example','Sin datos');
+  select * into strict r from public.romax_opportunities where id=v;
+  if r.commercial_client_id is not null or r.match_status<>'unmatched' then raise exception 'unknown must stay unlinked'; end if;
+  v:=pg_temp.opp('ana@andina.example','Pacifico Foods');
+  select * into strict r from public.romax_opportunities where id=v;
+  if r.commercial_client_id is not null or r.match_status='confirmed' then raise exception 'conflict auto linked'; end if;
+  v:=pg_temp.opp('ana@andina.example','AR-014 y AR-020');
+  select * into strict r from public.romax_opportunities where id=v;
+  if r.commercial_client_id is not null then raise exception 'multiple sites auto linked'; end if;
+  v:=pg_temp.opp('ana@andina.example','Sin verificar','human_alert_resolution');
+  select * into strict r from public.romax_opportunities where id=v;
+  if r.commercial_client_id is not null or r.match_status<>'suggested' then raise exception 'unverified auto linked'; end if;
+end $;
+reset role;
+
 -- The browser path: a manual opportunity gets its proposal, and links still only change by review.
 set local role authenticated;
 select pg_temp.as_user('1d000000-0000-4000-8000-0000000000a1');
