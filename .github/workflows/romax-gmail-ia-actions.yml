@@ -45,6 +45,10 @@ jobs:
           deno-version: v2.4.5
       - run: deno check --no-config supabase/functions/romax-gmail-connection/ai-engine.ts supabase/functions/romax-gmail-connection/ai-engine.test.ts supabase/functions/romax-gmail-connection/ai-worker-auth.ts
       - run: deno test --no-config supabase/functions/romax-gmail-connection/ai-policy.test.ts supabase/functions/romax-gmail-connection/ai-engine.test.ts
+      - name: Operational masking of the exact payload sent to the provider
+        run: |
+          deno check --no-config supabase/functions/romax-gmail-connection/ai-masking.test.ts
+          deno test --no-config supabase/functions/romax-gmail-connection/ai-masking.test.ts
       - name: Gmail reader, durable synchronization and worker entry point
         run: |
           deno check --node-modules-dir=none supabase/functions/romax-gmail-ai-worker/index.ts supabase/qa/gmail-ia-01f/e2e.test.ts

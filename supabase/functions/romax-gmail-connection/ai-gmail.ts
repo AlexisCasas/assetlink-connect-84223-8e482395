@@ -130,8 +130,10 @@ export function createGmailReader(request: typeof fetch, accessToken: string) {
           (m.payload?.headers?.find((h) => h.name.toLowerCase() === name)?.value ?? "")
             .replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 500).trim();
         const { text, limited } = extractMessageText(m.payload);
-        const body = text.slice(0, Math.max(0, remaining));
+        let body = text.slice(0, Math.max(0, remaining));
         remaining -= body.length;
+        // A cut through an address or a number would leave a piece the masking cannot recognise.
+        if (body.length < text.length) body = body.replace(/\S*$/, "");
         if (limited || body.length < text.length) complete = false;
         messages.unshift({
           id: m.id!, from: header("from"), subject: header("subject"), body,

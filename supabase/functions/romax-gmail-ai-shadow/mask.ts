@@ -4,9 +4,19 @@
 // Names of people and exact addresses are found by rules, not by understanding the text:
 // an unusual name written alone can get through. That limit is documented.
 const NOT_REFERENCE = "(?<![A-Za-z0-9-])(?<!\\b(?:SC|RMX) )";
+// ACT-03a: labelled numbers and addresses the generic rules below do not recognise.
+const LABELLED: [RegExp, string][] = [
+  // Short bank accounts: only after a word that says it is one.
+  [/(?<![\p{L}])((?:cta|cuenta|cci)(?![\p{L}])\.?(?:[ \t]*(?:cte\.?|corriente|de ahorros?|ahorros?|en soles|soles|en d[oó]lares|d[oó]lares|interbancari[ao]|n[°º]\.?|nro\.?|n[uú]mero|[:#-]))*[ \t]*)\d(?:[ -]?\d){6,24}(?!\d)/giu, "$1[cuenta]"],
+  [/(?<![\p{L}])((?:pasaporte|carn[eé] de extranjer[ií]a)[ \t]*(?:n[°º]\.?|nro\.?|:)?[ \t]*)[A-Z]{0,2}\d{6,12}(?!\d)/giu, "$1[documento]"],
+  [/(?<![\p{L}])((?:C\.E\.|CE)[ \t]*(?:n[°º]\.?|nro\.?|:)?[ \t]*)\d{8,12}(?!\d)/gu, "$1[documento]"],
+];
+
 const RULES: [RegExp, string][] = [
   [/\b(?:https?:\/\/|www\.)[^\s<>"')\]]+/gi, "[enlace]"],
   [/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[correo]"],
+  // Links written without a scheme, with a path: shared folders, short links, tracking.
+  [/(?<![\p{L}\d@.-])(?:[a-z0-9-]+\.)+(?:com|pe|net|org|io|ly|me|co|app|link|gl)\/[^\s<>"')\]]*/giu, "[enlace]"],
   // Exact addresses: a street with its number or kilometre. A street name alone often names a site.
   [
     new RegExp(
@@ -77,6 +87,15 @@ const NOT_A_NAME = words(`
   company holding retail center peru lima norte sur este oeste centro mall plaza real san santa santo universidad
   instituto clinica banco municipalidad el la los las un una de del por para con sin que se su mi nos les le lo en al
   es son ante segun asunto fecha enviado
+`);
+// Ordinary words that can precede a name. Removal of the words before a detected name stops here.
+const ORDINARY = words(`
+  a e o u ni ya no si me te ha he fue sera esta estan estoy estamos hay ver como cuando donde
+  visita visitar coordinar coordine coordinen coordinando contactar contacte contacten llamar llame llamen
+  escribir escriba hablar habla indicar indica informar informa enviar envie envien remitir adjuntar
+  cotizar cotice coticen cotizacion requerimos requiere necesitamos necesita solicitamos solicita
+  pedimos confirmar confirme confirmen atender atienda reunion llamada correo copia atencion
+  pintura obra trabajo trabajos visitas acceso ingreso entrega revision soy llamo nombre
 `);
 const HONORIFIC = /^(sr|sra|srta|senor|senora|senorita|ing|arq|lic|dr|dra|don|dona|mg)$/;
 const GREETING = /^(estimado|estimada|querido|querida|hola|dear)$/;
@@ -186,6 +205,9 @@ function looksLikeName(value: string): boolean {
 // "- Name - SC-…" in a subject. Heuristic: a name written alone and unannounced can still pass.
 function maskNamesNearIdentifiers(text: string): string {
   return text
+    // ACT-03a: people who introduce themselves.
+    .replace(new RegExp("((?<![\\p{L}])(?:[Ss]oy|[Mm]e llamo|[Mm]i nombre es)[ \\t]+)(" + NAME_SEQUENCE + ")", "gu"),
+      (whole, lead: string, name: string) => looksLikeName(name) ? lead + "[persona]" : whole)
     .replace(new RegExp("(" + NAME_SEQUENCE + ")(?=[ \\t]*[,;:\\-–]?[ \\t]*(?:\\[telefono\\]|\\[dni\\]|<\\[correo\\]>|<mailto))", "gu"),
       (name) => looksLikeName(name) ? "[persona]" : name)
     .replace(new RegExp("(" + LIST_LABEL + "[ \\t]*:[ \\t]*)([^\\n]+)", "giu"), (_, label: string, rest: string) =>
@@ -202,9 +224,15 @@ function maskContactContext(text: string): string {
   return text
     .replace(/(?<![\p{L}])(?:panamericana(?:\s+(?:sur|norte))?|carretera)\s+(?:km\.?\s*)\d+(?:[.,]\d+)?/giu, "[direccion]")
     .replace(/(?:[\p{L}][\p{L}'’-]*[ \t]+){1,5}(?=\[persona\])/gu, (value) => {
-      const tokens = value.trim().split(/\s+/);
-      const last = tokens[tokens.length - 1];
-      return last && !NOT_A_NAME.has(fold(last)) && !PLACE_PREFIX.test(fold(last)) ? "" : value;
+      // Keep everything up to the last ordinary word; drop only what follows it.
+      const tokens = [...value.matchAll(/\S+/g)];
+      for (let i = tokens.length - 1; i >= 0; i--) {
+        const word = fold(tokens[i][0]);
+        if (NOT_A_NAME.has(word) || ORDINARY.has(word) || PLACE_PREFIX.test(word)) {
+          return i === tokens.length - 1 ? value : value.slice(0, tokens[i + 1].index);
+        }
+      }
+      return "";
     })
     .replace(/(?:^|[;,]\s*|:\s*)([\p{L}][\p{L}'’-]*(?:[ \t]+[\p{L}][\p{L}'’-]*){1,4})(?=[ \t]*(?:<\[correo\]>|\[telefono\]))/gimu,
       (whole, name: string) => {
@@ -248,6 +276,12 @@ function omitHeaders(lines: string[]): string[] {
   return out;
 }
 
+// ACT-03a: secrets and identifiers with no commercial meaning written inside a line.
+// Hyphens are not part of the token, so hyphenated product and request codes stay.
+const WEB_TOKEN = /\beyJ[\w-]{8,}\.[\w-]+\.[\w-]+/g;
+const LONG_HEX = /\b(?=[a-f]*\d)(?=\d*[a-f])[0-9a-f]{32,}\b/gi;
+const LONG_TOKEN = /[A-Za-z0-9+_=]{32,}/g;
+
 /** MIME bodies pasted as text: three or more full base64 lines in a row, or one very long one. */
 function omitEncodedBlocks(lines: string[]): string[] {
   const out: string[] = [];
@@ -288,7 +322,9 @@ export function omitTechnical(text: string): string {
     }
     out.push(line);
   }
-  return out.join("\n");
+  // Last, so whole encoded blocks above are recognised first.
+  return out.join("\n").replace(WEB_TOKEN, OMITTED).replace(LONG_HEX, OMITTED)
+    .replace(LONG_TOKEN, (token) => mixed(token) ? OMITTED : token);
 }
 
 const NOBODY: People = { names: new Set(), companies: new Set() };
@@ -299,7 +335,13 @@ export function maskText(text: string, people: People = NOBODY): string {
     references.push(ref);
     return "\uE000" + (references.length - 1).toString(36) + "\uE001";
   });
-  const identifiers = RULES.reduce((out, [pattern, label]) => out.replace(pattern, label), protectedText);
+  const identifiers = [...LABELLED, ...RULES].reduce((out, [pattern, label]) => out.replace(pattern, label), protectedText);
   return maskNamesNearIdentifiers(maskContactContext(maskPeople(maskSignatures(identifiers, people), people)))
     .replace(/\uE000([0-9a-z]+)\uE001/g, (_, i: string) => references[parseInt(i, 36)] ?? "[referencia]");
+}
+
+/** Subject and body of every message, with names learned from the whole conversation. */
+export function maskMessages<M extends Participant & { subject: string }>(messages: M[]): M[] {
+  const people = participants(messages);
+  return messages.map((m) => ({ ...m, subject: maskText(m.subject, people), body: maskText(m.body, people) }));
 }
