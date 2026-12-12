@@ -26,7 +26,9 @@ const cases: Array<[string, Intent, Partial<Context>, string]> = [
   ["unverified spam", "spam", {}, "alert"],
   ["verified marketing", "promotion", { verifiedCommercialEvidence: false, verifiedNonCommercialEvidence: true, confirmedMarketing: true }, "exclude"],
   ["commercial promotion conflict", "promotion", { confirmedMarketing: true }, "alert"],
-  ["unverified promotion", "promotion", { verifiedCommercialEvidence: false, verifiedNonCommercialEvidence: true }, "alert"],
+  // gmail-ia-05: the server corroboration decides; the Gmail label alone never sets it.
+  ["corroborated supplier offer", "promotion", { verifiedCommercialEvidence: false, verifiedNonCommercialEvidence: true }, "exclude"],
+  ["unverified promotion", "promotion", { verifiedCommercialEvidence: false }, "alert"],
   ["verified operational", "operational", { verifiedCommercialEvidence: false, verifiedNonCommercialEvidence: true }, "exclude"],
   ["unmatched quote", "quoted", { verifiedCommercialEvidence: false, verifiedNonCommercialEvidence: true }, "alert"],
   ["conflicting match", "quote_request", { match: "conflict" }, "alert"],

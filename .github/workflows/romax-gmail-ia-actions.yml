@@ -31,6 +31,7 @@ env:
   SHADOW_MIGRATION: supabase/migrations/20261211170904_romax_ai_shadow_evaluation.sql
   ALERTS_MIGRATION: supabase/migrations/20261212120000_romax_commercial_alert_resolution.sql
   SYNC_MIGRATION: supabase/migrations/20261212180000_romax_gmail_ia_sync_control.sql
+  FILTER_MIGRATION: supabase/migrations/20261212200000_romax_gmail_ia_commercial_filter.sql
 jobs:
   engine:
     runs-on: ubuntu-latest
@@ -96,6 +97,7 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-02a/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03f/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-04/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-05/test.sql
       - name: Shadow evaluation permissions, blind labelling, budget and retention
         run: psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03a/test.sql
       - name: Shadow evaluation rollback and reinstall
@@ -108,6 +110,7 @@ jobs:
       - name: Rollback, regression without GMAIL-IA, and reinstall
         run: |
           set -euo pipefail
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-05/rollback.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-04/rollback.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03f/rollback.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01e/rollback.sql
@@ -117,6 +120,7 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$MIGRATION"
           psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$ALERTS_MIGRATION"
           psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$SYNC_MIGRATION"
+          psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$FILTER_MIGRATION"
       - name: Existing Gmail concurrency regressions
         run: |
           set -euo pipefail
@@ -170,6 +174,7 @@ jobs:
           mv "$SHADOW_MIGRATION" /tmp/gmail-ia-shadow.sql
           mv "$ALERTS_MIGRATION" /tmp/gmail-ia-alerts.sql
           mv "$SYNC_MIGRATION" /tmp/gmail-ia-sync.sql
+          mv "$FILTER_MIGRATION" /tmp/gmail-ia-filter.sql
           git fetch --depth=1 origin "$HIST01_SHA"
           git show "$HIST01_SHA:$HIST01" >"$HIST01"
           grep -q 'CREATE TABLE public.commercial_quote_line_reviews' "$HIST01"
@@ -189,6 +194,7 @@ jobs:
           cp /tmp/gmail-ia-shadow.sql "$SHADOW_MIGRATION"
           cp /tmp/gmail-ia-alerts.sql "$ALERTS_MIGRATION"
           cp /tmp/gmail-ia-sync.sql "$SYNC_MIGRATION"
+          cp /tmp/gmail-ia-filter.sql "$FILTER_MIGRATION"
           supabase migration up --local
           psql "$DB" -Atc "select to_jsonb(o) from public.romax_opportunities o order by id" | diff /tmp/before.txt -
           test "$(psql "$DB" -Atc "select count(*) from public.romax_gmail_ai_settings")" = 0
@@ -201,6 +207,7 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03a/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03f/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-04/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-05/test.sql
           bash supabase/qa/gmail-ia-01c/concurrency.sh
           bash supabase/qa/gmail-ia-03f/concurrency.sh
       - if: always()
@@ -223,6 +230,7 @@ jobs:
           mv "$SHADOW_MIGRATION" /tmp/gmail-ia-shadow.sql
           mv "$ALERTS_MIGRATION" /tmp/gmail-ia-alerts.sql
           mv "$SYNC_MIGRATION" /tmp/gmail-ia-sync.sql
+          mv "$FILTER_MIGRATION" /tmp/gmail-ia-filter.sql
           test ! -f supabase/.temp/project-ref
           supabase start
       - name: Preflight, install the shadow migration alone, postcheck

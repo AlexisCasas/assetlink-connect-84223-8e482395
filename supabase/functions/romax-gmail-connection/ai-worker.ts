@@ -63,6 +63,11 @@ function engineDeps(db: Db, gmail: GmailReader, classifier: Classifier, job: Job
       const data = unwrap(await db.rpc("romax_gmail_ai_match", { p_org: job.organizationId, p_thread: job.threadId, p_refs: references }));
       return (data as { status: "none" | "unique" | "conflict" }).status;
     },
+    async senderFeedback(_job, sender) {
+      const { data, error } = await db.rpc("romax_gmail_ai_sender_feedback", { p_org: job.organizationId, p_sender: sender });
+      if (error) throw new Error("sender feedback failed");
+      return data === "commercial" || data === "noncommercial" ? data : "none";
+    },
     async autoEnabled(organizationId) {
       const data = unwrap(await db.from("romax_gmail_ai_settings").select("auto_actions_enabled").eq("organization_id", organizationId).maybeSingle());
       return (data as { auto_actions_enabled?: boolean } | null)?.auto_actions_enabled === true;

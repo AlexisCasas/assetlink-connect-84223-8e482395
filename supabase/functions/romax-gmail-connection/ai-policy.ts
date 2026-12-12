@@ -57,7 +57,7 @@ export function decide(raw: unknown, ctx: Context): Decision {
       result.intent === "operational" || result.intent === "quoted") {
     if (ctx.verifiedCommercialEvidence || (result.intent === "quoted" && ctx.match !== "unique"))
       return { action: "alert", reason: "commercial_conflict_or_unmatched_quote" };
-    if (ctx.verifiedNonCommercialEvidence && (result.intent !== "promotion" || ctx.confirmedMarketing))
+    if (ctx.verifiedNonCommercialEvidence)
       return { action: "exclude", reason: "verified_noncommercial" };
     return { action: "alert", reason: "unverified_exclusion" };
   }

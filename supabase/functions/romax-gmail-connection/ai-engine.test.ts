@@ -12,6 +12,7 @@ type Setup = {
   labels?: string[]; listUnsubscribe?: boolean; match?: "none" | "unique" | "conflict"; auto?: boolean;
   complete?: boolean; classify?: Deps["classify"]; loadFails?: boolean; applyFailures?: number;
   sender?: "authenticated" | "failed" | "unknown" | "unverified";
+  feedback?: "commercial" | "noncommercial" | "none";
 };
 
 async function run(s: Setup) {
@@ -31,6 +32,7 @@ async function run(s: Setup) {
     }),
     match: () => Promise.resolve(s.match ?? "none"),
     autoEnabled: () => Promise.resolve(s.auto ?? true),
+    senderFeedback: () => Promise.resolve(s.feedback ?? "none"),
     apply: (_job, payload) => {
       sent.push(payload);
       if (failures-- > 0) return Promise.reject(new Error("write failed"));
@@ -114,4 +116,43 @@ Deno.test("quoted history does not leak references into a reply", async () => {
 });
 Deno.test("reference extraction is canonical", () => {
   equal(extractReferences("sc 10001, SC-10001, SC10002-2026 y rmx 2026 015"), ["SC-10001", "SC-10002-2026", "RMX-2026-015"]);
+});
+
+// ---- GMAIL-IA-05: the three destinations
+const request = (name: string, s: Setup) => t("05 request: " + name, s, "create:verified_new_request");
+request("we are quoting", { body: "Buenos días, estamos cotizando el pintado de la fachada." });
+request("subject Cotizacion -", { subject: "Cotización - Sede Norte", body: "Adjuntamos el detalle de los trabajos." });
+request("technical visit", { body: "Quisiéramos coordinar una visita técnica a la tienda." });
+request("maintenance need", { body: "Se requiere con urgencia el mantenimiento de la cisterna." });
+
+t("05 excluded: newsletter", { from: "news@vendor.example", body: "Conozca las novedades del mes.", intent: "promotion", listUnsubscribe: true }, "exclude:verified_noncommercial");
+t("05 excluded: supplier offer", { from: "ventas@proveedor.example", body: "Somos proveedores de uniformes y le ofrecemos nuestro catálogo.", intent: "promotion" }, "exclude:verified_noncommercial");
+t("05 excluded: automatic notification", { from: "Banco <no-reply@banco.example>", body: "Se registró un abono en su cuenta.", intent: "other" }, "exclude:verified_noncommercial");
+t("05 excluded: sender people dismissed", { from: "info@boletin.example", body: "Edición semanal.", intent: "other", feedback: "noncommercial" }, "exclude:verified_noncommercial");
+
+t("05 to a person: no corroboration", { body: "Les comparto las fotos del evento.", intent: "other" }, "alert:unverified_exclusion");
+t("05 to a person: promotion label alone", { body: "Conozca las novedades.", intent: "promotion", labels: ["CATEGORY_PROMOTIONS"] }, "alert:unverified_exclusion");
+t("05 to a person: offer that also asks", { body: "Somos proveedores y le ofrecemos apoyo; además solicitamos cotización de pintado.", intent: "promotion" }, "alert:commercial_conflict_or_unmatched_quote");
+t("05 to a person: known commercial sender", { from: "news@cliente.example", body: "Novedades del mes.", intent: "other", listUnsubscribe: true, feedback: "commercial" }, "alert:unverified_exclusion");
+t("05 to a person: own message called publicity", { from: "ventas@romaxfm.com", body: "Le ofrecemos nuestros servicios.", intent: "promotion" }, "alert:internal_sender");
+t("05 to a person: dismissed sender that now asks", { body: "Solicitamos cotización de pintado.", intent: "quote_request", listUnsubscribe: true, feedback: "noncommercial" }, "create:verified_new_request");
+
+Deno.test("05 the model learns who sent each message and whether a machine did", async () => {
+  let seen: unknown;
+  await run({
+    from: "no-reply@portal.example", body: "Solicitamos cotización.",
+    classify: (messages) => {
+      seen = messages.map((m) => [m.direction, m.automatic]);
+      return Promise.resolve({ version: "1", intent: "quote_request", reason: "x", evidence: [{ messageId: "m1", excerpt: "Solicitamos" }] });
+    },
+  });
+  equal(seen, [["received", true]]);
+  await run({
+    body: "Adjuntamos.", labels: ["SENT"],
+    classify: (messages) => {
+      seen = messages.map((m) => [m.direction, m.automatic]);
+      return Promise.resolve(null);
+    },
+  });
+  equal(seen, [["sent", false]]);
 });
