@@ -17,4 +17,4 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m unittest discover -s scripts/qa -p 'test_romax_eco00a_match.py' -v
+      - run: python -m unittest discover -s scripts/qa -p 'test_romax_eco00a_*.py' -v
