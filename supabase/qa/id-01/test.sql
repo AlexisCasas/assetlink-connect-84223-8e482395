@@ -124,7 +124,7 @@ end $$;
 
 -- Worker-role inserts exercise the real trigger, not a direct private function call.
 set local role service_role;
-do $
+do $$
 declare v uuid; r public.romax_opportunities%rowtype; a jsonb;
 begin
   v:=pg_temp.opp('ana@andina.example','Automatic exact contact');
