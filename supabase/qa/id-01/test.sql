@@ -33,8 +33,8 @@ returns uuid language plpgsql as $$
 declare v uuid:=gen_random_uuid();
 begin
   insert into public.romax_opportunities(id,organization_id,source_system,source_thread_id,source_message_id,
-    sender_email,subject,classification_reason)
-  values(v,'1d000000-0000-4000-8000-00000000000a','gmail','t-'||v,'m-'||v,p_sender,p_subject,p_reason);
+    sender_email,subject,classification_reason,created_by)
+  values(v,'1d000000-0000-4000-8000-00000000000a','gmail','t-'||v,'m-'||v,p_sender,p_subject,p_reason,null);
   return v;
 end $$;
 -- p_expect is "status|method|client|site|contact" with the last two hex digits of each id.
@@ -124,6 +124,7 @@ end $$;
 
 -- Worker-role inserts exercise the real trigger, not a direct private function call.
 set local role service_role;
+select set_config('request.jwt.claims','{"role":"service_role"}',true);
 do $worker_qa$
 declare v uuid; r public.romax_opportunities%rowtype;
 begin
@@ -133,7 +134,7 @@ begin
     or r.commercial_site_id is distinct from '1d000000-0000-4000-8000-0000000000d1'::uuid
     or r.commercial_contact_id is distinct from '1d000000-0000-4000-8000-0000000000e1'::uuid
     or r.suggested_match->>'assignment' is distinct from 'automatic'
-    or r.suggested_match->>'assigned_at' is null then raise exception 'verified automatic exact association failed'; end if;
+    or r.suggested_match->>'assigned_at' is null then raise exception 'verified automatic exact association failed: status=%, creator=%, role=%, match=%', r.match_status,r.created_by,current_setting('role',true),r.suggested_match; end if;
   v:=pg_temp.opp('nuevo@pacifico.example','Automatic domain');
   select * into strict r from public.romax_opportunities where id=v;
   if r.commercial_client_id is distinct from '1d000000-0000-4000-8000-0000000000c2'::uuid
