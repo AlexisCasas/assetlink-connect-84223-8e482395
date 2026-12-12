@@ -9,6 +9,8 @@ on:
       - 'src/components/provider/ShadowEvaluationPanel.tsx'
       - 'src/components/provider/shadowEvaluation.ts'
       - 'src/components/provider/OpportunitiesView.tsx'
+      - 'src/components/provider/AiAlertsPanel.tsx'
+      - 'src/components/provider/aiAlerts.ts'
       - 'tests/romax-shadow-evaluation.test.ts'
       - 'tests/ui/**'
       - 'src/components/provider/useConfirmDialog.tsx'
@@ -26,6 +28,7 @@ env:
   DB: postgresql://postgres:postgres@127.0.0.1:54322/postgres
   MIGRATION: supabase/migrations/20261211190000_romax_gmail_ia_foundation.sql
   SHADOW_MIGRATION: supabase/migrations/20261211170904_romax_ai_shadow_evaluation.sql
+  ALERTS_MIGRATION: supabase/migrations/20261212120000_romax_commercial_alert_resolution.sql
 jobs:
   engine:
     runs-on: ubuntu-latest
@@ -88,6 +91,7 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01d/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01f/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-02a/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03f/test.sql
       - name: Shadow evaluation permissions, blind labelling, budget and retention
         run: psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03a/test.sql
       - name: Shadow evaluation rollback and reinstall
@@ -100,11 +104,13 @@ jobs:
       - name: Rollback, regression without GMAIL-IA, and reinstall
         run: |
           set -euo pipefail
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03f/rollback.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01e/rollback.sql
           test "$(psql "$DB" -Atc "select count(*) from pg_class where relname like 'romax_gmail_ai%'")" = 0
           test "$(psql "$DB" -Atc "select count(*) from pg_proc where proname like 'romax_gmail_ai%'")" = 0
           supabase test db
           psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$MIGRATION"
+          psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$ALERTS_MIGRATION"
       - name: Existing Gmail concurrency regressions
         run: |
           set -euo pipefail
@@ -112,6 +118,8 @@ jobs:
           bash scripts/qa/romax_sol2_concurrency.sh
       - name: Action engine concurrency
         run: bash supabase/qa/gmail-ia-01c/concurrency.sh
+      - name: Two people resolving the same alert
+        run: bash supabase/qa/gmail-ia-03f/concurrency.sh
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.4.5
@@ -123,6 +131,10 @@ jobs:
         run: |
           if psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03a/rollback.sql; then exit 1; fi
           test "$(psql "$DB" -Atc "select count(*)>0 from public.romax_ai_shadow_labels")" = t
+      - name: Rollback refuses to destroy human resolutions
+        run: |
+          if psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03f/rollback.sql; then exit 1; fi
+          test "$(psql "$DB" -Atc "select count(*)>0 from public.romax_gmail_ai_alert_resolutions")" = t
       - name: Rollback refuses to destroy recorded decisions
         run: |
           if psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01e/rollback.sql; then exit 1; fi
@@ -148,6 +160,7 @@ jobs:
           set -euo pipefail
           mv "$MIGRATION" /tmp/gmail-ia.sql
           mv "$SHADOW_MIGRATION" /tmp/gmail-ia-shadow.sql
+          mv "$ALERTS_MIGRATION" /tmp/gmail-ia-alerts.sql
           git fetch --depth=1 origin "$HIST01_SHA"
           git show "$HIST01_SHA:$HIST01" >"$HIST01"
           grep -q 'CREATE TABLE public.commercial_quote_line_reviews' "$HIST01"
@@ -165,6 +178,7 @@ jobs:
           set -euo pipefail
           cp /tmp/gmail-ia.sql "$MIGRATION"
           cp /tmp/gmail-ia-shadow.sql "$SHADOW_MIGRATION"
+          cp /tmp/gmail-ia-alerts.sql "$ALERTS_MIGRATION"
           supabase migration up --local
           psql "$DB" -Atc "select to_jsonb(o) from public.romax_opportunities o order by id" | diff /tmp/before.txt -
           test "$(psql "$DB" -Atc "select count(*) from public.romax_gmail_ai_settings")" = 0
@@ -175,7 +189,9 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01f/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-02a/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03a/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03f/test.sql
           bash supabase/qa/gmail-ia-01c/concurrency.sh
+          bash supabase/qa/gmail-ia-03f/concurrency.sh
       - if: always()
         run: supabase stop --no-backup
   shadow-only-install:
@@ -194,6 +210,7 @@ jobs:
           set -euo pipefail
           mv "$MIGRATION" /tmp/gmail-ia.sql
           mv "$SHADOW_MIGRATION" /tmp/gmail-ia-shadow.sql
+          mv "$ALERTS_MIGRATION" /tmp/gmail-ia-alerts.sql
           test ! -f supabase/.temp/project-ref
           supabase start
       - name: Preflight, install the shadow migration alone, postcheck
@@ -235,10 +252,10 @@ jobs:
         run: |
           npx tsc --noEmit -p tsconfig.app.json >/tmp/tsc.log 2>&1 || true
           cat /tmp/tsc.log
-          if grep -E 'ShadowEvaluationPanel|shadowEvaluation|useConfirmDialog|OpportunitiesView' /tmp/tsc.log; then exit 1; fi
+          if grep -E 'ShadowEvaluationPanel|shadowEvaluation|useConfirmDialog|OpportunitiesView|AiAlertsPanel|aiAlerts' /tmp/tsc.log; then exit 1; fi
       - name: Lint the new files
-        run: npx eslint src/components/provider/ShadowEvaluationPanel.tsx src/components/provider/shadowEvaluation.ts src/components/provider/useConfirmDialog.tsx
+        run: npx eslint src/components/provider/ShadowEvaluationPanel.tsx src/components/provider/shadowEvaluation.ts src/components/provider/useConfirmDialog.tsx src/components/provider/AiAlertsPanel.tsx src/components/provider/aiAlerts.ts
       - name: Production build, with the screen off and on
         run: |
           npm run build
-          VITE_ROMAX_AI_EVALUATION_ENABLED=true npm run build
+          VITE_ROMAX_AI_EVALUATION_ENABLED=true VITE_ROMAX_AI_ALERTS_ENABLED=true npm run build
