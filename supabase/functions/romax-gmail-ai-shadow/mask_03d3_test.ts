@@ -43,3 +43,17 @@ Deno.test("03D3 learns names from a participant header too", () => {
   const people = participants([{ from: "Xiomara Quillahuaman <xq@cliente.example>", body: "" }]);
   if (maskText("Gracias, Quillahuaman.", people).includes("Quillahuaman")) throw new Error("participant name leaked");
 });
+
+Deno.test("03D4 hides a name that wraps onto the next line inside a header", () => {
+  const header = "Cc: Ilsa Torrealba <ilsa@example.test>, Orlena\nValdivia <orlena@example.test>, Tamsin Peralta <tamsin@example.test>";
+  const out = maskText(header);
+  for (const secret of ["Orlena", "Valdivia", "Ilsa", "Torrealba", "Tamsin", "Peralta"]) {
+    if (out.includes(secret)) throw new Error(`leak of ${secret}: ${JSON.stringify(out)}`);
+  }
+  hides("Para: Orlena\nValdivia <orlena@example.test>", "Valdivia");
+});
+
+Deno.test("03D4 keeps wrapped areas and companies", () => {
+  same("Gerente Plaza Vea\nPiura <[correo]>");
+  same("Atencion: Area\nComercial <[correo]>");
+});
