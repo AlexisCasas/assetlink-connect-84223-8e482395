@@ -107,7 +107,7 @@ Conteos en Cloud el 11/12/2026:
 - **Dependencias:** aceptar o mejorar el enmascarado (hoy no oculta nombres).
 - **Aceptación:** recall ≥ 95 %, precisión ≥ 85 %, ninguna solicitud real descartada, ≥ 98 % de respuestas válidas, evaluación ≤ USD 2.
 - **Incrementos:** `GMAIL-IA-03C` (instalar sombra, completado), `03D` (piloto), `03E` (evaluación).
-- **Estado 03D (12/12/2026):** piloto de 30 correos con 30 etiquetas humanas, 0 predicciones y 0 gasto. QA de privacidad del contenido: 0/30 correos con datos personales visibles (v7). Confirmación en pantalla 15/30; Gemini sin ejecutar: faltan las confirmaciones con alerta, facturación, alcance y autorización expresa (`docs/ROMAX_GMAIL_IA_03D3.md`, secciones 6 y 7).
+- **Estado 03D (12/12/2026):** piloto de 30 correos con 30 etiquetas humanas, 0 predicciones y 0 gasto. Privacidad confirmada 30/30, facturación y alcance confirmados. 03D.6 retira el contenido técnico antes del envío (pendiente de fusión y despliegue). **Obligatorio antes de 03E:** límites diario y mensual en modo sombra (`docs/ROMAX_GMAIL_IA_03D3.md`, sección 8).
 
 ### 6.3 Creación de oportunidades y vinculación de seguimientos
 

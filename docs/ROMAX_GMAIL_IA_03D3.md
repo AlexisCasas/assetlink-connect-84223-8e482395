@@ -90,3 +90,25 @@ Residuos observados que no identifican a nadie: una inicial suelta en una firma,
   2. Confirmar facturación activa de Gemini y alcance autorizado por ROMAX.
   3. Autorización expresa para activar `ROMAX_AI_SHADOW_SEND_ENABLED` y ejecutar.
   4. Fijar `ROMAX_AI_SMOKE_ENABLED=false`.
+
+## 8. Exclusión de contenido técnico (03D.6, 12/12/2026)
+
+Antes del piloto, las confirmaciones de privacidad se completaron 30/30 en el navegador del propietario, que también confirmó la facturación activa, la autorización de ROMAX y los cuatro interruptores. Quedaba una observación: un correo de rebote (#4) enviaba a la IA cabeceras antispam, firmas, datos de servidores y bloques codificados o cifrados sin valor comercial.
+
+**Corrección:** `omitTechnical` en `mask.ts`, dentro de `maskText`. Pantalla, huella SHA-256 y envío usan la misma función, así que lo revisado es lo que se envía. Cada tramo retirado se marca con `[contenido técnico omitido]`.
+
+| Se retira | Se conserva |
+| --- | --- |
+| Cabeceras de transporte y antispam con sus líneas plegadas | `From`, `To`, `Cc`, `Date`, `Subject` (enmascaradas) |
+| Diagnóstico del servidor y «Generating server» | Estado del rebote (por ejemplo, buzón lleno) |
+| Palabras MIME codificadas, bloques Base64 de tres o más líneas, `data:` y bloques cifrados | Referencias SC/OC/RMX/TK, importes, cantidades, especificaciones, empresas, sedes y códigos sueltos |
+
+Pruebas sintéticas en `technical_03d6_test.ts`, incluidas: lo revisado es igual a lo enviado, una huella antigua se rechaza y con el envío apagado no hay llamada al proveedor. Las pruebas de enmascaramiento de 03D.1 y 03D.3 se añaden a la CI, que no las ejecutaba.
+
+Ensayo de las reglas sobre el texto ya enmascarado de los 30 correos, sin salir del navegador: solo cambia el #4 (de unos 14 400 a 1 700 caracteres, sin bloques opacos). No sustituye al QA posterior al despliegue.
+
+### Presupuesto
+
+El modo sombra solo impone el acumulado de USD 2; los límites diario (USD 1) y mensual (USD 10) no se aplican. Con los precios documentados (USD 0.25 y 1.50 por millón) y el máximo de entrada, 30 correos con un reintento cada uno quedan por debajo de USD 0.25. La estimación depende de que los secretos de precio tengan esos valores; el consumo se vigila durante la ejecución.
+
+**Obligatorio antes de 03E (300 correos):** aplicar los límites diario y mensual también en modo sombra.

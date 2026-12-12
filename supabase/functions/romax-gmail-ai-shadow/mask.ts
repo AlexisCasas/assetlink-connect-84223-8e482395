@@ -225,11 +225,77 @@ export function cleanShadowText(text: string): string {
     .replace(/\n{4,}/g, "\n\n\n");
 }
 
+// GMAIL-IA-03D.6: machine content (bounce diagnostics, transport headers, encoded or encrypted
+// blocks) has no commercial meaning and nobody can review it, so it never leaves the mailbox.
+// Only recognised structures are removed: a code or a long line on its own stays.
+export const OMITTED = "[contenido técnico omitido]";
+const TECHNICAL_HEADER =
+  /^(?:(?:ARC-[\w-]+|DKIM-Signature|X-(?:Google|Gm|MS|Microsoft|Forefront|EOP|Received|Originating)[\w-]*|Received-SPF|Authentication-Results|MIME-Version|Message-ID|Content-Transfer-Encoding|Return-Path):|Received:[ \t]*(?:from|by)[ \t]|Content-Type:[ \t]*[\w.+-]+\/[\w.+-]+)/i;
+/** A folded header value that lost its indentation: one long token, or "k=value;" pairs. */
+const OPAQUE_CONTINUATION = /^(?:[A-Za-z0-9+\/=]{40,}|(?:[a-z]{1,3}=\S+;?[ \t]*)+)$/;
+const BASE64_LINE = /^[ \t]*[A-Za-z0-9+\/]{60,}={0,2}[ \t]*$/;
+const mixed = (value: string) => /[a-z]/.test(value) && /[A-Z]/.test(value) && /\d/.test(value);
+
+/** Transport headers and their folded lines. From, To, Cc, Date and Subject are kept and masked. */
+function omitHeaders(lines: string[]): string[] {
+  const out: string[] = [];
+  let technical = false;
+  for (const line of lines) {
+    if (TECHNICAL_HEADER.test(line)) technical = true;
+    else if (!technical || !line.trim() || !(/^[ \t]/.test(line) || OPAQUE_CONTINUATION.test(line))) technical = false;
+    out.push(technical ? OMITTED : line);
+  }
+  return out;
+}
+
+/** MIME bodies pasted as text: three or more full base64 lines in a row, or one very long one. */
+function omitEncodedBlocks(lines: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < lines.length;) {
+    let end = i;
+    while (end < lines.length && BASE64_LINE.test(lines[end])) end++;
+    const block = lines.slice(i, end).join("").replace(/\s/g, "");
+    if (end > i && mixed(block) && (end - i >= 3 || block.length >= 200)) {
+      // The last line of a block is usually shorter and padded.
+      if (end < lines.length && /^[ \t]*[A-Za-z0-9+\/]+={1,2}[ \t]*$/.test(lines[end])) end++;
+      out.push(OMITTED);
+      i = end;
+    } else out.push(lines[i++]);
+  }
+  return out;
+}
+
+export function omitTechnical(text: string): string {
+  const inline = text
+    .replace(/-----BEGIN ([A-Z0-9 ]*(?:PGP|PKCS7|ENCRYPTED|CERTIFICATE|SIGNATURE)[A-Z0-9 ]*)-----[\s\S]*?-----END \1-----/g, OMITTED)
+    .replace(/\[BeginDiagnosticData\][\s\S]*?(?:\[EndDiagnosticData\]|(?=\n[ \t]*\n)|$)/g, OMITTED)
+    // A bounce keeps its status ("554 5.2.2 mailbox full"), not the server's internal trace.
+    .replace(/^([ \t]*Remote server returned '\d{3}[^;'\n]{0,160});.*$/gim, `$1; ${OMITTED}'`)
+    .replace(/^[ \t]*Generating server:.*$/gim, OMITTED)
+    .replace(/data:[\w.+\/-]+;base64,[A-Za-z0-9+\/=]{40,}/gi, OMITTED)
+    // MIME encoded words are opaque to the masking rules, so a name inside one would pass.
+    .replace(/(?:=\?[\w.-]+\?[BQ]\?[^\s?]*\?=[ \t]*)+/gi, OMITTED);
+  const out: string[] = [];
+  for (const line of omitEncodedBlocks(omitHeaders(inline.split("\n")))) {
+    // One marker stands for a whole run.
+    if (line === OMITTED) {
+      let last = out.length - 1;
+      while (last >= 0 && !out[last].trim()) last--;
+      if (out[last] === OMITTED) {
+        out.length = last + 1;
+        continue;
+      }
+    }
+    out.push(line);
+  }
+  return out.join("\n");
+}
+
 const NOBODY: People = { names: new Set(), companies: new Set() };
 
 export function maskText(text: string, people: People = NOBODY): string {
   const references: string[] = [];
-  const protectedText = cleanShadowText(text).replace(/\b(?:SC|OC|RMX|TK)[- ]\d+(?:-\d+){1,4}\b/gi, (ref) => {
+  const protectedText = cleanShadowText(omitTechnical(text)).replace(/\b(?:SC|OC|RMX|TK)[- ]\d+(?:-\d+){1,4}\b/gi, (ref) => {
     references.push(ref);
     return "\uE000" + (references.length - 1).toString(36) + "\uE001";
   });
