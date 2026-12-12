@@ -78,7 +78,7 @@ El tope efectivo sigue en USD 1 diario y USD 10 mensual.
 
 ## 7. Orden de activación (cada paso con autorización)
 
-El procedimiento vigente es [GMAIL-IA-ACT](ROMAX_GMAIL_IA_ACT.md). El texto operativo hoy **no** se enmascara.
+El procedimiento vigente es [GMAIL-IA-ACT](ROMAX_GMAIL_IA_ACT.md). El worker instalado **no** enmascara; ver `ACT-03a`.
 
 1. Aplicar en Cloud `20261212200000` **antes** de desplegar el worker de esta versión.
 2. Seguir `docs/ROMAX_GMAIL_IA_04.md` (secretos, despliegue sin verificación de JWT, `sync_enabled`, programación).

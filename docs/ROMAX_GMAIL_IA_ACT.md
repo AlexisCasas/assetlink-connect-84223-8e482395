@@ -129,20 +129,13 @@ ejecuciones seguidas fallidas; `gap_detected_at` con fecha; encolados que supera
 
 ### Condiciones previas (bloqueantes)
 
-**A. Enmascarado operativo. Hoy no existe.** El piloto enviaba a Gemini texto enmascarado
-(`romax-gmail-ai-shadow/mask.ts`). El worker operativo envía **asunto y cuerpo sin enmascarar** (hasta 12 mensajes de la
-conversación y 24 000 caracteres; sin adjuntos). El plan maestro exige mantener el enmascarado.
+**A. Enmascarado operativo (`ACT-03a`, PR #189).** El worker instalado (`2761b85`) envía **asunto y cuerpo sin
+enmascarar**: no se puede encender la clasificación con él. Requiere: #189 fusionado con autorización y el worker
+redesplegado fijado a ese commit, comprobando la versión de prompt `gmail-ia-act03a-1` en la primera decisión.
 
-| Protección | Piloto | Operativo hoy |
-| --- | --- | --- |
-| Nombres, correos, teléfonos, documentos, cuentas, enlaces | Ocultos por reglas | **Se envían** |
-| Revisión humana antes de enviar | 30 de 30 | No hay |
-| Autorización de ROMAX | Correos del 01/09 al 30/11/2026 | **No cubre correo nuevo** |
-| Condiciones de Google (de pago) | Sin entrenamiento; retención de 55 días por abuso | Igual; no hay retención cero |
-
-Recomendación: incremento `ACT-03a` que aplique el enmascarado al texto que recibe la IA y contra el que se verifica la
-evidencia, manteniendo sobre el original las señales y referencias del servidor. Pruebas sintéticas y redespliegue del
-worker. El enmascarado son reglas: puede dejar pasar nombres.
+El enmascarado son reglas. Límites residuales: nombres poco comunes sin contexto, direcciones sin número, razones
+sociales (se conservan), datos escritos con palabras y formatos no previstos. No hay revisión humana antes del envío,
+como sí la hubo en los 30 correos del piloto. Google conserva lo enviado 55 días; no hay retención cero.
 
 **B. Permiso de ROMAX para el correo nuevo**, registrado con quién, cuándo y este alcance:
 
@@ -155,18 +148,21 @@ El texto real y la firma se guardan fuera del repositorio.
 
 **C. Retención:** hoy alertas y exclusiones no se purgan. ROMAX debe aceptar el plazo o pedir uno.
 
-**D. Cola acumulada en ACT-02.** Recomendado: no clasificarla (ya se atendió a mano). Justo antes de encender:
+**D. Cola acumulada en ACT-02: retener, no cerrar.** No se marca como `done` en bloque: quedaría como atendido lo que
+nadie comprobó. Justo antes de encender se **retiene** (sigue `pending`, el worker no la toma, y se puede liberar):
 
 ```sql
-update public.romax_gmail_ai_queue set state='done'
+update public.romax_gmail_ai_queue set available_at='infinity'
 where organization_id='<organización>' and state in ('pending','retry');
 ```
+
+Se reconcilia después, según §8.
 
 **Requisitos:** A–D resueltos; ACT-02 en PASS; facturación de Gemini activa; `ROMAX_AI_SHADOW_ENABLED=false`.
 
 **Pasos**
 
-1. Aplicar D.
+1. Redesplegar el worker con el commit que incluye `ACT-03a` y aplicar D.
 2. Secreto `ROMAX_AI_ENABLED=true`.
 3. `update public.romax_gmail_ai_settings set classification_enabled=true where organization_id='<organización>';`
 4. Revisar «Por evaluar» y «Excluidos» a diario; resolver todas las alertas.
@@ -188,7 +184,7 @@ Google no se puede retirar.
 
 ## ACT-04 — Acciones comerciales automáticas
 
-**Requisitos:** ACT-03 en PASS; **conformidad escrita de ROMAX**; bandeja sin alertas pendientes (una alerta abierta hace
+**Requisitos:** ACT-03 en PASS; **conformidad escrita de ROMAX**; cola retenida reconciliada (§8); bandeja sin alertas pendientes (una alerta abierta hace
 que los mensajes nuevos de esa conversación sigan yendo a una persona); autorización expresa.
 
 **Pasos**
@@ -228,7 +224,8 @@ r as (select
     count(*) filter (where status in ('failed','abandoned') and started_at > now()-interval '1 hour') as failed_1h
   from public.romax_gmail_ai_runs, o where organization_id=o.id),
 c as (select synced_at, gap_detected_at from public.romax_gmail_ai_cursors, o where organization_id=o.id),
-q as (select count(*) filter (where state in ('pending','retry')) as waiting, count(*) filter (where state='dead') as dead
+q as (select count(*) filter (where state in ('pending','retry') and available_at < 'infinity') as waiting,
+  count(*) filter (where available_at = 'infinity') as held, count(*) filter (where state='dead') as dead
   from public.romax_gmail_ai_queue, o where organization_id=o.id),
 u as (select coalesce(sum(cost_usd),0) as usd_today from public.romax_gmail_ai_usage, o
   where organization_id=o.id and created_at >= date_trunc('day', now() at time zone 'America/Lima') at time zone 'America/Lima')
@@ -241,7 +238,7 @@ select case
     when q.dead > 0 then 'ALERTA: trabajos abandonados'
     when u.usd_today >= 0.8 then 'ALERTA: gasto diario cercano al limite'
     else 'OK' end as estado,
-  r.last_run, c.synced_at, r.failed_1h, q.waiting, q.dead, u.usd_today
+  r.last_run, c.synced_at, r.failed_1h, q.waiting, q.held, q.dead, u.usd_today
 from o cross join s cross join r cross join q cross join u left join c on true;
 ```
 
@@ -265,11 +262,38 @@ y comprobar que el commit en producción es el fusionado. Reactivarlo (quitar es
 El worker tampoco se despliega al fusionar: su punto de entrada está fijado al commit `2761b85` y cada cambio de su código
 requiere redesplegarlo con el nuevo SHA.
 
-## 7. ID-01 en paralelo
+## 7. Desarrollo en paralelo
 
-`ID-01` (identificar cliente, sede y contacto) puede avanzar durante la observación de ACT-02 y ACT-03 porque no cambia
-interruptores ni lo que decide el worker:
+Los periodos de observación **no detienen el desarrollo**: `ID-01` (identificar cliente, sede y contacto) y los módulos
+siguientes avanzan durante ACT-02, ACT-03 y ACT-04 porque no cambian interruptores ni lo que decide el worker:
 
 - rama y PR propios, pruebas sintéticas en CI;
 - solo propone en `suggested_match`; una persona confirma y nunca se crean clientes;
 - sin migración en Cloud ni redespliegue del worker sin autorización, y sin desplegarlo el día en que se encienda una etapa.
+
+## 8. Reconciliación de correos atendidos a mano (`ACT-03b`, diseño; sin construir)
+
+**Objetivo:** que cada correo retenido termine con un resultado, un responsable y una fecha, sin cierres en bloque.
+
+| Resultado | Efecto en la cola | Exige |
+| --- | --- | --- |
+| Atendido, con oportunidad | `done` | Elegir la oportunidad de la misma organización |
+| Atendido, sin oportunidad | `done` | Motivo |
+| No comercial | `done` | Motivo |
+| Pendiente: clasificar | se libera (`available_at=now()`) | Clasificación encendida; pasa por el flujo normal |
+| Sin decidir | sigue retenido | — |
+
+- **Registro:** tabla nueva de solo inserción (organización, elemento de cola, resultado, oportunidad, motivo, usuario,
+  fecha). Una función única escribe el registro y cambia la cola en la misma transacción; roles: propietario,
+  administrador, gerente y cotizador; aislamiento por organización.
+- **Pantalla:** lista de retenidos agrupada por conversación. Remitente, asunto y fecha se leen de Gmail al abrirla (solo
+  metadatos, sin cuerpo ni IA) y no se guardan. Si el correo ya no existe, se muestra así y se cierra con motivo.
+- **Sugerencias, nunca cierres automáticos:** coincidencia exacta de conversación con `source_thread_id` de una
+  oportunidad, o de una referencia en el asunto.
+- **Duplicados:** un correo atendido a mano durante ACT-03 llega como alerta; se vincula a la oportunidad existente, no se
+  crea otra. Antes de ACT-04 el recuento de retenidos debe ser 0.
+- **Control:** `retenidos iniciales = cerrados con registro + liberados + aún retenidos`.
+- **Pruebas:** CI sintético que confirme que un elemento retenido no lo toma `romax_gmail_ai_claim`, permisos,
+  aislamiento y doble resolución simultánea. Necesita migración: autorización aparte para Cloud.
+
+No bloquea ACT-03 (lo retenido puede esperar); sí bloquea ACT-04.
