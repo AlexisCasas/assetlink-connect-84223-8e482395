@@ -44,7 +44,7 @@ begin
 end $$;
 create function pg_temp.alert(p_thread text) returns uuid language sql as
 $$ select id from public.romax_gmail_ai_alerts where organization_id='e3f00000-0000-4000-8000-00000000000a' and thread_id=p_thread order by created_at desc limit 1 $$;
-create function pg_temp.resolve(p_thread text,p_action text,p_intent text,p_opportunity uuid default null,p_reason text default 'Synthetic reason',p_alert uuid default null)
+create function pg_temp.decide_alert(p_thread text,p_action text,p_intent text,p_opportunity uuid default null,p_reason text default 'Synthetic reason',p_alert uuid default null)
 returns jsonb language sql as
 $$ select public.romax_commercial_alert_resolve('e3f00000-0000-4000-8000-00000000000a',coalesce(p_alert,pg_temp.alert(p_thread)),p_action,p_intent,p_reason,p_opportunity) $$;
 create function pg_temp.as_user(p_user text) returns void language sql as
@@ -81,25 +81,25 @@ set local role authenticated;
 do $$ declare a uuid; begin
   select create_alert into a from ids;
   perform pg_temp.as_user('e3f00000-0000-4000-8000-0000000000b1');
-  perform pg_temp.fails(format('select pg_temp.resolve(null,''dismiss'',''spam'',null,''Synthetic reason'',%L)',a),'42501');
+  perform pg_temp.fails(format('select pg_temp.decide_alert(null,''dismiss'',''spam'',null,''Synthetic reason'',%L)',a),'42501');
   perform pg_temp.fails(format('select public.romax_commercial_alert_resolve(''e3f00000-0000-4000-8000-00000000000b'',%L,''dismiss'',''spam'',''Synthetic reason'')',a),'P0002');
   if exists(select 1 from public.romax_gmail_ai_alerts where organization_id='e3f00000-0000-4000-8000-00000000000a') then raise exception 'cross-tenant read'; end if;
   perform pg_temp.as_user('e3f00000-0000-4000-8000-0000000000a3');
-  perform pg_temp.fails(format('select pg_temp.resolve(null,''dismiss'',''spam'',null,''Synthetic reason'',%L)',a),'42501');
+  perform pg_temp.fails(format('select pg_temp.decide_alert(null,''dismiss'',''spam'',null,''Synthetic reason'',%L)',a),'42501');
   perform pg_temp.as_user('e3f00000-0000-4000-8000-0000000000a1');
-  perform pg_temp.fails($q$select pg_temp.resolve('th-create','dismiss','spam',null,'x')$q$,'22023');
-  perform pg_temp.fails($q$select pg_temp.resolve('th-create','create','spam')$q$,'22023');
-  perform pg_temp.fails($q$select pg_temp.resolve('th-create','link','follow_up')$q$,'22023');
-  perform pg_temp.fails($q$select pg_temp.resolve('th-create','link','follow_up','00000000-0000-4000-8000-000000000001')$q$,'22023');
+  perform pg_temp.fails($q$select pg_temp.decide_alert('th-create','dismiss','spam',null,'x')$q$,'22023');
+  perform pg_temp.fails($q$select pg_temp.decide_alert('th-create','create','spam')$q$,'22023');
+  perform pg_temp.fails($q$select pg_temp.decide_alert('th-create','link','follow_up')$q$,'22023');
+  perform pg_temp.fails($q$select pg_temp.decide_alert('th-create','link','follow_up','00000000-0000-4000-8000-000000000001')$q$,'22023');
 end $$;
 
 -- Create, repeat (idempotent) and contradict.
 do $$ declare first jsonb; again jsonb; other jsonb; o uuid; begin
-  first:=pg_temp.resolve('th-create','create','quote_request');
+  first:=pg_temp.decide_alert('th-create','create','quote_request');
   o:=(first->>'opportunity_id')::uuid;
-  again:=pg_temp.resolve('th-create','create','quote_request');
+  again:=pg_temp.decide_alert('th-create','create','quote_request');
   perform pg_temp.as_user('e3f00000-0000-4000-8000-0000000000a2');
-  other:=pg_temp.resolve('th-create','dismiss','spam');
+  other:=pg_temp.decide_alert('th-create','dismiss','spam');
   if first->>'outcome'<>'resolved' or again->>'outcome'<>'unchanged' or (again->>'opportunity_id')::uuid<>o
      or other->>'outcome'<>'already_resolved' then raise exception 'idempotency: % % %',first,again,other; end if;
   if (select count(*) from public.romax_opportunities where source_thread_id='th-create')<>1 then raise exception 'duplicated'; end if;
@@ -108,8 +108,8 @@ do $$ declare first jsonb; again jsonb; other jsonb; o uuid; begin
      and r.original_reason='automation_disabled' and r.corrected_intent='quote_request' and r.reason='Synthetic reason'
      and r.actor_id='e3f00000-0000-4000-8000-0000000000a1' and r.created_at is not null) then raise exception 'audit'; end if;
   -- A quote manager links the follow-up; another one is discarded with its corrected classification.
-  if pg_temp.resolve('th-link','link','adjustment',o)->>'outcome'<>'resolved' then raise exception 'link'; end if;
-  if pg_temp.resolve('th-spam','dismiss','spam')->>'outcome'<>'resolved' then raise exception 'dismiss'; end if;
+  if pg_temp.decide_alert('th-link','link','adjustment',o)->>'outcome'<>'resolved' then raise exception 'link'; end if;
+  if pg_temp.decide_alert('th-spam','dismiss','spam')->>'outcome'<>'resolved' then raise exception 'dismiss'; end if;
   if (select string_agg(status,',' order by thread_id) from public.romax_gmail_ai_alerts)<>'confirmed,linked,dismissed' then raise exception 'statuses'; end if;
   if (select count(*) from public.romax_opportunities)<>1 then raise exception 'unexpected opportunity'; end if;
   if (select count(*) from public.romax_gmail_ai_decisions where action='alert' and intent in ('quote_request','follow_up','promotion'))<>3 then raise exception 'original classification changed'; end if;
