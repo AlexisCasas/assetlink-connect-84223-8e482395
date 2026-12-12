@@ -55,6 +55,7 @@ jobs:
         run: |
           deno check --node-modules-dir=none supabase/functions/romax-gmail-ai-shadow/index.ts supabase/qa/gmail-ia-03a/e2e.test.ts
           deno test --no-config supabase/functions/romax-gmail-connection/ai-sender-auth.test.ts supabase/functions/romax-gmail-ai-shadow/shadow.test.ts
+          deno test --no-config --node-modules-dir=none supabase/functions/romax-gmail-ai-shadow/mask_03d1_test.ts supabase/functions/romax-gmail-ai-shadow/mask_03d3_test.ts supabase/functions/romax-gmail-ai-shadow/technical_03d6_test.ts
       - name: Existing classifier and manual import regression
         run: deno test --node-modules-dir=none supabase/functions/romax-gmail-connection/preview.test.ts supabase/functions/romax-gmail-connection/import.test.ts supabase/functions/romax-gmail-connection/handler.test.ts
   clean-install:

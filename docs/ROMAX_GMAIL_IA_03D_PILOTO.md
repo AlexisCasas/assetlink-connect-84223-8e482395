@@ -84,6 +84,8 @@ El piloto no da veredicto: sirve para ajustar las instrucciones.
 
 ## 7. Resultados
 
+Antes de ejecutar: ver [03D.3, sección 8](ROMAX_GMAIL_IA_03D3.md) (contenido técnico y presupuesto).
+
 Pendiente de ejecución. Se completará con cifras agregadas, sin contenido de correos.
 
 | Medida | Gemini | Reglas |
