@@ -3,7 +3,7 @@
 // or the work queue, because no database client is ever passed in.
 import { ClassifierPause, type Payload, processJob, type SourceMessage } from "../romax-gmail-connection/ai-engine.ts";
 import type { Category } from "../romax-gmail-connection/preview.ts";
-import { maskText, participants } from "./mask.ts";
+import { maskMessages, maskText } from "./mask.ts";
 import { rulesCategory } from "./sample.ts";
 
 export { PROMPT_VERSION } from "../romax-gmail-connection/ai-provider.ts";
@@ -28,11 +28,7 @@ export type Outcome =
 
 /** Names are learned from the whole conversation, so a signature in one message hides the greeting in another. */
 export function maskThread(thread: Thread): Thread {
-  const people = participants(thread.messages);
-  return {
-    complete: thread.complete,
-    messages: thread.messages.map((m) => ({ ...m, subject: maskText(m.subject, people), body: maskText(m.body, people) })),
-  };
+  return { complete: thread.complete, messages: maskMessages(thread.messages) };
 }
 
 export async function shadowClassify(input: {

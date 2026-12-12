@@ -26,9 +26,10 @@ async function run(s: Setup) {
   const deps: Deps = {
     classifierVersion: "mock-1",
     loadThread: () => s.loadFails ? Promise.reject(new Error("gmail down")) : Promise.resolve({ messages: [message], complete: s.complete ?? true }),
-    classify: s.classify ?? (() => {
+    classify: s.classify ?? ((received) => {
       classifierCalls++;
-      return Promise.resolve({ version: "1", intent: s.intent ?? "quote_request", reason: "synthetic", evidence: [{ messageId: "m1", excerpt: s.excerpt ?? s.body.slice(0, 40) }] });
+      const quoted = received[0].text.slice(received[0].text.indexOf("\n") + 1).slice(0, 40);
+      return Promise.resolve({ version: "1", intent: s.intent ?? "quote_request", reason: "synthetic", evidence: [{ messageId: "m1", excerpt: s.excerpt ?? quoted }] });
     }),
     match: () => Promise.resolve(s.match ?? "none"),
     autoEnabled: () => Promise.resolve(s.auto ?? true),

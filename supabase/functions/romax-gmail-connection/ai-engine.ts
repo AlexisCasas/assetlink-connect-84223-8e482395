@@ -1,8 +1,10 @@
 // GMAIL-IA-01C: commercial action engine. Not imported by index.ts; no provider or network access.
 // Builds the server-side context, asks the IA-01A policy, and hands ONE decision to the
 // transactional RPC romax_gmail_ai_apply, which re-checks it and can only make it more conservative.
+// ACT-03a: the classifier only ever receives masked text; server signals use the original.
 import { type Classification, type Context, decide, parseClassification } from "./ai-policy.ts";
 import type { SenderAuth } from "./ai-sender-auth.ts";
+import { maskMessages } from "../romax-gmail-ai-shadow/mask.ts";
 
 export type SourceMessage = {
   id: string; from: string; subject: string; body: string; receivedAt: string;
@@ -31,7 +33,7 @@ export class ClassifierPause extends Error {
 /** What people already decided about this exact sender, inside this organization only. */
 export type SenderFeedback = "commercial" | "noncommercial" | "none";
 export type ApplyResult = { outcome: "applied" | "retry" | "noop" | "lease_lost"; action?: string; reason?: string };
-/** What the model receives: text plus two server-derived facts about each message. */
+/** What the model receives: masked text plus two server-derived facts about each message. */
 export type ThreadText = { id: string; text: string; direction: "received" | "sent"; automatic: boolean };
 export type Deps = {
   classifierVersion: string;
@@ -175,12 +177,19 @@ export async function processJob(job: Job, deps: Deps): Promise<ApplyResult | { 
   if (target.labels.includes("SPAM")) return send("exclude", "confirmed_spam", null);
   if (isRecall(target)) return send("alert", "recall_notice", null);
 
-  const texts: ThreadText[] = thread.messages.map((m) => ({
-    id: m.id,
-    text: `${m.subject}\n${m.body}`,
-    direction: m.labels.includes("SENT") || isInternal(m.from) ? "sent" : "received",
-    automatic: m.listUnsubscribe || isAutomaticSender(m.from),
-  }));
+  // No fallback to the original: if masking fails nothing is sent, and after the last attempt a
+  // person gets an alert. The error is not propagated because it could quote the mail.
+  let texts: ThreadText[];
+  try {
+    texts = maskMessages(thread.messages).map((m) => ({
+      id: m.id,
+      text: `${m.subject}\n${m.body}`,
+      direction: m.labels.includes("SENT") || isInternal(m.from) ? "sent" : "received",
+      automatic: m.listUnsubscribe || isAutomaticSender(m.from),
+    }));
+  } catch {
+    return retry("internal");
+  }
   let raw: unknown;
   try {
     raw = await deps.classify(texts, target.id);
