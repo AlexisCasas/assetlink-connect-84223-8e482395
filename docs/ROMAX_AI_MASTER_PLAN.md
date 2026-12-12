@@ -63,7 +63,7 @@ flowchart TD
 | # | Componente | Estado | Lo principal que falta |
 |---|---|---|---|
 | 1 | Sincronización cada 5 minutos | 🟡 Construido, sin desplegar | Despliegue del worker y programación |
-| 2 | Clasificación con Gemini | 🟡 Modo sombra instalado y apagado, sin medir | Piloto y evaluación con correos reales |
+| 2 | Clasificación con Gemini | 🟡 Piloto de 30 completado; IA operativa apagada | Activación con supervisión humana |
 | 3 | Oportunidades y seguimientos | 🟡 Motor construido | Pantalla de alertas; aplicar migración |
 | 4 | Clientes, sedes y contactos | 🟡 Directorio operativo | Identificación automática |
 | 5 | Documentos | 🟡 Lectores y revisión construidos | Entorno que ejecute los lectores; interpretación con IA |
@@ -101,13 +101,15 @@ Conteos en Cloud el 11/12/2026:
 ### 6.2 Clasificación inteligente con Gemini
 
 - **Existe:** adaptador independiente del proveedor (`ai-provider.ts`, `ai-gemini.ts`); política determinista (`ai-policy.ts`); verificación SPF/DKIM/DMARC (`ai-sender-auth.ts`); presupuesto y consumo (`romax_gmail_ai_usage`); evaluación en modo sombra con etiquetado a ciegas (`romax-gmail-ai-shadow`, tablas `romax_ai_shadow_*`, pestaña «Evaluación IA»); clasificador por reglas anterior (`preview.ts`) como comparación.
-- **Falta:** activar el modo sombra (instalado y apagado desde el 11/12/2026); piloto de 30 y evaluación de 300 correos reales; usar los ejemplos validados en las instrucciones.
+- **Falta:** activar la clasificación operativa con supervisión humana y usar las correcciones del personal para ajustar las instrucciones.
 - **Gemini:** modelo 3.1 Flash-Lite, salida estructurada, texto enmascarado, sin herramientas ni acciones.
 - **Reglas:** la IA devuelve una intención con evidencia; la política decide. Respuesta inválida o remitente dudoso → persona.
 - **Dependencias:** aceptar o mejorar el enmascarado (hoy no oculta nombres).
-- **Aceptación:** recall ≥ 95 %, precisión ≥ 85 %, ninguna solicitud real descartada, ≥ 98 % de respuestas válidas, evaluación ≤ USD 2.
-- **Incrementos:** `GMAIL-IA-03C` (instalar sombra, completado), `03D` (piloto), `03E` (evaluación).
-- **Estado 03D (12/12/2026):** piloto de 30 correos **completado** (`GMAIL_IA_03D5=PASS`): recall 100 %, precisión 90 %, 0 solicitudes descartadas, 30/30 respuestas válidas, USD 0,012. Es calibración, no certificación. **Siguiente:** `03E`. **Obligatorio antes:** límites diario y mensual en modo sombra, nueva versión de instrucciones congelada y guía de etiquetado (`docs/ROMAX_GMAIL_IA_03D_PILOTO.md`, sección 7).
+- **Referencia de calidad (se vigila en el uso real):** recall ≥ 95 %, precisión ≥ 85 %, ninguna solicitud real descartada, ≥ 98 % de respuestas válidas.
+- **Incrementos:** `GMAIL-IA-03C` (instalar sombra, completado), `03D` (piloto, completado). `03E` se eliminó por decisión del responsable (ver «Decisión del 12/12/2026»).
+- **Estado 03D (12/12/2026):** piloto de 30 correos **completado** (`GMAIL_IA_03D5=PASS`): recall 100 %, precisión 90 %, 0 solicitudes descartadas, 30/30 respuestas válidas, USD 0,012 (`docs/ROMAX_GMAIL_IA_03D_PILOTO.md`, sección 7).
+
+**Decisión del 12/12/2026 (responsable del proyecto):** se omite la evaluación adicional de 300 correos (`03E`) y no se toma otra muestra. La validación continúa con el uso real de One Facility y la retroalimentación del personal de ROMAX, con supervisión humana. La prioridad es terminar el flujo de cotización automática. **Riesgo aceptado:** la calidad no está validada de forma independiente; con 9 solicitudes en la muestra, el intervalo del 95 % es 70–100 % en recall y 60–98 % en precisión. **Condiciones que se mantienen:** enmascarado y privacidad; límites de USD 1 diario y USD 10 mensual (ya implementados en la reserva operativa); trazabilidad de cada decisión; creación automática de oportunidades apagada (`auto_actions_enabled`) hasta autorización expresa.
 
 ### 6.3 Creación de oportunidades y vinculación de seguimientos
 
@@ -117,7 +119,7 @@ Conteos en Cloud el 11/12/2026:
 - **Reglas:** automatización apagada por organización (`auto_actions_enabled`); coincidencia ambigua → alerta; la base solo puede volver una decisión más conservadora.
 - **Dependencias:** 6.2 aprobado.
 - **Aceptación:** 0 oportunidades duplicadas; 100 % con evidencia; toda alerta puede resolverse desde la pantalla; reversión apagando un ajuste.
-- **Incrementos:** `GMAIL-IA-03F` (alertas), `GMAIL-IA-05` (creación automática gradual).
+- **Incrementos:** `GMAIL-IA-03F` (alertas y corrección por el personal, **siguiente**), `GMAIL-IA-05` (creación automática gradual).
 
 ### 6.4 Identificación de clientes, sedes y contactos
 
@@ -230,15 +232,15 @@ Conteos en Cloud el 11/12/2026:
 | Permisos | Sin herramientas ni acceso a la base; el servidor decide y escribe |
 | Costo | Reserva antes de llamar; tope por organización |
 | Trazabilidad | Modelo, versión de instrucciones, evidencia y consumo guardados |
-| Calidad | Cada capacidad nueva pasa primero por modo sombra con criterios medibles |
+| Calidad | Cada capacidad nueva empieza con supervisión humana y registra las correcciones; no se exigen evaluaciones adicionales salvo decisión del responsable |
 
 ## 8. Orden de incrementos
 
 | Fase | Incrementos | Resultado visible | Depende de |
 | --- | --- | --- | --- |
 | **0. Consolidar** ✅ | `GMAIL-IA-03B` | HIST-01 e IA en `productization/mvp`, todo apagado | Completado el 11/12/2026 |
-| **1. Entrada confiable** | `03C` ✅, `03D`, `03E` | Se sabe si Gemini detecta las solicitudes | Fase 0 |
-| **2. Entrada automática** | `03F`, `GMAIL-IA-04`, `GMAIL-IA-05`, `ID-01` | Oportunidades creadas solas, con cliente propuesto | Fase 1 aprobada |
+| **1. Entrada confiable** ✅ | `03C`, `03D` | Piloto: Gemini detectó las 9 solicitudes de la muestra | Completado el 12/12/2026 |
+| **2. Entrada supervisada** | `03F`, `GMAIL-IA-04`, `GMAIL-IA-05`, `ID-01` | Alertas que el personal resuelve y, después, oportunidades creadas solas | Fase 1 |
 | **3. Conocimiento** (en paralelo desde ya) | `HIST-01R`, `ECO-00`, `HIST-02` | Precios verificados, tarifas y familias de servicio | Trabajo de ROMAX |
 | **4. Documentos** | `DOC-SEC`, `DOC-IA-01` | Partidas extraídas de adjuntos | Decisión de alojamiento |
 | **5. Cotización asistida** | `TEC-01` (admite propuestas parciales), `HIST-03` (progresivo), `ECO-01`, `CTRL-01`, `DOC-01` | **`GO-01`: una solicitud real llega a PDF aprobado** | Fase 2; las fases 3 y 4 aportan de forma incremental |

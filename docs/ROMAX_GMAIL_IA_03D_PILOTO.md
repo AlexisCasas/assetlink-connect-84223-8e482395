@@ -71,7 +71,9 @@ El piloto **solo puede ejecutarse con facturación activa**. No hay retención c
 
 Para detener en cualquier momento: paso 11. Las etiquetas se conservan.
 
-## 6. Criterios para pasar a la evaluación de 300 (`03E`)
+## 6. Criterios de cierre del piloto
+
+> Decisión del 12/12/2026: la evaluación de 300 correos (`03E`) se omite. Ver el plan maestro.
 
 El piloto no da veredicto: sirve para ajustar las instrucciones.
 
@@ -86,7 +88,7 @@ El piloto no da veredicto: sirve para ajustar las instrucciones.
 
 Una sola ejecución sobre la evaluación existente, con `gemini-3.1-flash-lite` e instrucciones `gmail-ia-03a-1`. Cifras agregadas; sin contenido de correos.
 
-**Veredicto `GMAIL_IA_03D5=PASS`:** el piloto se completó y cumple los criterios. **No certifica** a Gemini: es una muestra de calibración. La validación independiente es `03E` (300 correos nuevos).
+**Veredicto `GMAIL_IA_03D5=PASS`:** el piloto se completó y cumple los criterios. **No certifica** a Gemini: es una muestra pequeña. El responsable decidió no hacer otra evaluación (ver 7.7).
 
 ### 7.1 Detección de solicitudes de cotización nuevas
 
@@ -155,15 +157,14 @@ Dos mejoras fuera del texto de las instrucciones:
 - **Gemini no sabe quién envió cada mensaje.** Recibe solo identificador y texto. Añadir a cada mensaje si fue enviado por la empresa o recibido ayudaría a separar cotización enviada, seguimiento y solicitud.
 - **Regla de evidencia del servidor:** no reconoce formas como «cotizando» ni un encabezado «Cotización - …».
 
-No se miden con estos 30 correos las mejoras que se deriven de ellos: sirven como prueba de regresión, no como evidencia de calidad.
+Estos 30 correos sirven como prueba de regresión de cualquier cambio, no como evidencia de que mejora la calidad.
 
-### 7.7 Recomendaciones para `03E`
+### 7.7 Decisión del responsable y siguiente paso (12/12/2026)
 
-1. Obligatorio antes: límites diario y mensual en modo sombra.
-2. Implementar las mejoras como una versión nueva de instrucciones y **congelarla** antes de etiquetar.
-3. 300 correos nuevos, sin los 30 del piloto, etiquetados a ciegas; anotar quién etiqueta.
-4. Escribir una guía de etiquetado (seguimiento, cotización enviada, no evaluable, avisos automáticos).
-5. Resolver cómo confirmar la privacidad de 300 correos: hoy se pierde al recargar y la ejecución requiere la pestaña abierta (unos 25–35 minutos).
+- No habrá evaluación de 300 correos ni otra muestra. No se harán más llamadas a Gemini para evaluar.
+- La validación será progresiva: uso real con supervisión humana y correcciones del personal de ROMAX.
+- Riesgo aceptado: sin validación independiente. La creación automática sigue apagada hasta autorización expresa.
+- Siguiente incremento: `GMAIL-IA-03F`, resolución de alertas con registro de la corrección. Los ajustes de la sección 7.6 entran después como una versión nueva de instrucciones.
 
 ### 7.8 Riesgos
 
