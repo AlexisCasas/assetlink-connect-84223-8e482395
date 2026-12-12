@@ -1,6 +1,6 @@
 # GMAIL-IA-03F — Bandeja de excepciones comerciales y retroalimentación
 
-**Estado:** construido y probado en CI. **Nada se ha activado:** sin migraciones en Cloud, sin despliegues,
+**Estado:** construido, probado en CI y fusionado. Las migraciones se aplicaron en Cloud el 12/12/2026; **sigue sin activarse:** sin despliegues,
 sin llamadas a Gemini y con la creación automática apagada.
 
 ## 1. Comportamiento confirmado por el responsable
@@ -58,10 +58,10 @@ Datos sintéticos; CI `ROMAX GMAIL-IA integral QA`.
 
 ## 5. QA funcional
 
-No puede hacerse todavía en producción: las tablas operativas no existen en Cloud y no hay quien genere alertas.
+No puede hacerse todavía en producción: no hay quien genere alertas.
 Requiere, con autorización expresa para cada paso:
 
-1. Aplicar en Cloud `20261211190000` y después `20261212120000`.
+1. Migraciones `20261211190000` y `20261212120000`: ya aplicadas en Cloud.
 2. Activar `VITE_ROMAX_AI_ALERTS_ENABLED=true` y volver a desplegar.
 3. Desplegar el worker y la clasificación (`GMAIL-IA-04`), que implica llamadas a Gemini.
 

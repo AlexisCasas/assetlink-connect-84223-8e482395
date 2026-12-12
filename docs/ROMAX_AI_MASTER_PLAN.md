@@ -62,9 +62,9 @@ flowchart TD
 
 | # | Componente | Estado | Lo principal que falta |
 |---|---|---|---|
-| 1 | Sincronización cada 5 minutos | 🟡 Construido, sin desplegar | Despliegue del worker y programación |
+| 1 | Sincronización cada 5 minutos | 🟡 Construida (`IA-04`), sin activar | Migración, despliegue del worker y programación |
 | 2 | Clasificación con Gemini | 🟡 Piloto de 30 completado; IA operativa apagada | Activación con supervisión humana |
-| 3 | Oportunidades y seguimientos | 🟡 Motor y bandeja «Por evaluar» construidos, sin activar | Aplicar migraciones y activar la clasificación |
+| 3 | Oportunidades y seguimientos | 🟡 Motor y bandeja «Por evaluar» construidos, sin activar | Activar la sincronización y después la clasificación |
 | 4 | Clientes, sedes y contactos | 🟡 Directorio operativo | Identificación automática |
 | 5 | Documentos | 🟡 Lectores y revisión construidos | Entorno que ejecute los lectores; interpretación con IA |
 | 6 | Histórico | 🟡 25 cotizaciones cargadas | Revisar precios y partidas |
@@ -91,8 +91,9 @@ Conteos en Cloud el 11/12/2026:
 ### 6.1 Sincronización automática de Gmail cada 5 minutos
 
 - **Existe:** conexión OAuth de solo lectura (`romax-gmail-connection`, tabla `romax_gmail_connections`); sincronización incremental con cursor y recuperación hasta 7 días (`ai-sync.ts`, `romax_gmail_ai_cursors`, `romax_gmail_ai_ingest`); cola durable con reintentos y arriendos (`romax_gmail_ai_queue`); función `romax-gmail-ai-worker` autenticada por secreto.
-- **Falta:** aplicar la migración `20261211190000`, desplegar el worker, programar la invocación cada 5 minutos y un aviso cuando la sincronización se detenga.
-- **Gemini:** no interviene; sin IA configurada el worker solo encola.
+- **Construido en `IA-04`:** interruptores independientes (apagados), turno exclusivo, registro de ejecuciones, tope de presupuesto y scripts de programación (`docs/ROMAX_GMAIL_IA_04.md`).
+- **Falta:** aplicar la migración `20261212180000`, desplegar el worker, programar la invocación cada 5 minutos (cada paso con autorización) y un aviso automático cuando la sincronización se detenga.
+- **Gemini:** no interviene; con la clasificación apagada el worker solo encola.
 - **Reglas:** la primera ejecución parte de «ahora» (sin importación masiva); ningún correo se procesa dos veces.
 - **Dependencias:** 6.2 medido; pantalla de alertas (6.3).
 - **Aceptación:** 7 días con ≥ 99 % de ejecuciones correctas; atraso máximo de 10 minutos; 0 mensajes duplicados o perdidos frente a Gmail.
@@ -116,12 +117,12 @@ Conteos en Cloud el 11/12/2026:
 - **Existe:** `romax_opportunities`; motor transaccional (`romax_gmail_ai_apply`, `romax_gmail_ai_match` por conversación y referencia `SC-`/`RMX-`); decisiones y trazabilidad (`romax_gmail_ai_decisions`, `romax_gmail_ai_trace`); alertas (`romax_gmail_ai_alerts`); importación manual confirmada (`romax_confirm_gmail_import`); lista y ficha (`OpportunitiesView.tsx`, `RequestDetail.tsx`); versiones de la solicitud (`romax_request_revisions`).
 - **Bandeja «Por evaluar» (`03F`, construida):** crear, vincular o descartar, con clasificación corregida y motivo (`docs/ROMAX_GMAIL_IA_03F.md`).
 - **Comportamiento confirmado:** solicitudes claras crean oportunidades al autorizar la activación; seguimientos claros se vinculan; lo ambiguo va a una persona; publicidad, spam y lo ajeno queda fuera de la bandeja habitual sin borrarse de Gmail.
-- **Falta:** aplicar migraciones; ajustes de política (sección 3 de ese documento); activación gradual.
+- **Falta:** ajustes de política (sección 3 de ese documento); activación gradual. Las migraciones de `01` y `03F` ya están en Cloud (12/12/2026).
 - **Gemini:** solo aporta la intención y las referencias.
 - **Reglas:** automatización apagada por organización (`auto_actions_enabled`); coincidencia ambigua → alerta; la base solo puede volver una decisión más conservadora.
 - **Dependencias:** 6.2 aprobado.
 - **Aceptación:** 0 oportunidades duplicadas; 100 % con evidencia; toda alerta puede resolverse desde la pantalla; reversión apagando un ajuste.
-- **Incrementos:** `GMAIL-IA-03F` (bandeja y correcciones, construido), `GMAIL-IA-04` (worker y programación, **siguiente**), `GMAIL-IA-05` (creación automática gradual).
+- **Incrementos:** `GMAIL-IA-03F` (bandeja y correcciones, completado), `GMAIL-IA-04` (worker y programación, construido, sin activar), `GMAIL-IA-05` (creación automática gradual, **siguiente**).
 
 ### 6.4 Identificación de clientes, sedes y contactos
 

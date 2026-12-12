@@ -314,6 +314,9 @@ export function databaseLedger(db: Rpc, organizationId: string, config: Provider
 }
 
 /** Worker factory: null while no provider is fully configured, so mail is only queued. */
+/** Spending approved by the owner for the operative classifier. A secret may lower it, never raise it. */
+export const APPROVED_BUDGET_USD = { daily: 1, monthly: 10 };
+
 export function configuredClassifier(readEnv: (name: string) => string | undefined, request: typeof fetch) {
   return (db: unknown, organizationId: string) => {
     const loaded = loadProviderConfig(readEnv);
@@ -321,6 +324,11 @@ export function configuredClassifier(readEnv: (name: string) => string | undefin
       if (loaded.state === "invalid") console.warn("AI provider configuration invalid: " + loaded.problems.join(", "));
       return null;
     }
-    return createProviderClassifier(loaded.config, databaseLedger(db as Rpc, organizationId, loaded.config), request);
+    const config = {
+      ...loaded.config,
+      dailyBudgetUsd: Math.min(loaded.config.dailyBudgetUsd, APPROVED_BUDGET_USD.daily),
+      monthlyBudgetUsd: Math.min(loaded.config.monthlyBudgetUsd, APPROVED_BUDGET_USD.monthly),
+    };
+    return createProviderClassifier(config, databaseLedger(db as Rpc, organizationId, config), request);
   };
 }
