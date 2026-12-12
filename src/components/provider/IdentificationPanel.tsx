@@ -18,7 +18,7 @@ type Props = {
 };
 type Links = { client: string; site: string; contact: string };
 
-/** Shows what the rules propose. Nothing is linked until a person says so. */
+/** Shows automatic associations and proposals that require human review. */
 export default function IdentificationPanel({ organizationId, opportunity: o, review, clients, sites, contacts, canManageMaster, onSaved }: Props) {
   const match = o.suggested_match ?? null;
   const confirmed = o.match_status === 'confirmed';
@@ -92,7 +92,7 @@ export default function IdentificationPanel({ organizationId, opportunity: o, re
   return <section aria-label="Identificación del cliente" className="space-y-3 rounded-md border p-3 text-sm">
     <h3 className="font-medium">Identificación</h3>
     {!editing && <>
-      {confirmed && <p>Vinculación confirmada por una persona.</p>}
+      {confirmed && <p>{match?.assignment === 'automatic' && match.client_id === o.commercial_client_id && match.site_id === o.commercial_site_id && match.contact_id === o.commercial_contact_id ? 'Vinculación automática verificada.' : 'Vinculación confirmada.'}</p>}
       {!confirmed && match?.status === 'proposed' && <div className="space-y-1">
         <p className="break-words">Propuesta: <strong>{clientName(match.client_id)}</strong> · Sede: {siteName(match.site_id)} · Contacto: {contactName(match.contact_id)}</p>
         <p className="text-muted-foreground">Por {methods[match.method ?? ''] ?? 'reglas'}. {match.sender_verified ? 'Remitente autenticado.' : 'Remitente no verificado.'}</p>
