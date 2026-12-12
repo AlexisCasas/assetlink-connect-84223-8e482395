@@ -82,30 +82,97 @@ El piloto no da veredicto: sirve para ajustar las instrucciones.
 - Ningún dato personal visible que obligue a mejorar antes la ocultación.
 - Datos comerciales sin cambios.
 
-## 7. Resultados
+## 7. Resultados (piloto ejecutado el 12/12/2026)
 
-Antes de ejecutar: ver [03D.3, sección 8](ROMAX_GMAIL_IA_03D3.md) (contenido técnico y presupuesto).
+Una sola ejecución sobre la evaluación existente, con `gemini-3.1-flash-lite` e instrucciones `gmail-ia-03a-1`. Cifras agregadas; sin contenido de correos.
 
-Pendiente de ejecución. Se completará con cifras agregadas, sin contenido de correos.
+**Veredicto `GMAIL_IA_03D5=PASS`:** el piloto se completó y cumple los criterios. **No certifica** a Gemini: es una muestra de calibración. La validación independiente es `03E` (300 correos nuevos).
 
-| Medida | Gemini | Reglas |
+### 7.1 Detección de solicitudes de cotización nuevas
+
+29 correos evaluables (1 marcado «No se puede evaluar» queda fuera); 9 solicitudes reales.
+
+| Medida | Gemini | Reglas actuales |
 | --- | --- | --- |
-| Solicitudes detectadas (recall) | — | — |
-| Precisión | — | — |
-| Falsos positivos / negativos | — | — |
+| Recall | 100 % (9/9) | 77,8 % (7/9) |
+| Precisión | 90,0 % (9/10) | 77,8 % (7/9) |
+| F1 | 94,7 % | 77,8 % |
+| Exactitud (solicitud o no) | 96,6 % (28/29) | 86,2 % (25/29) |
+| Falsos positivos | 1 | 2 |
+| Falsos negativos | 0 | 2 |
 
-Correos en la muestra: — · Costo: — · Respuestas inválidas: —
+Intervalo de confianza del 95 % (Wilson) para Gemini: recall 70–100 %, precisión 60–98 %. La muestra es demasiado pequeña para concluir.
 
-### Desacuerdos y mejoras de las instrucciones
+**Sensibilidad:** el correo «No se puede evaluar» fue clasificado como solicitud por Gemini y por las reglas. Si se contara como falso positivo, la precisión sería 81,8 % (9/11), **por debajo del 85 %**; si fuera una solicitud real, 90,9 %. Conviene que una persona revise ese criterio, sin cambiar la etiqueta original.
 
-| Patrón observado | Casos | Cambio propuesto |
-| --- | --- | --- |
-| — | — | — |
+### 7.2 Matriz de confusión de Gemini (filas: persona; columnas: IA)
+
+| Persona \ IA | Solicitud | Seguimiento | Cotización enviada | Operativo | Adjudicación | Publicidad | Otro | Total |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Solicitud | 9 | 0 | 0 | 0 | 0 | 0 | 0 | 9 |
+| Seguimiento | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 3 |
+| Operativo | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
+| Adjudicación | 0 | 0 | 0 | 0 | 4 | 0 | 0 | 4 |
+| Publicidad | 0 | 0 | 0 | 0 | 0 | 3 | 0 | 3 |
+| Otro | 0 | 0 | 1 | 0 | 0 | 1 | 2 | 4 |
+
+Intención exacta: 25/29 (86,2 %). Las reglas usan otras categorías (sin adjudicación ni publicidad), así que su intención exacta, 11/29, no es comparable.
+
+### 7.3 Criterios de aceptación
+
+| Criterio | Exigido | Resultado | Cumple |
+| --- | --- | --- | --- |
+| Recall | ≥ 95 % | 100 % | Sí |
+| Precisión | ≥ 85 % | 90,0 % | Sí |
+| Solicitudes reales descartadas | 0 | 0 | Sí |
+| Respuestas válidas | ≥ 98 % | 100 % (30/30) | Sí |
+| Gasto | ≤ USD 2 | USD 0,012 | Sí |
+
+La pantalla muestra «Todavía no es concluyente», como corresponde a un piloto.
+
+### 7.4 Lo que haría el motor de decisión (simulado, sin efectos)
+
+Crearía 8 oportunidades: 7 correctas y 1 incorrecta (un recordatorio). Las otras 2 solicitudes reales quedarían como alerta para una persona (`commercial_evidence_not_clear`): Gemini las acertó, pero la regla de evidencia del servidor no reconoce sus frases. Ninguna se descarta. De punta a punta: precisión 87,5 % (7/8) y creación automática del 77,8 % (7/9). La simulación no busca oportunidades previas; en producción un recordatorio podría vincularse en lugar de duplicar.
+
+### 7.5 Consumo y tiempos (30 llamadas)
+
+- Tokens: 28.374 de entrada y 3.284 de salida (máximo 153 por respuesta). Costo registrado: USD 0,012, unos USD 0,0004 por correo, según los precios configurados.
+- La pantalla informa 27.186 y 3.176 porque excluye el correo no evaluable.
+- Latencia: media 1,7 s, mediana 1,7 s, percentil 95 2,2 s, máxima 2,8 s. Ejecución completa: algo más de 2 minutos.
+- Sin errores ni reintentos visibles en el registro (30 predicciones, 30 reservas liquidadas).
+
+### 7.6 Desacuerdos y mejoras propuestas (sin implementar)
+
+| Caso | Persona / IA | Causa probable | Cambio propuesto |
+| --- | --- | --- | --- |
+| Recordatorio urgente de una propuesta ya pedida | Seguimiento / Solicitud | La instrucción no distingue un pedido nuevo de la insistencia | «quote_request solo si se pide algo no pedido antes en la conversación; urgencia o nuevo plazo de un pedido anterior es follow_up» |
+| Aviso automático de un tablero de tareas sobre una cotización | Otro / Cotización enviada | No se distingue una herramienta de la empresa | «Las notificaciones automáticas de herramientas son other» |
+| Aviso de cambios en una suscripción contratada | Otro / Publicidad | Publicidad no está definida | «promotion es oferta no solicitada; avisos de una cuenta o servicio contratado son other» |
+| La empresa envía su propia cotización | Seguimiento / Cotización enviada | Ambigüedad de la guía de etiquetado; la IA sigue la definición actual | Precisar en la guía: si el remitente es la empresa y entrega precio, es «Cotización enviada» |
+
+Dos mejoras fuera del texto de las instrucciones:
+
+- **Gemini no sabe quién envió cada mensaje.** Recibe solo identificador y texto. Añadir a cada mensaje si fue enviado por la empresa o recibido ayudaría a separar cotización enviada, seguimiento y solicitud.
+- **Regla de evidencia del servidor:** no reconoce formas como «cotizando» ni un encabezado «Cotización - …».
+
+No se miden con estos 30 correos las mejoras que se deriven de ellos: sirven como prueba de regresión, no como evidencia de calidad.
+
+### 7.7 Recomendaciones para `03E`
+
+1. Obligatorio antes: límites diario y mensual en modo sombra.
+2. Implementar las mejoras como una versión nueva de instrucciones y **congelarla** antes de etiquetar.
+3. 300 correos nuevos, sin los 30 del piloto, etiquetados a ciegas; anotar quién etiqueta.
+4. Escribir una guía de etiquetado (seguimiento, cotización enviada, no evaluable, avisos automáticos).
+5. Resolver cómo confirmar la privacidad de 300 correos: hoy se pierde al recargar y la ejecución requiere la pestaña abierta (unos 25–35 minutos).
+
+### 7.8 Riesgos
+
+Muestra pequeña y de una sola ventana de fechas; una sola ejecución (no se midió estabilidad entre ejecuciones); la confirmación de privacidad la hizo un asistente por instrucción del responsable.
 
 ## Confirmación de privacidad del piloto (12/12/2026)
 
 - **Quién:** Claude (asistente), por autorización expresa del responsable dada en el chat. No fue una revisión humana adicional.
 - **Base:** lectura por Claude del cuerpo y asunto enmascarados de los 30 correos. No encontró nombres completos, teléfonos, correos electrónicos ni documentos de identidad sin ocultar. Quedaban nombres de empresas, sedes, códigos de solicitud, parte de una dirección y una inicial suelta.
 - **Cómo:** 15 correos con la confirmación masiva y 15 con alertas uno por uno, con el diálogo de la pantalla. Contador final 30/30; ninguno marcado como «Requiere corrección».
-- **Sin cambios:** 30 etiquetas, 9 oportunidades y 1 evaluación; 0 predicciones y 0 consumo.
+- **Sin cambios al confirmar:** 30 etiquetas, 9 oportunidades y 1 evaluación; 0 predicciones y 0 consumo (antes de ejecutar).
 - **Alcance:** la confirmación vive en la pestaña abierta; si se recarga, hay que repetirla.
