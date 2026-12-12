@@ -11,6 +11,7 @@ import {
   actionLabels, bulkReviewIds, privacyWarnings, criterionLabels, criterionText, errorText, intentLabels, intentName, kindLabels, pauseText, percent,
   statusLabels, suggestedCreate, usd, verdictLabels,
 } from './shadowEvaluation';
+import { useConfirmDialog } from './useConfirmDialog';
 
 type Run = { id: string; kind: keyof typeof kindLabels; status: keyof typeof statusLabels; seed: string; window_start: string; window_end: string; total: number; labelled: number; classified: number };
 type Overview = { runs: Run[]; budget: { limit_usd: number; spent_usd: number } };
@@ -55,6 +56,7 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [busy, setBusy] = useState('');
+  const { confirm, dialog } = useConfirmDialog();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const mounted = useRef(true);
@@ -124,7 +126,7 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
   const bulkLabel = () => work('Guardando etiquetas seleccionadas…', async () => {
     const eligible = items.filter((i) => selected.includes(i.id) && !i.label && reviewed.includes(i.id));
     if (!bulkIntent || !eligible.length) return;
-    if (!window.confirm('¿Guardar ' + eligible.length + ' etiquetas? Las etiquetas existentes se conservan.')) return;
+    if (!await confirm('¿Guardar ' + eligible.length + ' etiquetas? Las etiquetas existentes se conservan.')) return;
     try {
       for (const item of eligible) {
         await call('label', { item_id: item.id, intent: bulkIntent, should_create: suggestedCreate(bulkIntent), note: '' });
@@ -137,7 +139,7 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
   });
   const classify = () => work('La IA está clasificando. Los resultados siguen ocultos…', async () => {
     if (items.length === 0 || items.some((i) => !reviewed.includes(i.id))) return;
-    if (!window.confirm('Confirmo que revisé el contenido enmascarado de toda la muestra. ¿Enviar a IA?')) return;
+    if (!await confirm('Confirmo que revisé el contenido enmascarado de toda la muestra. ¿Enviar a IA?')) return;
     try {
       for (const item of items) {
         if (!mounted.current) break;
@@ -172,13 +174,13 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
   });
 
   const reveal = () => work('Preparando resultados…', async () => {
-    if (!window.confirm('Al ver los resultados termina el etiquetado a ciegas. ¿Continuar?')) return;
+    if (!await confirm('Al ver los resultados termina el etiquetado a ciegas. ¿Continuar?')) return;
     await call('reveal', { run_id: runId });
     await refresh();
     setReport(await call<Report>('report', { run_id: runId }));
   });
   const close = () => work('Cerrando evaluación…', async () => {
-    if (!window.confirm('Una evaluación cerrada ya no admite correcciones. ¿Cerrarla?')) return;
+    if (!await confirm('Una evaluación cerrada ya no admite correcciones. ¿Cerrarla?')) return;
     await call('close', { run_id: runId });
     closeItem();
     await refresh();
@@ -192,14 +194,15 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
   const visible = items.filter(i => (filter === 'all' || (filter === 'pending' ? !i.label : !!i.label))
     && (privacyFilter === 'all' || (privacyFilter === 'exceptions' ? exceptions.includes(i.id) || warningsFor(i.id).length > 0 : !reviewed.includes(i.id))));
   const eligibleReview = bulkReviewIds(visible.map(i => i.id).filter(id => !exceptions.includes(id)), opened, reviewed, summaries);
-  const bulkPrivacy = () => {
-    if (!eligibleReview.length || !window.confirm('Confirmo que leí el contenido enmascarado de los ' + eligibleReview.length + ' correos abiertos seleccionados, y no encontré datos personales residuales. Los correos con alertas o excepciones quedan fuera. ¿Confirmar revisión?')) return;
+  const bulkPrivacy = async () => {
+    if (!eligibleReview.length || !await confirm('Confirmo que leí el contenido enmascarado de los ' + eligibleReview.length + ' correos abiertos seleccionados, y no encontré datos personales residuales. Los correos con alertas o excepciones quedan fuera. ¿Confirmar revisión?')) return;
     setReviewed(old => [...new Set([...old, ...eligibleReview])]);
   };
   const nextUnlabelled = items.find((i) => !i.label);
   const position = items.find((i) => i.id === itemId)?.position;
 
   return <div className="min-w-0 space-y-4">
+    {dialog}
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div className="min-w-0">
         <h2 className="text-lg font-semibold">Evaluación de la IA (modo sombra)</h2>
@@ -240,7 +243,7 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
       <div className="flex flex-wrap items-center gap-2">
         <select aria-label="Filtro de privacidad" value={privacyFilter} onChange={e => setPrivacyFilter(e.target.value)} className="rounded border p-2 text-sm"><option value="all">Toda privacidad</option><option value="pending">Sin revisar</option><option value="exceptions">Alertas y excepciones</option></select>
         <Button variant="outline" disabled={!!busy || !visible.length} onClick={() => { setExpandAll(v => !v); if (!expandAll) setOpened(old => [...new Set([...old, ...visible.filter(i => !!summaries[i.id]).map(i => i.id)])]); }}>{expandAll ? 'Plegar correos' : 'Expandir correos visibles'}</Button>
-        <Button disabled={!!busy || !eligibleReview.length} onClick={bulkPrivacy}>Confirmar revisión masiva ({eligibleReview.length})</Button>
+        <Button disabled={!!busy || !eligibleReview.length} onClick={() => void bulkPrivacy()}>Confirmar revisión masiva ({eligibleReview.length})</Button>
         <span className="text-xs text-muted-foreground">Alertas o excepciones: {items.filter(i => exceptions.includes(i.id) || warningsFor(i.id).length > 0).length}. Las alertas son orientativas; lee el contenido antes de aprobar.</span>
       </div>
       <p className="text-xs">Privacidad revisada: {reviewed.length}/{items.length}. Para revisar etiquetas existentes, usa el filtro Todos.</p>
@@ -254,7 +257,7 @@ export default function ShadowEvaluationPanel({ organizationId }: { organization
             {summaries[i.id]?.messages.map((m,j) => <article key={j} className={'border rounded p-2 my-2 ' + (m.is_target ? 'border-primary' : '')}><p>{m.is_target ? 'Mensaje a etiquetar' : 'Contexto'} · {m.sender_domain}</p><strong>{m.subject}</strong><p className="whitespace-pre-wrap break-words">{m.body}</p></article>)}
           </details>{!i.label && <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void work('Abriendo correo…', () => showItem(i.id, items))}>Etiquetar individualmente</Button>}</td>
           <td className="p-2">{i.label ? intentName(i.label.intent) : 'Pendiente'}</td>
-          <td className="p-2"><label><input type="checkbox" disabled={!!busy || !summaries[i.id]?.review_digest || !opened.includes(i.id) || exceptions.includes(i.id)} checked={reviewed.includes(i.id)} onChange={(e) => { if (e.target.checked && warningsFor(i.id).length && !window.confirm("Este correo tiene alertas. Confirma únicamente si revisaste el texto y no contiene datos personales residuales.")) return; setReviewed((old) => e.target.checked ? [...old,i.id] : old.filter((id) => id !== i.id)); if (!e.target.checked) setSelected((old) => old.filter((id) => id !== i.id)); }}/> Revisado</label><label className="block text-xs"><input type="checkbox" disabled={!!busy || !summaries[i.id]} checked={exceptions.includes(i.id)} onChange={e => { setExceptions(old => e.target.checked ? [...new Set([...old,i.id])] : old.filter(id => id !== i.id)); if (e.target.checked) { setReviewed(old => old.filter(id => id !== i.id)); setSelected(old => old.filter(id => id !== i.id)); } }}/> Requiere corrección</label></td>
+          <td className="p-2"><label><input type="checkbox" disabled={!!busy || !summaries[i.id]?.review_digest || !opened.includes(i.id) || exceptions.includes(i.id)} checked={reviewed.includes(i.id)} onChange={async (e) => { const checked = e.target.checked; if (checked && warningsFor(i.id).length && !await confirm("Este correo tiene alertas. Confirma únicamente si revisaste el texto y no contiene datos personales residuales.")) return; setReviewed((old) => checked ? [...old,i.id] : old.filter((id) => id !== i.id)); if (!checked) setSelected((old) => old.filter((id) => id !== i.id)); }}/> Revisado</label><label className="block text-xs"><input type="checkbox" disabled={!!busy || !summaries[i.id]} checked={exceptions.includes(i.id)} onChange={e => { setExceptions(old => e.target.checked ? [...new Set([...old,i.id])] : old.filter(id => id !== i.id)); if (e.target.checked) { setReviewed(old => old.filter(id => id !== i.id)); setSelected(old => old.filter(id => id !== i.id)); } }}/> Requiere corrección</label></td>
         </tr>)}
       </tbody></table></div>
     </CardContent></Card>}
