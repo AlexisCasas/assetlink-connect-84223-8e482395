@@ -61,3 +61,11 @@ test('an ambiguous or confirmed request cannot be confirmed with one click', () 
   expect(screen.queryByRole('button', { name: 'Rechazar' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Volver a identificar' })).toBeNull();
 });
+
+test('verified automatic association requires no confirmation or write', () => {
+  show({ match_status: 'confirmed', commercial_client_id: 'c1', commercial_site_id: 's1', commercial_contact_id: 'k1',
+    suggested_match: { ...proposal, sender_verified: true, assignment: 'automatic' } });
+  expect(screen.getByText('Vinculación automática verificada.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull();
+  expect(rpc).not.toHaveBeenCalled();
+});
