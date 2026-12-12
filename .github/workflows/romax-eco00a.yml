@@ -1,0 +1,20 @@
+name: ROMAX ECO-00A QA
+on:
+  pull_request:
+    paths:
+      - 'scripts/qa/*romax_eco00a*'
+      - '.github/workflows/romax-eco00a.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  matching:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s scripts/qa -p 'test_romax_eco00a_match.py' -v
