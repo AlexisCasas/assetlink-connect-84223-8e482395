@@ -124,8 +124,8 @@ end $$;
 
 -- Worker-role inserts exercise the real trigger, not a direct private function call.
 set local role service_role;
-do $$
-declare v uuid; r public.romax_opportunities%rowtype; a jsonb;
+do $worker_qa$
+declare v uuid; r public.romax_opportunities%rowtype;
 begin
   v:=pg_temp.opp('ana@andina.example','Automatic exact contact');
   select * into strict r from public.romax_opportunities where id=v;
@@ -150,7 +150,7 @@ begin
   v:=pg_temp.opp('ana@andina.example','Sin verificar','human_alert_resolution');
   select * into strict r from public.romax_opportunities where id=v;
   if r.commercial_client_id is not null or r.match_status<>'suggested' then raise exception 'unverified auto linked'; end if;
-end $;
+end $worker_qa$;
 reset role;
 
 -- The browser path: a manual opportunity gets its proposal, and links still only change by review.
