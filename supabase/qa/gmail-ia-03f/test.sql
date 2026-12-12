@@ -30,13 +30,13 @@ do $$ begin
   then raise exception 'excess or missing privilege'; end if;
 end $$;
 
-create function pg_temp.run(p_msg text,p_thread text,p_intent text,p_sender text default 'buyer@example.test')
+create function pg_temp.run(p_msg text,p_thread text,p_intent text,p_sender text default 'buyer@example.test',p_action text default 'create')
 returns jsonb language plpgsql as $$
 declare j public.romax_gmail_ai_queue; o uuid:='e3f00000-0000-4000-8000-00000000000a';
 begin
   perform public.romax_gmail_ai_enqueue(o,p_msg,p_thread);
   select * into strict j from public.romax_gmail_ai_claim(o,1);
-  return public.romax_gmail_ai_apply(o,j.id,j.lease_token,jsonb_build_object('action','create','reason','synthetic',
+  return public.romax_gmail_ai_apply(o,j.id,j.lease_token,jsonb_build_object('action',p_action,'reason','synthetic',
     'intent',p_intent,'classifier_version','mock-1','references','[]'::jsonb,
     'evidence',jsonb_build_array(jsonb_build_object('messageId',p_msg,'excerpt','Synthetic excerpt')),
     'source',jsonb_build_object('subject','Synthetic '||p_msg,'sender',p_sender,'sender_authenticated',true,
@@ -123,7 +123,7 @@ select pg_temp.fails($q$update public.romax_gmail_ai_alert_resolutions set reaso
 insert into public.romax_gmail_ai_settings values ('e3f00000-0000-4000-8000-00000000000a',true);
 set local role service_role;
 do $$ declare r jsonb; begin
-  r:=pg_temp.run('m-link-2','th-link','follow_up','colleague@another.example');
+  r:=pg_temp.run('m-link-2','th-link','follow_up','colleague@another.example','link');
   if r->>'action'<>'link' or (r->>'opportunity_id')::uuid<>(select opportunity_id from public.romax_gmail_ai_alert_resolutions where action='link')
     then raise exception 'follow-up of a linked conversation: %',r; end if;
 end $$;
