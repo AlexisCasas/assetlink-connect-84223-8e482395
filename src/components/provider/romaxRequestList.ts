@@ -10,7 +10,7 @@ export const matchLabels: Record<string,string> = {
   unmatched:'Sin vincular',suggested:'Coincidencia sugerida',confirmed:'Vinculada',ambiguous:'Requiere revisión',
 };
 export type Identification = {
-  status: 'proposed'|'ambiguous'|'rejected'; method?: string|null; sender_verified?: boolean;
+  status: 'proposed'|'ambiguous'|'rejected'; method?: string|null; sender_verified?: boolean; assignment?: 'automatic'; assigned_at?: string;
   client_id?: string|null; site_id?: string|null; contact_id?: string|null;
   candidates?: { client_id: string; evidence: { method: string; value: string }[] }[];
 };
