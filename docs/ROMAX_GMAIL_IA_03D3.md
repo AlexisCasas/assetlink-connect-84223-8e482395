@@ -63,11 +63,30 @@ Los correos #2, #4, #13 y #20 quedaron limpios. En el #25 queda un nombre comple
 
 **Corrección 03D.4:** nueva regla en `maskContactContext` para dos o tres palabras capitalizadas separadas por salto de línea, tras `,` `;` `:` o inicio de línea y antes de `<[correo]>` o `[telefono]`. Respeta las áreas y empresas (`NOT_A_NAME`, marcas de sociedad). Pruebas sintéticas con nombres inventados.
 
-Veredicto QA: **no concluyente hasta desplegar 03D.4 y repetir el QA**. No se confirmó ninguna revisión de privacidad.
+Veredicto de esa ronda: fuga en 1 correo; no se confirmó ninguna revisión.
 
-## 6. Pendiente
+## 6. QA final de privacidad (12/12/2026)
 
-1. Autorización para fusionar 03D.4 y desplegar de nuevo solo `romax-gmail-ai-shadow` (el digest cambia otra vez).
-2. Repetir el QA de privacidad hasta 30/30 sin fugas.
-3. Confirmar facturación activa de Gemini, alcance autorizado por ROMAX y autorización expresa para activar `ROMAX_AI_SHADOW_SEND_ENABLED` y ejecutar Gemini.
-4. Fijar `ROMAX_AI_SMOKE_ENABLED=false` (la función de humo responde 503 por falta de secreto, pero el interruptor aparece activo).
+03D.4 fusionada (PR #180, commit `2dd7442`) y `romax-gmail-ai-shadow` v7 desplegada, con `verify_jwt` activo y la huella SHA-256 de revisión conservada. Etiquetas intactas (30, misma huella), 0 predicciones, 0 uso de IA, 9 oportunidades, una sola evaluación.
+
+Se recargó la evaluación en producción y se leyó el contenido enmascarado de los 30 correos:
+
+| Medida | Resultado |
+| --- | --- |
+| Correos con nombres de personas visibles | 0 de 30 |
+| Correos, enlaces o teléfonos visibles | 0 |
+| #25 (cabeceras partidas) | enmascarado |
+| Alertas orientativas | 15, revisadas al leer: sin datos personales |
+
+Residuos observados que no identifican a nadie: una inicial suelta en una firma, nombres de distritos o sedes, y ocultamiento de más en algunas sedes y asuntos. El correo #4 (rebote) incluye bloques técnicos codificados y opacos de cabeceras; no se decodificaron.
+
+**Confirmación en la pantalla: 15 de 30.** Los 15 correos con alerta piden un cuadro `confirm()` del navegador que el panel automatizado cancela siempre. No se alteró la página para saltarlo. Las confirmaciones viven solo en la pestaña abierta.
+
+## 7. GO / NO-GO para Gemini
+
+- **Privacidad del contenido:** GO.
+- **Ejecución hoy:** NO-GO, hasta cumplir:
+  1. Confirmar la privacidad 30/30 en un navegador que muestre los cuadros de confirmación, en la misma pestaña desde la que se ejecutará la IA.
+  2. Confirmar facturación activa de Gemini y alcance autorizado por ROMAX.
+  3. Autorización expresa para activar `ROMAX_AI_SHADOW_SEND_ENABLED` y ejecutar.
+  4. Fijar `ROMAX_AI_SMOKE_ENABLED=false`.
