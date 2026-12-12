@@ -101,3 +101,11 @@ Correos en la muestra: — · Costo: — · Respuestas inválidas: —
 | Patrón observado | Casos | Cambio propuesto |
 | --- | --- | --- |
 | — | — | — |
+
+## Confirmación de privacidad del piloto (12/12/2026)
+
+- **Quién:** Claude (asistente), por autorización expresa del responsable dada en el chat. No fue una revisión humana adicional.
+- **Base:** lectura por Claude del cuerpo y asunto enmascarados de los 30 correos. No encontró nombres completos, teléfonos, correos electrónicos ni documentos de identidad sin ocultar. Quedaban nombres de empresas, sedes, códigos de solicitud, parte de una dirección y una inicial suelta.
+- **Cómo:** 15 correos con la confirmación masiva y 15 con alertas uno por uno, con el diálogo de la pantalla. Contador final 30/30; ninguno marcado como «Requiere corrección».
+- **Sin cambios:** 30 etiquetas, 9 oportunidades y 1 evaluación; 0 predicciones y 0 consumo.
+- **Alcance:** la confirmación vive en la pestaña abierta; si se recarga, hay que repetirla.
