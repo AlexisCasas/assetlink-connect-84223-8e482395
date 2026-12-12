@@ -33,6 +33,9 @@ const reasonLabels: Record<string, string> = {
   matched_discarded: 'Coincide con una oportunidad descartada',
   exclusion_matches_opportunity: 'Parece irrelevante, pero pertenece a una oportunidad',
   retries_exhausted: 'No se pudo analizar tras varios intentos',
+  recovered_from_exclusion: 'Recuperado de los correos excluidos',
+  verified_noncommercial: 'Publicidad, oferta o mensaje sin relación comercial',
+  confirmed_spam: 'Gmail lo marcó como correo no deseado',
 };
 export const reasonLabel = (reason: string) => reasonLabels[reason] ?? 'Requiere revisión';
 
@@ -74,6 +77,11 @@ export function draftProblem(draft: Draft): string | null {
   if (length < 3 || length > 500) return 'Escribe el motivo de tu decisión (entre 3 y 500 caracteres).';
   return null;
 }
+
+export type Exclusion = {
+  id: string; reason: string; intent: string | null; created_at: string;
+  subject: string | null; sender_email: string | null; received_at: string | null; snippet: string | null;
+};
 
 export const outcomeMessages: Record<string, string> = {
   resolved: 'Decisión registrada.',

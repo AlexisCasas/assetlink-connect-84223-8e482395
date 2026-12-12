@@ -7,15 +7,16 @@ import { defaultIntent, draftProblem, isLikelyIrrelevant } from '@/components/pr
 const rpc = vi.fn();
 let alerts: Record<string, unknown>[] = [];
 let decisions: Record<string, unknown>[] = [];
+let exclusions: Record<string, unknown>[] = [];
 const query = (rows: () => Record<string, unknown>[]) => {
   const chain: Record<string, unknown> = {
     then: (done: (v: unknown) => unknown) => Promise.resolve({ data: rows(), error: null, count: rows().length }).then(done),
   };
-  for (const name of ['select', 'eq', 'in', 'order', 'range']) chain[name] = () => chain;
+  for (const name of ['select', 'eq', 'is', 'in', 'order', 'range']) chain[name] = () => chain;
   return chain;
 };
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {
-  from: (table: string) => query(() => (table === 'romax_gmail_ai_alerts' ? alerts : decisions)),
+  from: (table: string) => query(() => (table === 'romax_gmail_ai_alerts' ? alerts : table === 'romax_gmail_ai_exclusions' ? exclusions : decisions)),
   rpc: (...args: unknown[]) => rpc(...args),
 } }));
 
@@ -32,6 +33,7 @@ beforeEach(() => {
   rpc.mockResolvedValue({ data: { outcome: 'resolved', opportunity_id: 'opp-1' }, error: null });
   alerts = [alert('a1', 'Pedido de prueba'), alert('a2', 'Oferta de prueba', { reason: 'unverified_exclusion' })];
   decisions = [{ alert_id: 'a1', intent: 'quote_request' }, { alert_id: 'a2', intent: 'promotion' }];
+  exclusions = [alert('x1', 'Boletín de prueba', { reason: 'verified_noncommercial', intent: 'promotion' })];
 });
 afterEach(cleanup);
 
@@ -90,6 +92,18 @@ test('a failed save says so', async () => {
   fireEvent.change(screen.getByLabelText('Motivo'), { target: { value: 'No corresponde' } });
   fireEvent.click(button('Confirmar'));
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('No se pudo guardar'));
+});
+
+test('excluded mail has its own history and can be brought back', async () => {
+  rpc.mockResolvedValue({ data: { outcome: 'recovered', alert_id: 'a3' }, error: null });
+  await open();
+  expect(screen.queryByText('Boletín de prueba')).toBeNull();
+  fireEvent.click(button('Excluidos'));
+  await screen.findByText('Boletín de prueba');
+  expect(screen.queryByText('Pedido de prueba')).toBeNull();
+  fireEvent.click(button('Recuperar'));
+  await screen.findByText(/Correo recuperado/);
+  expect(rpc).toHaveBeenCalledWith('romax_commercial_exclusion_recover', { p_org: 'org-1', p_exclusion: 'x1' });
 });
 
 test('rules', () => {

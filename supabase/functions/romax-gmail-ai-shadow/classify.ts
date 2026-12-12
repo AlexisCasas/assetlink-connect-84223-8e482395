@@ -6,7 +6,7 @@ import type { Category } from "../romax-gmail-connection/preview.ts";
 import { maskText, participants } from "./mask.ts";
 import { rulesCategory } from "./sample.ts";
 
-export const PROMPT_VERSION = "gmail-ia-03a-1";
+export { PROMPT_VERSION } from "../romax-gmail-connection/ai-provider.ts";
 
 export type Thread = { messages: SourceMessage[]; complete: boolean };
 export type ShadowClassifier = {

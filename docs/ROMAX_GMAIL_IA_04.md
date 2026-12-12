@@ -1,6 +1,6 @@
 # GMAIL-IA-04 — Sincronización incremental de Gmail cada 5 minutos
 
-**Estado:** construido y probado en CI con datos sintéticos. **Nada se ha activado:** la migración no está en Cloud,
+**Estado:** fusionado; la migración está en Cloud como `20261212161324`. **Sin activar:**
 el worker no está desplegado, no hay tarea programada, no se cambió ningún secreto y no se llamó a Gemini.
 
 ## 1. Qué se reutiliza y qué se añade
@@ -67,7 +67,7 @@ atraso creciente en la segunda consulta y en `cron.job_run_details` / `net._http
 
 ## 5. Activación (cada paso requiere autorización)
 
-1. Aplicar en Cloud la migración `20261212180000`. No usar `supabase db push`.
+1. Migración `20261212180000`: ya aplicada. Antes de desplegar, seguir también `docs/ROMAX_GMAIL_IA_05.md`.
 2. Definir en los secretos de la función: `ROMAX_GMAIL_AI_WORKER_SECRET` (32 caracteres o más),
    `ROMAX_GMAIL_AI_WORKER_ENABLED=true` y `ROMAX_GMAIL_ORGANIZATION_ID`; comprobar que existen los de Gmail.
 3. Desplegar `romax-gmail-ai-worker` **sin verificación de JWT** (`--no-verify-jwt`): se autentica con su propio secreto.

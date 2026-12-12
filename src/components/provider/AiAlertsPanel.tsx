@@ -8,7 +8,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { dateLabel, type Opportunity } from './romaxRequestList';
 import {
   defaultIntent, draftProblem, intentLabels, intentsFor, isLikelyIrrelevant, outcomeMessages, reasonLabel,
-  type Action, type AiAlert, type Draft,
+  type Action, type AiAlert, type Draft, type Exclusion,
 } from './aiAlerts';
 
 // ROMAX AI tables are not in the generated client types.
@@ -89,12 +89,63 @@ function AlertCard({ alert, opportunities, busy, onSubmit }: {
   </CardContent></Card>;
 }
 
+/** Secondary history of what was left out, with a way back. Loaded only when opened. */
+function ExclusionHistory({ organizationId, onRecovered }: { organizationId: string; onRecovered: () => Promise<unknown> }) {
+  const [rows, setRows] = useState<Exclusion[] | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState('');
+  const saving = useRef(false);
+  const request = useRef(0);
+  const load = useCallback(async () => {
+    const current = ++request.current;
+    setError('');
+    const { data, error: readError } = await db.from('romax_gmail_ai_exclusions')
+      .select('id,reason,intent,created_at,subject,sender_email,received_at,snippet')
+      .eq('organization_id', organizationId).is('recovered_at', null)
+      .order('created_at', { ascending: false }).range(0, PAGE - 1);
+    if (current !== request.current) return;
+    if (readError) { setRows(null); setError('No se pudo cargar el historial de excluidos.'); } else setRows(data ?? []);
+  }, [organizationId]);
+  useEffect(() => { void load(); return () => { request.current += 1; }; }, [load]);
+  const recover = async (id: string) => {
+    if (saving.current) return;
+    saving.current = true; setBusy(id); setNotice(''); setError('');
+    try {
+      const { data, error: writeError } = await db.rpc('romax_commercial_exclusion_recover', { p_org: organizationId, p_exclusion: id });
+      if (writeError || !data?.outcome) throw writeError ?? new Error('unexpected');
+      setNotice('Correo recuperado. Está en «Por evaluar».');
+      await load();
+      await onRecovered();
+    } catch {
+      setError('No se pudo recuperar el correo. Vuelve a intentarlo.');
+    } finally {
+      saving.current = false; setBusy('');
+    }
+  };
+  return <div className="space-y-3">
+    <p className="text-xs text-muted-foreground">Correos que quedaron fuera de la bandeja. Siguen intactos en Gmail.</p>
+    {notice && <p role="status" className="text-sm">{notice}</p>}
+    {error && <p role="alert" className="rounded-md border p-3 text-sm">{error}</p>}
+    {!rows && !error && <p role="status" className="text-sm text-muted-foreground">Cargando…</p>}
+    {rows?.length === 0 && <Card><CardContent className="p-6 text-center text-sm">No hay correos excluidos.</CardContent></Card>}
+    {rows?.map((row) => <Card key={row.id} data-testid="ai-exclusion"><CardContent className="space-y-2 p-3 text-sm">
+      <p className="break-words font-medium">{row.subject || 'Sin asunto disponible'}</p>
+      <p className="break-words text-xs text-muted-foreground">{row.sender_email || 'Remitente no disponible'} · {dateLabel(row.received_at ?? row.created_at)}</p>
+      <Badge variant="outline">{reasonLabel(row.reason)}</Badge>
+      {row.snippet && <details><summary className="cursor-pointer text-xs">Ver extracto del mensaje</summary><p className="mt-1 break-words">{row.snippet}</p></details>}
+      <div><Button size="sm" variant="outline" disabled={!!busy} onClick={() => void recover(row.id)}>{busy === row.id ? 'Recuperando…' : 'Recuperar'}</Button></div>
+    </CardContent></Card>)}
+  </div>;
+}
+
 export default function AiAlertsPanel({ organizationId, opportunities, onResolved, onOpenOpportunity }: Props) {
   const [alerts, setAlerts] = useState<AiAlert[] | null>(null);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState<{ text: string; opportunity: string | null } | null>(null);
   const [showIrrelevant, setShowIrrelevant] = useState(false);
+  const [showExcluded, setShowExcluded] = useState(false);
   const [busy, setBusy] = useState('');
   const saving = useRef(false);
   const request = useRef(0);
@@ -161,11 +212,12 @@ export default function AiAlertsPanel({ organizationId, opportunities, onResolve
     {!alerts && !error && <p role="status" className="text-sm text-muted-foreground">Cargando…</p>}
     {alerts && <>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant={showIrrelevant ? 'outline' : 'secondary'} aria-pressed={!showIrrelevant} onClick={() => setShowIrrelevant(false)}>Por evaluar ({relevant.length})</Button>
-        <Button size="sm" variant={showIrrelevant ? 'secondary' : 'outline'} aria-pressed={showIrrelevant} onClick={() => setShowIrrelevant(true)}>Probablemente irrelevantes ({irrelevant.length})</Button>
+        <Button size="sm" variant={showIrrelevant || showExcluded ? 'outline' : 'secondary'} aria-pressed={!showIrrelevant && !showExcluded} onClick={() => { setShowIrrelevant(false); setShowExcluded(false); }}>Por evaluar ({relevant.length})</Button>
+        <Button size="sm" variant={showIrrelevant && !showExcluded ? 'secondary' : 'outline'} aria-pressed={showIrrelevant && !showExcluded} onClick={() => { setShowIrrelevant(true); setShowExcluded(false); }}>Probablemente irrelevantes ({irrelevant.length})</Button>
+        <Button size="sm" variant={showExcluded ? 'secondary' : 'outline'} aria-pressed={showExcluded} onClick={() => setShowExcluded(true)}>Excluidos</Button>
       </div>
-      {total > alerts.length && <p className="text-xs text-muted-foreground">Se muestran las {alerts.length} más recientes de {total}.</p>}
-      {visible.length === 0 ? <Card><CardContent className="p-6 text-center text-sm">No hay correos en esta lista.</CardContent></Card>
+      {!showExcluded && total > alerts.length && <p className="text-xs text-muted-foreground">Se muestran las {alerts.length} más recientes de {total}.</p>}
+      {showExcluded ? <ExclusionHistory organizationId={organizationId} onRecovered={load} /> : visible.length === 0 ? <Card><CardContent className="p-6 text-center text-sm">No hay correos en esta lista.</CardContent></Card>
         : visible.map((alert) => <AlertCard key={alert.id} alert={alert} opportunities={opportunities} busy={busy === alert.id} onSubmit={(a, d) => void resolve(a, d)} />)}
     </>}
   </div>;

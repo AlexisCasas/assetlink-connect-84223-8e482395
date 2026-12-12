@@ -28,14 +28,20 @@ export class ClassifierPause extends Error {
     this.name = "ClassifierPause";
   }
 }
+/** What people already decided about this exact sender, inside this organization only. */
+export type SenderFeedback = "commercial" | "noncommercial" | "none";
 export type ApplyResult = { outcome: "applied" | "retry" | "noop" | "lease_lost"; action?: string; reason?: string };
+/** What the model receives: text plus two server-derived facts about each message. */
+export type ThreadText = { id: string; text: string; direction: "received" | "sent"; automatic: boolean };
 export type Deps = {
   classifierVersion: string;
   loadThread(job: Job): Promise<{ messages: SourceMessage[]; complete: boolean }>;
   /** Untrusted output. The classifier receives text only: no tools, no database, no credentials. */
-  classify(messages: { id: string; text: string }[], targetId: string): Promise<unknown>;
+  classify(messages: ThreadText[], targetId: string): Promise<unknown>;
   match(job: Job, references: string[]): Promise<"none" | "unique" | "conflict">;
   autoEnabled(organizationId: string): Promise<boolean>;
+  /** Absent means nobody's decisions are consulted. */
+  senderFeedback?(job: Job, sender: string): Promise<SenderFeedback>;
   apply(job: Job, payload: Payload): Promise<ApplyResult>;
   /** Returns the job to the queue without consuming an attempt. */
   release?(job: Job, delaySeconds: number): Promise<void>;
@@ -72,8 +78,29 @@ const REQUEST_CUE = new RegExp([
   "\\b(pueden|podrian|podria)\\b.{0,60}\\b(cotiz|costo|precio|presupuest|visita)",
   "\\b(cuanto (costaria|cuesta|saldria))",
   "\\b(reajust|mejora de precio|ampli(a|o|acion).{0,30}plazo|prorroga|seguimiento|recordatorio|adjudica|orden de compra)",
+  // gmail-ia-05
+  "\\b(estamos|nos encontramos|venimos) cotizando",
+  // A subject or line that opens with "Cotizacion - ...", "Cotizacion: ..." or "Cotizacion N° ...".
+  "(^|\\n)\\s*((re|rv|fw|fwd|reenv)\\s*:\\s*)*cotizacion\\s*([-–:|#]|n[°º.])",
+  "\\bvisita tecnica",
+  "\\b(requiere|requerimos|requerimiento|necesita|necesitamos|solicita|solicitamos)\\b.{0,60}\\bmantenimiento",
+  "\\bmantenimiento (preventivo|correctivo)\\b.{0,60}\\b(requerid|solicitad|pendiente)",
 ].join("|"));
 export const hasRequestCue = (text: string) => REQUEST_CUE.test(fold(text));
+
+// Server evidence that a message is someone selling to ROMAX, or a machine talking.
+// It never discards on its own: the model must also see no request, and a request cue wins.
+const OFFER_CUE = new RegExp([
+  "\\b(le|les|te) ofrecemos\\b",
+  "\\bofrecemos (nuestr|a su empresa)",
+  "\\bsomos (una empresa )?(proveedor|distribuidor|importador|fabricante)",
+  "\\bnuestro catalogo\\b",
+  "\\b(oferta especial|precios? de oferta|descuento exclusivo|aprovecha)",
+].join("|"));
+export const hasOfferCue = (text: string) => OFFER_CUE.test(fold(text));
+export const isAutomaticSender = (from: string) =>
+  /^(no[-_.]?reply|do[-_.]?not[-_.]?reply|notificacion(es)?|notification|mailer-daemon|postmaster|newsletter|boletin)[^@]*@/
+    .test(senderAddress(from));
 
 export function isRecall(m: Pick<SourceMessage, "subject" | "body">): boolean {
   return /^\s*(recall|recuperar|recuperacion)\s*:/.test(fold(m.subject)) ||
@@ -148,7 +175,12 @@ export async function processJob(job: Job, deps: Deps): Promise<ApplyResult | { 
   if (target.labels.includes("SPAM")) return send("exclude", "confirmed_spam", null);
   if (isRecall(target)) return send("alert", "recall_notice", null);
 
-  const texts = thread.messages.map((m) => ({ id: m.id, text: `${m.subject}\n${m.body}` }));
+  const texts: ThreadText[] = thread.messages.map((m) => ({
+    id: m.id,
+    text: `${m.subject}\n${m.body}`,
+    direction: m.labels.includes("SENT") || isInternal(m.from) ? "sent" : "received",
+    automatic: m.listUnsubscribe || isAutomaticSender(m.from),
+  }));
   let raw: unknown;
   try {
     raw = await deps.classify(texts, target.id);
@@ -166,27 +198,30 @@ export async function processJob(job: Job, deps: Deps): Promise<ApplyResult | { 
   const result = parseClassification(raw);
   if (!result) return retry("invalid_response");
 
-  let match: "none" | "unique" | "conflict", autoEnabled: boolean;
+  let match: "none" | "unique" | "conflict", autoEnabled: boolean, feedback: SenderFeedback;
   try {
     match = await deps.match(job, references);
     autoEnabled = await deps.autoEnabled(job.organizationId);
+    feedback = await deps.senderFeedback?.(job, source.sender) ?? "none";
   } catch (e) {
     return retry(errorCode(e, "internal"));
   }
 
   const cue = hasRequestCue(fresh);
-  const bulk = target.listUnsubscribe || target.labels.includes("CATEGORY_PROMOTIONS");
+  // The Gmail promotions label alone is never enough to discard.
+  const corroborated = target.listUnsubscribe || isAutomaticSender(target.from) || hasOfferCue(fresh) ||
+    feedback === "noncommercial";
   const context: Context = {
     messages: texts,
     complete: thread.complete,
     confirmedSpam: false,
-    // The Gmail promotions label alone is never enough to discard.
     confirmedMarketing: target.listUnsubscribe && target.labels.includes("CATEGORY_PROMOTIONS") && !cue,
     alreadyProcessed: false, // enforced by the queue and the unique decision row
     duplicate: false, // enforced inside the transaction
     match,
     verifiedCommercialEvidence: cue,
-    verifiedNonCommercialEvidence: !cue && bulk,
+    // A sender people have treated as commercial is never excluded without a person.
+    verifiedNonCommercialEvidence: !cue && feedback !== "commercial" && corroborated && !isInternal(target.from),
     autoEnabled,
     providerFailed: false,
   };
