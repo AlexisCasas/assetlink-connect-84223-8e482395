@@ -1,7 +1,7 @@
 -- ROMAX ID-01: deterministic identification of client, site and contact.
--- It only PROPOSES (suggested_match). Links are confirmed or corrected by a person through
--- romax_save_request_review. It never creates directory records and never touches a linked
--- opportunity. No backfill. Not applied to Cloud.
+-- Verified, unambiguous worker requests can be linked automatically on insert.
+-- Other requests only receive proposals. Human corrections use romax_save_request_review.
+-- Never creates directory records or touches an existing association. No backfill. Not applied to Cloud.
 
 alter table public.commercial_clients add column aliases text[] not null default '{}'
   constraint commercial_clients_aliases_valid check (cardinality(aliases)<=20 and array_position(aliases,null) is null
@@ -28,7 +28,7 @@ language sql immutable set search_path='' as $$
   select length(p_needle)>=p_min and position(' '||p_needle||' ' in ' '||p_haystack||' ')>0
 $$;
 
-create function romax_identity_private.identify(p_org uuid,p_opportunity uuid) returns jsonb
+create function romax_identity_private.identify(p_org uuid,p_opportunity uuid,p_auto boolean default false) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare
   v_op public.romax_opportunities%rowtype;
@@ -38,12 +38,13 @@ declare
     'protonmail.com','gmx.com','zoho.com','terra.com.pe','speedy.com.pe'];
   v_rejected uuid[]; v_signals jsonb; v_candidates jsonb; v_best integer; v_top uuid[];
   v_client uuid; v_site uuid; v_contact uuid; v_method text; v_status text; v_result jsonb;
+  v_auto boolean:=false;
   v_sites uuid[]; v_contacts uuid[]; v_email_contacts uuid[]:='{}';
 begin
   select * into v_op from public.romax_opportunities where organization_id=p_org and id=p_opportunity for update;
   if not found then return null; end if;
   -- A confirmed or manually chosen association is never touched.
-  if v_op.commercial_client_id is not null or v_op.match_status='confirmed' then return v_op.suggested_match; end if;
+  if v_op.commercial_client_id is not null or v_op.commercial_site_id is not null or v_op.commercial_contact_id is not null or v_op.match_status='confirmed' then return v_op.suggested_match; end if;
 
   select coalesce(array_agg(x::uuid order by x),'{}') into v_rejected
     from jsonb_array_elements_text(coalesce(v_op.suggested_match->'rejected_client_ids','[]'::jsonb)) x;
@@ -159,6 +160,24 @@ begin
     'sender_verified',v_verified,'client_id',v_client,'site_id',v_site,'contact_id',v_contact,
     'site_candidates',to_jsonb(v_sites),'contact_candidates',to_jsonb(v_contacts),
     'candidates',v_candidates,'rejected_client_ids',to_jsonb(v_rejected));
+  -- Automatic assignment is restricted to a trusted worker insert, never a browser RPC.
+  -- Any competing client signal or duplicate contact blocks automatic assignment.
+  v_auto:=p_auto and v_verified and v_client is not null and v_best in (1,2)
+    and not exists(select 1 from jsonb_array_elements(v_signals) s
+      where (s->>'client_id')::uuid<>v_client)
+    and cardinality(v_email_contacts)<=1 and cardinality(v_sites)<=1 and cardinality(v_contacts)<=1
+    and cardinality(v_rejected)=0;
+  if v_auto then
+    -- Text alone cannot verify a third-party contact; exact authenticated email can.
+    if cardinality(v_email_contacts)<>1 then v_contact:=null; end if;
+    v_result:=v_result||jsonb_build_object('assignment','automatic','assigned_at',clock_timestamp(),
+      'client_id',v_client,'site_id',v_site,'contact_id',v_contact);
+    update public.romax_opportunities set commercial_client_id=v_client,
+      commercial_site_id=v_site,commercial_contact_id=v_contact,match_status='confirmed',
+      suggested_match=v_result
+      where id=p_opportunity and organization_id=p_org;
+    return v_result;
+  end if;
   update public.romax_opportunities
     set suggested_match=v_result,match_status=case v_status when 'proposed' then 'suggested' else 'ambiguous' end
     where id=p_opportunity and organization_id=p_org and (suggested_match is distinct from v_result
@@ -171,7 +190,7 @@ create function romax_identity_private.on_insert() returns trigger
 language plpgsql security definer set search_path='' as $$
 begin
   begin
-    perform romax_identity_private.identify(new.organization_id,new.id);
+    perform romax_identity_private.identify(new.organization_id,new.id,coalesce(current_setting('role',true),'')='service_role');
   exception when others then
     raise warning 'romax identification skipped (%)',sqlstate;
   end;
@@ -226,7 +245,7 @@ begin
 end $$;
 
 revoke all on function romax_identity_private.norm(text),romax_identity_private.bare(text),
-  romax_identity_private.mentions(text,text,integer),romax_identity_private.identify(uuid,uuid),
+  romax_identity_private.mentions(text,text,integer),romax_identity_private.identify(uuid,uuid,boolean),
   romax_identity_private.on_insert(),romax_identity_private.require_reviewer(uuid),
   public.romax_opportunity_identify(uuid,uuid),public.romax_opportunity_reject_identification(uuid,uuid)
   from public,anon,authenticated,service_role;
