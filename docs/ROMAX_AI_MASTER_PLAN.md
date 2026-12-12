@@ -122,7 +122,7 @@ Conteos en Cloud el 11/12/2026:
 - **Reglas:** automatización apagada por organización (`auto_actions_enabled`); coincidencia ambigua → alerta; la base solo puede volver una decisión más conservadora.
 - **Dependencias:** 6.2 aprobado.
 - **Aceptación:** 0 oportunidades duplicadas; 100 % con evidencia; toda alerta puede resolverse desde la pantalla; reversión apagando un ajuste.
-- **Incrementos:** `GMAIL-IA-03F` (completado), `GMAIL-IA-04` (completado, sin activar), `GMAIL-IA-05` (filtro comercial, exclusiones recuperables y reglas por corrección humana, construido; `docs/ROMAX_GMAIL_IA_05.md`). **Siguiente:** activación supervisada.
+- **Incrementos:** `GMAIL-IA-03F` (completado), `GMAIL-IA-04` (completado, sin activar), `GMAIL-IA-05` (filtro comercial, exclusiones recuperables y reglas por corrección humana, construido; `docs/ROMAX_GMAIL_IA_05.md`). **Siguiente:** activación supervisada (`docs/ROMAX_GMAIL_IA_ACT.md`); antes de clasificar correo real hay que fusionar y desplegar el enmascarado operativo (`ACT-03a`, PR #189).
 
 **Migraciones en Cloud** (el número del repositorio y el registrado en Cloud no coinciden; no reaplicar):
 
@@ -132,7 +132,7 @@ Conteos en Cloud el 11/12/2026:
 | `20261211190000` | `20261212155721` | Base operativa Gmail-IA |
 | `20261212120000` | `20261212155733` | Bandeja «Por evaluar» |
 | `20261212180000` | `20261212161324` | Interruptores y ejecuciones |
-| `20261212200000` | Pendiente | Exclusiones y reglas por corrección |
+| `20261212200000` | `20261212162648` | Exclusiones y reglas por corrección |
 
 ### 6.4 Identificación de clientes, sedes y contactos
 

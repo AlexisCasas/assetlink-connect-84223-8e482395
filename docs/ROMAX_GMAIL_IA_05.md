@@ -78,6 +78,8 @@ El tope efectivo sigue en USD 1 diario y USD 10 mensual.
 
 ## 7. Orden de activación (cada paso con autorización)
 
+El procedimiento vigente es [GMAIL-IA-ACT](ROMAX_GMAIL_IA_ACT.md). El worker instalado **no** enmascara; ver `ACT-03a`.
+
 1. Aplicar en Cloud `20261212200000` **antes** de desplegar el worker de esta versión.
 2. Seguir `docs/ROMAX_GMAIL_IA_04.md` (secretos, despliegue sin verificación de JWT, `sync_enabled`, programación).
 3. Encender `classification_enabled` con `ROMAX_AI_ENABLED=true`. Con `auto_actions_enabled` apagado, revisar
@@ -95,3 +97,10 @@ El tope efectivo sigue en USD 1 diario y USD 10 mensual.
 `ai-engine.test.ts` y `ai-policy.test.ts` (tres destinos y contradicciones), `gmail-ia-05/test.sql` (historial,
 recuperación, permisos, aislamiento, reglas por remitente), `ai-alerts.test.tsx` (pantalla), `ai-worker.test.ts` y
 `gmail-ia-02a` (presupuesto), y las regresiones anteriores.
+
+## Cierre en producción (12/12/2026)
+
+- Migración aplicada en Cloud: `20261212200000` → `20261212162648`.
+- `romax-gmail-ai-worker` instalado (versión 1, `verify_jwt=false`) y apagado. Su punto de entrada importa el código desde el commit `2761b85`, fijado por SHA.
+- `ROMAX_GMAIL_AI_WORKER_ENABLED` y `ROMAX_GMAIL_AI_WORKER_SECRET` siguen sin definir; hay que configurarlos solo al activar.
+- Vercel producción en `2761b85`. Cron, sincronización, clasificación y acciones automáticas siguen apagados.
