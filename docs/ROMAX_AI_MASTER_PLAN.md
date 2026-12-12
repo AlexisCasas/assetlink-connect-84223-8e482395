@@ -132,7 +132,7 @@ Conteos en Cloud el 11/12/2026:
 | `20261211190000` | `20261212155721` | Base operativa Gmail-IA |
 | `20261212120000` | `20261212155733` | Bandeja «Por evaluar» |
 | `20261212180000` | `20261212161324` | Interruptores y ejecuciones |
-| `20261212200000` | Pendiente | Exclusiones y reglas por corrección |
+| `20261212200000` | `20261212162648` | Exclusiones y reglas por corrección |
 
 ### 6.4 Identificación de clientes, sedes y contactos
 
