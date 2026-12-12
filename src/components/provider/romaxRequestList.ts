@@ -9,7 +9,13 @@ export const classificationLabels: Record<string,string> = {
 export const matchLabels: Record<string,string> = {
   unmatched:'Sin vincular',suggested:'Coincidencia sugerida',confirmed:'Vinculada',ambiguous:'Requiere revisión',
 };
+export type Identification = {
+  status: 'proposed'|'ambiguous'|'rejected'; method?: string|null; sender_verified?: boolean;
+  client_id?: string|null; site_id?: string|null; contact_id?: string|null;
+  candidates?: { client_id: string; evidence: { method: string; value: string }[] }[];
+};
 export type Opportunity = {
+  suggested_match?: Identification|null;
   id:string;status:string;classification:string;classification_confidence:number|null;classification_reason:string|null;
   commercial_client_id:string|null;commercial_site_id:string|null;commercial_contact_id:string|null;
   match_status:string;subject:string|null;sender_email:string|null;received_at:string|null;snippet:string|null;
