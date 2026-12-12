@@ -111,7 +111,7 @@ Ensayo de las reglas sobre el texto ya enmascarado de los 30 correos, sin salir 
 
 El modo sombra solo impone el acumulado de USD 2; los límites diario (USD 1) y mensual (USD 10) no se aplican. Con los precios documentados (USD 0.25 y 1.50 por millón) y el máximo de entrada, 30 correos con un reintento cada uno quedan por debajo de USD 0.25. La estimación depende de que los secretos de precio tengan esos valores; el consumo se vigila durante la ejecución.
 
-**Obligatorio antes de 03E (300 correos):** aplicar los límites diario y mensual también en modo sombra.
+**Actualización del 12/12/2026:** `03E` se omitió y no habrá más ejecuciones en modo sombra, por lo que este límite ya no se desarrolla allí. El flujo operativo aplica los límites diario y mensual en `romax_gmail_ai_reserve`.
 
 ## 9. Confirmaciones dentro de la página (03D.7, 12/12/2026)
 
