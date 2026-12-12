@@ -16,7 +16,8 @@ insert into public.romax_gmail_connections(organization_id,status,mailbox_email,
 -- Organization B owns an opportunity with the same reference; it must never be touched or matched.
 insert into public.romax_opportunities(organization_id,source_system,source_thread_id,source_message_id,subject,sender_email,received_at,status,match_status)
  values ('e1fe0000-0000-4000-8000-00000000000b','gmail','b-thread','b-message','Synthetic SC-70001','compras@cliente.example',now(),'new','unmatched');
-insert into public.romax_gmail_ai_settings values ('e1fe0000-0000-4000-8000-00000000000a',true);
+insert into public.romax_gmail_ai_settings(organization_id,auto_actions_enabled,sync_enabled,classification_enabled)
+ values ('e1fe0000-0000-4000-8000-00000000000a',true,true,true);
 notify pgrst, 'reload schema';
 SQL
 sleep 5
