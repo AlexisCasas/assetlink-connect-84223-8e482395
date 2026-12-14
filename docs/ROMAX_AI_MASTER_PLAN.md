@@ -65,7 +65,7 @@ flowchart TD
 | 1 | Sincronización cada 5 minutos | 🟡 En Cloud el esquema (`IA-04`), sin activar | Despliegue del worker y programación |
 | 2 | Clasificación con Gemini | 🟡 Piloto de 30 completado; IA operativa apagada | Activación con supervisión humana |
 | 3 | Oportunidades y seguimientos | 🟡 Motor y bandeja «Por evaluar» construidos, sin activar | Activar la sincronización y después la clasificación |
-| 4 | Clientes, sedes y contactos | 🟡 Directorio operativo | Identificación automática |
+| 4 | Clientes, sedes y contactos | 🟡 Identificación (`ID-01`) construida, sin activar | Aplicar, encender y medir |
 | 5 | Documentos | 🟡 Lectores y revisión construidos | Entorno que ejecute los lectores; interpretación con IA |
 | 6 | Histórico | 🟡 25 cotizaciones cargadas | Revisar precios y partidas |
 | 7 | Catálogo y tarifas | 🔴 Catálogo sin precios | Tarifas aprobadas |
@@ -136,13 +136,11 @@ Conteos en Cloud el 11/12/2026:
 
 ### 6.4 Identificación de clientes, sedes y contactos
 
-- **Existe:** `commercial_clients`, `commercial_client_sites`, `commercial_client_contacts`, `commercial_client_contact_sites`; altas manuales (`CommercialMasterCreate.tsx`); en `romax_opportunities`, las columnas `commercial_client_id`, `commercial_site_id`, `commercial_contact_id`, `match_status` y `suggested_match`.
-- **Falta:** la oportunidad creada por la IA nace `unmatched`. No hay identificación automática.
-- **Gemini:** solo para extraer de la firma y el cuerpo el nombre de sede o empresa cuando la coincidencia exacta falle. La asignación se propone en `suggested_match`.
-- **Reglas:** 1) correo exacto de un contacto autenticado; 2) dominio que pertenezca a un único cliente; 3) sede por código o nombre; 4) si hay más de un candidato, elige una persona. Nunca se crean clientes automáticamente.
-- **Dependencias:** calidad del directorio; 6.3.
-- **Aceptación:** en el conjunto de prueba, ≥ 90 % de clientes propuestos correctos y 0 asignaciones confirmadas sin persona cuando haya ambigüedad.
-- **Incremento:** `ID-01`.
+- **Existe:** `commercial_clients`, `commercial_client_sites`, `commercial_client_contacts`, `commercial_client_contact_sites` y altas manuales.
+- **`ID-01` construido, sin aplicar en Cloud ni desplegado** (`docs/ROMAX_ID_01.md`): al nacer una solicitud, reglas en la base proponen cliente, sede y contacto en `suggested_match`; una persona confirma, corrige o rechaza. Añade alias de cliente.
+- **Falta:** aplicar la migración y encender `VITE_ROMAX_IDENTIFICATION_ENABLED` con autorización; medir con uso real.
+- **Gemini:** no se usa. Futuro: solo cuando las reglas no basten (sin propuesta o ambigua), con enmascarado y autorización aparte.
+- **Aceptación:** con uso real, ≥ 90 % de clientes propuestos correctos y 0 vinculaciones sin persona.
 
 ### 6.5 Extracción y análisis técnico de documentos
 

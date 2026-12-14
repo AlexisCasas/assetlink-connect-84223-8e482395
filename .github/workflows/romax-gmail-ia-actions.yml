@@ -10,6 +10,10 @@ on:
       - 'src/components/provider/shadowEvaluation.ts'
       - 'src/components/provider/OpportunitiesView.tsx'
       - 'src/components/provider/AiAlertsPanel.tsx'
+      - 'src/components/provider/IdentificationPanel.tsx'
+      - 'src/components/provider/RequestDetail.tsx'
+      - 'src/components/provider/romaxRequestList.ts'
+      - 'supabase/qa/id-01/**'
       - 'src/components/provider/aiAlerts.ts'
       - 'tests/romax-shadow-evaluation.test.ts'
       - 'tests/ui/**'
@@ -32,6 +36,7 @@ env:
   ALERTS_MIGRATION: supabase/migrations/20261212120000_romax_commercial_alert_resolution.sql
   SYNC_MIGRATION: supabase/migrations/20261212180000_romax_gmail_ia_sync_control.sql
   FILTER_MIGRATION: supabase/migrations/20261212200000_romax_gmail_ia_commercial_filter.sql
+  ID_MIGRATION: supabase/migrations/20261213000000_romax_opportunity_identification.sql
 jobs:
   engine:
     runs-on: ubuntu-latest
@@ -102,6 +107,13 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03f/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-04/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-05/test.sql
+      - name: ID-01 identification, confirmation, isolation and rollback
+        run: |
+          set -euo pipefail
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/id-01/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/id-01/rollback.sql
+          psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$ID_MIGRATION"
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/id-01/test.sql
       - name: Shadow evaluation permissions, blind labelling, budget and retention
         run: psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03a/test.sql
       - name: Shadow evaluation rollback and reinstall
@@ -179,6 +191,7 @@ jobs:
           mv "$ALERTS_MIGRATION" /tmp/gmail-ia-alerts.sql
           mv "$SYNC_MIGRATION" /tmp/gmail-ia-sync.sql
           mv "$FILTER_MIGRATION" /tmp/gmail-ia-filter.sql
+          mv "$ID_MIGRATION" /tmp/id-01.sql
           git fetch --depth=1 origin "$HIST01_SHA"
           git show "$HIST01_SHA:$HIST01" >"$HIST01"
           grep -q 'CREATE TABLE public.commercial_quote_line_reviews' "$HIST01"
@@ -199,6 +212,7 @@ jobs:
           cp /tmp/gmail-ia-alerts.sql "$ALERTS_MIGRATION"
           cp /tmp/gmail-ia-sync.sql "$SYNC_MIGRATION"
           cp /tmp/gmail-ia-filter.sql "$FILTER_MIGRATION"
+          cp /tmp/id-01.sql "$ID_MIGRATION"
           supabase migration up --local
           psql "$DB" -Atc "select to_jsonb(o) from public.romax_opportunities o order by id" | diff /tmp/before.txt -
           test "$(psql "$DB" -Atc "select count(*) from public.romax_gmail_ai_settings")" = 0
@@ -212,6 +226,7 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03f/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-04/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-05/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/id-01/test.sql
           bash supabase/qa/gmail-ia-01c/concurrency.sh
           bash supabase/qa/gmail-ia-03f/concurrency.sh
       - if: always()
@@ -276,10 +291,10 @@ jobs:
         run: |
           npx tsc --noEmit -p tsconfig.app.json >/tmp/tsc.log 2>&1 || true
           cat /tmp/tsc.log
-          if grep -E 'ShadowEvaluationPanel|shadowEvaluation|useConfirmDialog|OpportunitiesView|AiAlertsPanel|aiAlerts' /tmp/tsc.log; then exit 1; fi
+          if grep -E 'ShadowEvaluationPanel|shadowEvaluation|useConfirmDialog|OpportunitiesView|AiAlertsPanel|aiAlerts|IdentificationPanel|RequestDetail|romaxRequestList' /tmp/tsc.log; then exit 1; fi
       - name: Lint the new files
-        run: npx eslint src/components/provider/ShadowEvaluationPanel.tsx src/components/provider/shadowEvaluation.ts src/components/provider/useConfirmDialog.tsx src/components/provider/AiAlertsPanel.tsx src/components/provider/aiAlerts.ts
+        run: npx eslint src/components/provider/ShadowEvaluationPanel.tsx src/components/provider/shadowEvaluation.ts src/components/provider/useConfirmDialog.tsx src/components/provider/AiAlertsPanel.tsx src/components/provider/aiAlerts.ts src/components/provider/IdentificationPanel.tsx
       - name: Production build, with the screen off and on
         run: |
           npm run build
-          VITE_ROMAX_AI_EVALUATION_ENABLED=true VITE_ROMAX_AI_ALERTS_ENABLED=true npm run build
+          VITE_ROMAX_AI_EVALUATION_ENABLED=true VITE_ROMAX_AI_ALERTS_ENABLED=true VITE_ROMAX_IDENTIFICATION_ENABLED=true npm run build
