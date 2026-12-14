@@ -170,3 +170,20 @@ t("Q03d an unread document is never discarded on its own", { body: "Le ofrecemos
 t("Q04 bulk advertising with a file is still excluded", { body: "Aprovecha las ofertas, ver catálogo adjunto.", intent: "promotion", labels: ["CATEGORY_PROMOTIONS"], listUnsubscribe: true, documents: 1 }, "exclude:verified_noncommercial");
 t("Q05 a reply with follow-up intent links without a second request", { body: "Seguimiento a lo solicitado.", earlier: "Solicitamos cotización de pintado.", intent: "follow_up", match: "unique" }, "link:verified_existing_opportunity");
 t("Q05b a new request inside the same conversation is reviewed", { body: "Además solicitamos cotización de fumigación.", earlier: "Solicitamos cotización de pintado.", match: "unique" }, "alert:new_intent_in_thread");
+
+t("Q01 an explicit, authenticated, new request is confirmed", { body: "Solicitamos cotización para el mantenimiento preventivo de la sede." }, "create:verified_new_request");
+t("Q02 an ambiguous message goes to a person", { body: "Sobre lo conversado, avísame.", intent: "ambiguous" }, "alert:ambiguous");
+t("Q21 with the flag off nothing is created", { body: "Solicitamos cotización para pintado.", auto: false }, "alert:automation_disabled");
+t("evidence taken from quoted history never creates", { body: "Gracias, solicitamos confirmar recepción.\nEl lun, 5 ene escribió:\nSolicitamos cotización de obra.", subject: "Re: consulta", excerpt: "Solicitamos cotización de obra" }, "alert:evidence_from_quoted_text");
+
+Deno.test("Q10 a masking failure sends nothing to the model", async () => {
+  // An earlier message the masker cannot process: nothing of the thread may leave.
+  const r = await run({ body: "Solicitamos cotización.", earlier: 123 as unknown as string });
+  equal(r.classifierCalls, 0);
+  equal(r.last.action, "retry");
+});
+
+Deno.test("policy version travels with every decision", async () => {
+  const r = await run({ body: "Solicitamos cotización de pintado." });
+  equal((r.last as { policy_version?: string }).policy_version, "gmail-v2-p1");
+});

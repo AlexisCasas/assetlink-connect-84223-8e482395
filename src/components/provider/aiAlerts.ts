@@ -35,6 +35,8 @@ const reasonLabels: Record<string, string> = {
   retries_exhausted: 'No se pudo analizar tras varios intentos',
   recovered_from_exclusion: 'Recuperado de los correos excluidos',
   attachment_unread: 'Depende de un adjunto no analizado',
+  evidence_from_quoted_text: 'La evidencia viene del historial citado',
+  verified_new_request: 'Solicitud nueva y explícita',
   new_intent_in_thread: 'Nueva solicitud posible en una conversación ya registrada',
   verified_noncommercial: 'Publicidad, oferta o mensaje sin relación comercial',
   confirmed_spam: 'Gmail lo marcó como correo no deseado',

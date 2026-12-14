@@ -197,8 +197,13 @@ export async function processJob(job: Job, deps: Deps): Promise<ApplyResult | { 
   // No fallback to the original: if masking fails nothing is sent, and after the last attempt a
   // person gets an alert. The error is not propagated because it could quote the mail.
   let texts: ThreadText[];
+  // The target's own new words, masked like the payload: automatic creation must quote them.
+  let ownWords = "";
   try {
-    texts = maskMessages(thread.messages).map((m) => ({
+    const masked = maskMessages(thread.messages);
+    const own = masked.find((m) => m.id === target.id)!;
+    ownWords = `${own.subject}\n${currentText(own)}`;
+    texts = masked.map((m) => ({
       id: m.id,
       text: `${m.subject}\n${m.body}`,
       direction: m.labels.includes("SENT") || isInternal(m.from) ? "sent" : "received",
@@ -275,6 +280,11 @@ export async function processJob(job: Job, deps: Deps): Promise<ApplyResult | { 
   // A new request inside a conversation that already has one: a person decides, nothing is duplicated.
   if (decision.action === "link" && result.intent === "quote_request" && cue && thread.messages.length > 1) {
     return send("alert", "new_intent_in_thread", result);
+  }
+  // A request is never created from words the sender only quoted from earlier mail.
+  if ((decision.action === "create" || decision.reason === "automation_disabled") &&
+    !result.evidence.some((x) => x.messageId === target.id && ownWords.includes(x.excerpt))) {
+    return send("alert", "evidence_from_quoted_text", result);
   }
   return send(decision.action, decision.reason, result);
 }
