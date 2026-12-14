@@ -33,11 +33,6 @@ end $$;
 create function pg_temp.as_user(p_user text) returns void language sql as $$
  select set_config('request.jwt.claims',json_build_object('sub',p_user,'role','authenticated')::text,true)::text
 $$;
-create function pg_temp.resolve(p_id uuid,p_outcome text,p_op uuid default null) returns jsonb language plpgsql as $resolve$
-begin
- return public.romax_held_mail_resolve('e3b00000-0000-4000-8000-00000000000a',p_id,p_outcome,'Synthetic reason',p_op);
-end;
-$resolve$;
 do $$ begin
  if has_schema_privilege('authenticated','romax_reconciliation_private','usage')
  or has_function_privilege('anon','public.romax_held_mail_list(uuid,integer,uuid)','execute')
@@ -59,20 +54,20 @@ do $$ declare a uuid:='e3b00000-0000-4000-8000-00000000000a'; begin
  perform pg_temp.as_user('e3b00000-0000-4000-8000-0000000000a1');
  if (select count(*) from public.romax_held_mail_list(a))<>4 then raise exception 'tenant list'; end if;
  if (select count(*) from public.romax_held_mail_list(a,2,'e3b00000-0000-4000-8000-000000000011'))<>2 then raise exception 'pagination'; end if;
- perform pg_temp.fails($q$select pg_temp.resolve('e3b00000-0000-4000-8000-000000000015','noncommercial')$q$,'P0002');
- perform pg_temp.fails($q$select pg_temp.resolve('e3b00000-0000-4000-8000-000000000011','handled_link','e3b00000-0000-4000-8000-000000000022')$q$,'22023');
- perform pg_temp.fails($q$select pg_temp.resolve('e3b00000-0000-4000-8000-000000000014','release')$q$,'22023');
- if pg_temp.resolve('e3b00000-0000-4000-8000-000000000011','handled_link','e3b00000-0000-4000-8000-000000000021')->>'outcome'<>'resolved' then raise exception 'link'; end if;
- if pg_temp.resolve('e3b00000-0000-4000-8000-000000000011','handled_link','e3b00000-0000-4000-8000-000000000021')->>'outcome'<>'unchanged' then raise exception 'idempotency'; end if;
- if pg_temp.resolve('e3b00000-0000-4000-8000-000000000011','noncommercial')->>'outcome'<>'already_resolved' then raise exception 'contradiction'; end if;
- if pg_temp.resolve('e3b00000-0000-4000-8000-000000000012','handled_no_opportunity')->>'outcome'<>'resolved' then raise exception 'handled'; end if;
- if pg_temp.resolve('e3b00000-0000-4000-8000-000000000013','noncommercial')->>'outcome'<>'resolved' then raise exception 'noncommercial'; end if;
+ perform pg_temp.fails($q$select public.romax_held_mail_resolve('e3b00000-0000-4000-8000-00000000000a','e3b00000-0000-4000-8000-000000000015','noncommercial','Synthetic reason',null)$q$,'P0002');
+ perform pg_temp.fails($q$select public.romax_held_mail_resolve('e3b00000-0000-4000-8000-00000000000a','e3b00000-0000-4000-8000-000000000011','handled_link','Synthetic reason','e3b00000-0000-4000-8000-000000000022')$q$,'22023');
+ perform pg_temp.fails($q$select public.romax_held_mail_resolve('e3b00000-0000-4000-8000-00000000000a','e3b00000-0000-4000-8000-000000000014','release','Synthetic reason',null)$q$,'22023');
+ if public.romax_held_mail_resolve('e3b00000-0000-4000-8000-00000000000a','e3b00000-0000-4000-8000-000000000011','handled_link','Synthetic reason','e3b00000-0000-4000-8000-000000000021')->>'outcome'<>'resolved' then raise exception 'link'; end if;
+ if public.romax_held_mail_resolve('e3b00000-0000-4000-8000-00000000000a','e3b00000-0000-4000-8000-000000000011','handled_link','Synthetic reason','e3b00000-0000-4000-8000-000000000021')->>'outcome'<>'unchanged' then raise exception 'idempotency'; end if;
+ if public.romax_held_mail_resolve('e3b00000-0000-4000-8000-00000000000a','e3b00000-0000-4000-8000-000000000011','noncommercial','Synthetic reason',null)->>'outcome'<>'already_resolved' then raise exception 'contradiction'; end if;
+ if public.romax_held_mail_resolve('e3b00000-0000-4000-8000-00000000000a','e3b00000-0000-4000-8000-000000000012','handled_no_opportunity','Synthetic reason',null)->>'outcome'<>'resolved' then raise exception 'handled'; end if;
+ if public.romax_held_mail_resolve('e3b00000-0000-4000-8000-00000000000a','e3b00000-0000-4000-8000-000000000013','noncommercial','Synthetic reason',null)->>'outcome'<>'resolved' then raise exception 'noncommercial'; end if;
 end $$;
 reset role;
 update public.romax_gmail_ai_settings set classification_enabled=true where organization_id='e3b00000-0000-4000-8000-00000000000a';
 set local role authenticated;
 do $$ begin
- if pg_temp.resolve('e3b00000-0000-4000-8000-000000000014','release')->>'outcome'<>'resolved' then raise exception 'release'; end if;
+ if public.romax_held_mail_resolve('e3b00000-0000-4000-8000-00000000000a','e3b00000-0000-4000-8000-000000000014','release','Synthetic reason',null)->>'outcome'<>'resolved' then raise exception 'release'; end if;
  if exists(select 1 from public.romax_held_mail_list('e3b00000-0000-4000-8000-00000000000a')) then raise exception 'held remaining'; end if;
 end $$;
 reset role;
