@@ -59,6 +59,7 @@ jobs:
           cmp supabase/functions/romax-gmail-connection/attachments.ts supabase/functions/romax-gmail-connection-qa/attachments.ts
           cmp supabase/functions/romax-gmail-connection/quarantine.ts supabase/functions/romax-gmail-connection-qa/quarantine.ts
           cmp supabase/functions/romax-gmail-connection/processing-status.ts supabase/functions/romax-gmail-connection-qa/processing-status.ts
+          cmp supabase/functions/romax-gmail-connection/history-audit.ts supabase/functions/romax-gmail-connection-qa/history-audit.ts
           cmp supabase/functions/romax-gmail-connection/sync-control.ts supabase/functions/romax-gmail-connection-qa/sync-control.ts
           cmp supabase/functions/romax-gmail-connection/ai-worker-auth.ts supabase/functions/romax-gmail-connection-qa/ai-worker-auth.ts
       - run: deno check --node-modules-dir=none supabase/functions/romax-gmail-connection/index.ts supabase/functions/romax-gmail-connection-qa/index.ts

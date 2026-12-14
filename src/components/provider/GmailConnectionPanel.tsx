@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Mail } from 'lucide-react';
+import HistoryAudit, { type AuditPage } from './HistoryAudit';
 import type { Proposal } from './romaxEnrichment';
 import { canConfirmGmailImport } from './gmailImportPolicy';
 import SyncStatus, { automationNotice, type SyncState } from './SyncStatus';
@@ -40,7 +41,7 @@ type Preview = { window_start:string; window_end:string; candidates:Candidate[];
 const labels:Record<string,string>={quote_request:'Nueva solicitud candidata',follow_up:'Actualización / seguimiento',adjustment:'Reajuste',quoted:'Posiblemente cotizada',operational:'Operativa',other:'Otros',review:'Requiere revisión'};
 type SyncNow = { result:'done'|'already_running'|'disabled'|'unavailable'|'failed'; enqueued?:number; processed?:number };
 const syncMessages:Record<SyncNow['result'],string>={done:'Sincronización completada.',already_running:'Ya hay una sincronización en curso. Espera a que termine.',disabled:'La sincronización automática está apagada; solo se actualizó la vista.',unavailable:'La sincronización manual no está disponible; solo se actualizó la vista.',failed:'No se pudo completar la sincronización. Revisa el estado antes de repetir.'};
-type Result = { sync?:SyncState; sync_now?:SyncNow; discovery?:{detected:number;registered:number;unchanged:number;partial:boolean}; quarantine?:{results:{id:string;status:string}[];skipped:number}; enrichment?: Proposal; status?: string; mailbox?: string; authorization_url?: string; state?: string; verified?: boolean; error?: string; outcome?: 'imported'|'already_exists'; opportunity_id?:string; opportunity_status?:string } & Partial<Preview>;
+type Result = { audit?:AuditPage; sync?:SyncState; sync_now?:SyncNow; discovery?:{detected:number;registered:number;unchanged:number;partial:boolean}; quarantine?:{results:{id:string;status:string}[];skipped:number}; enrichment?: Proposal; status?: string; mailbox?: string; authorization_url?: string; state?: string; verified?: boolean; error?: string; outcome?: 'imported'|'already_exists'; opportunity_id?:string; opportunity_status?:string } & Partial<Preview>;
 export async function gmailConnection(organizationId: string, action: string, extra: Record<string,unknown> = {}): Promise<Result> {
   const { data, error } = await supabase.functions.invoke(GMAIL_FUNCTION_NAME, { body: { ...extra, organization_id:organizationId, action } });
   if (error || !data || data.error) throw new Error('No se pudo completar la operación. Comprueba la configuración o vuelve a conectar.');
@@ -172,5 +173,6 @@ export default function GmailConnectionPanel({ organizationId,onImported,onOpenO
         {preview.next_cursor&&<Button variant="outline" disabled={busy} onClick={()=>void sync(true)}>Cargar más conversaciones</Button>}
         <p className="text-xs text-muted-foreground">Resultados temporales en pantalla. Si la importación no está habilitada, solo se permite revisar; las confirmaciones caducan tras cinco minutos. Clasificación basada en el texto disponible y los extractos; no garantiza que una solicitud esté pendiente. El cuerpo completo no se guarda.</p>
       </section>}
+      {!GMAIL_QA_MODE && connected && <details className="rounded-md border p-3"><summary className="cursor-pointer text-xs font-medium">Auditoría histórica (solo lectura)</summary><div className="pt-3"><HistoryAudit load={async(since,cursor)=>{const result=await gmailConnection(organizationId,'history_audit',cursor?{since,cursor}:{since});if(!result.audit)throw new Error('audit');return result.audit;}}/></div></details>}
     </CardContent></Card>;
 }
