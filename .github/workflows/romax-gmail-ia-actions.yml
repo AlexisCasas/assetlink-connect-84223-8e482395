@@ -4,6 +4,8 @@ on:
     paths:
       - 'supabase/functions/romax-gmail-connection/ai-*.ts'
       - 'supabase/functions/romax-gmail-connection/processing-status*.ts'
+      - 'supabase/functions/romax-gmail-connection/sync-control*.ts'
+      - 'src/components/provider/SyncStatus.tsx'
       - 'supabase/functions/romax-gmail-connection/handler.ts'
       - 'src/components/provider/GmailConnectionPanel.tsx'
       - 'supabase/functions/romax-gmail-ai-worker/**'
@@ -22,6 +24,7 @@ on:
       - 'tests/ui/**'
       - 'src/components/provider/useConfirmDialog.tsx'
       - 'supabase/qa/gmail-ia-*/**'
+      - 'supabase/qa/gmail-v2/**'
       - 'supabase/migrations/**'
       - 'supabase/ops/**'
       - 'scripts/qa/romax_gmail_ia_build_migration.sh'
@@ -40,6 +43,7 @@ env:
   SYNC_MIGRATION: supabase/migrations/20261212180000_romax_gmail_ia_sync_control.sql
   FILTER_MIGRATION: supabase/migrations/20261212200000_romax_gmail_ia_commercial_filter.sql
   ID_MIGRATION: supabase/migrations/20261213000000_romax_opportunity_identification.sql
+  SCHEDULE_V2_MIGRATION: supabase/migrations/20261214180000_romax_gmail_v2_sync_schedule.sql
   RECONCILIATION_MIGRATION: supabase/migrations/20261214162208_romax_held_mail_reconciliation.sql
 jobs:
   engine:
@@ -53,7 +57,7 @@ jobs:
         with:
           deno-version: v2.4.5
       - run: deno check --no-config supabase/functions/romax-gmail-connection/ai-engine.ts supabase/functions/romax-gmail-connection/ai-engine.test.ts supabase/functions/romax-gmail-connection/ai-worker-auth.ts
-      - run: deno test --no-config supabase/functions/romax-gmail-connection/ai-policy.test.ts supabase/functions/romax-gmail-connection/ai-engine.test.ts supabase/functions/romax-gmail-connection/processing-status.test.ts
+      - run: deno test --no-config supabase/functions/romax-gmail-connection/ai-policy.test.ts supabase/functions/romax-gmail-connection/ai-engine.test.ts supabase/functions/romax-gmail-connection/processing-status.test.ts supabase/functions/romax-gmail-connection/sync-control.test.ts
       - name: Operational masking of the exact payload sent to the provider
         run: |
           deno check --no-config supabase/functions/romax-gmail-connection/ai-masking.test.ts
@@ -130,6 +134,7 @@ jobs:
       - name: Rollback, regression without GMAIL-IA, and reinstall
         run: |
           set -euo pipefail
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-v2/rollback_schedule.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-act03b/rollback.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-05/rollback.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-04/rollback.sql
@@ -144,6 +149,7 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$FILTER_MIGRATION"
           psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$RECONCILIATION_MIGRATION"
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-act03b/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$SCHEDULE_V2_MIGRATION"
       - name: Existing Gmail concurrency regressions
         run: |
           set -euo pipefail
@@ -162,6 +168,8 @@ jobs:
         run: bash supabase/qa/gmail-ia-03a/e2e.sh
       - name: Five-minute schedule, installed and removed
         run: bash supabase/qa/gmail-ia-04/schedule.sh
+      - name: Thirty-minute schedule replaces the five-minute job
+        run: bash supabase/qa/gmail-v2/schedule.sh
       - name: Shadow rollback refuses to destroy human labels
         run: |
           if psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03a/rollback.sql; then exit 1; fi
@@ -198,6 +206,7 @@ jobs:
       - name: Rebuild the previous base, including the PR 160 schema
         run: |
           set -euo pipefail
+          mv "$SCHEDULE_V2_MIGRATION" /tmp/gmail-v2-schedule.sql
           mv "$MIGRATION" /tmp/gmail-ia.sql
           mv "$SHADOW_MIGRATION" /tmp/gmail-ia-shadow.sql
           mv "$ALERTS_MIGRATION" /tmp/gmail-ia-alerts.sql
@@ -227,6 +236,7 @@ jobs:
           cp /tmp/gmail-ia-filter.sql "$FILTER_MIGRATION"
           cp /tmp/id-01.sql "$ID_MIGRATION"
           cp /tmp/gmail-ia-reconciliation.sql "$RECONCILIATION_MIGRATION"
+          cp /tmp/gmail-v2-schedule.sql "$SCHEDULE_V2_MIGRATION"
           supabase migration up --local
           psql "$DB" -Atc "select to_jsonb(o) from public.romax_opportunities o order by id" | diff /tmp/before.txt -
           test "$(psql "$DB" -Atc "select count(*) from public.romax_gmail_ai_settings")" = 0
@@ -261,6 +271,7 @@ jobs:
       - name: Rebuild the schema as Cloud has it today
         run: |
           set -euo pipefail
+          mv "$SCHEDULE_V2_MIGRATION" /tmp/gmail-v2-schedule.sql
           mv "$MIGRATION" /tmp/gmail-ia.sql
           mv "$SHADOW_MIGRATION" /tmp/gmail-ia-shadow.sql
           mv "$ALERTS_MIGRATION" /tmp/gmail-ia-alerts.sql

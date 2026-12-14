@@ -3,6 +3,7 @@ import { randomToken, hashState, pkceChallenge, importKey, seal, unseal, READ_SC
 
 import { DAY_MS, readPreview, importPolicy } from './preview.ts';
 import { processingStatus, type ThreadRecords } from './processing-status.ts';
+import { syncNow, syncStatus } from './sync-control.ts';
 import { candidateDigest, issueConfirmation, openConfirmation, senderEmail } from './import.ts';
 import { discoverAttachments, registryPayload, currentDownloadLocator, type RegistryRow } from './attachments.ts';
 import { fetchQuarantineBytes, QuarantineError, QUARANTINE_BUCKET, type Claim } from './quarantine.ts';
@@ -107,6 +108,15 @@ export function createHandler(deps: Dependencies = { authenticate:getAuthenticat
       mailbox: row?.status === 'connected' ? row.mailbox_email : null,
       connected_at: row?.status === 'connected' ? row.connected_at : null,
     });
+    // Owner only (checked above). Not part of the QA entrypoint's allowed actions.
+    if (body.action === 'sync_status') {
+      try { return reply({ sync: await syncStatus(db,organization) }); }
+      catch { throw new SafeError(503,'No se pudo consultar la sincronización'); }
+    }
+    if (body.action === 'sync_now') {
+      if (!row || row.status !== 'connected' || row.mailbox_email !== config.mailbox) throw new SafeError(409,'No hay una conexión activa');
+      return reply({ sync_now: await syncNow(request,readEnv) });
+    }
     if (body.action === 'start') {
       if (row && !['disconnected','pending','exchanging'].includes(row.status)) throw new SafeError(409,'Desconecta la cuenta antes de volver a conectar');
       if (row?.status === 'exchanging' && !expired) throw new SafeError(409,'Hay una conexión en curso');
