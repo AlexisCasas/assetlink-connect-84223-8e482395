@@ -22,6 +22,10 @@ using (public.has_organization_role(organization_id,array['owner','admin']::publ
   and exists(select 1 from public.organizations o where o.id=romax_gmail_ai_pilots.organization_id
     and o.organization_type='provider_company' and o.status='active'));
 
+-- The limits count decisions by date. A transaction's start time could predate the pilot (it may wait
+-- for the organization lock), so a decision is dated when it is written.
+alter table public.romax_gmail_ai_decisions alter column created_at set default clock_timestamp();
+
 -- Midnight (Lima) that closes the Nth business day after the starting day. Saturdays, Sundays and
 -- the holidays given do not count; mail received on them is still covered while the pilot runs.
 create function public.romax_gmail_ai_pilot_expiry(p_start timestamptz,p_business_days integer,p_holidays date[])
