@@ -117,8 +117,8 @@ jobs:
       - name: ACT-04A pilot limits, expiry, permissions, isolation and rollback
         run: |
           set -euo pipefail
+          # Rolled back: leaves no rows, so the rollback step below can still run.
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/act-04a/test.sql
-          bash supabase/qa/act-04a/concurrency.sh
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/act-04a/open_gate.sql
       - name: Action engine and traceability invariants
         run: |
@@ -178,6 +178,7 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-v2/corrections.sql
           psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$PILOT_MIGRATION"
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/act-04a/test.sql
+          bash supabase/qa/act-04a/concurrency.sh
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/act-04a/open_gate.sql
       - name: Existing Gmail concurrency regressions
         run: |
