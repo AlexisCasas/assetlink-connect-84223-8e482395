@@ -90,7 +90,7 @@ function AlertCard({ alert, opportunities, busy, onSubmit }: {
 }
 
 /** Secondary history of what was left out, with a way back. Loaded only when opened. */
-function ExclusionHistory({ organizationId, onRecovered }: { organizationId: string; onRecovered: () => Promise<unknown> }) {
+export function ExclusionHistory({ organizationId, onRecovered }: { organizationId: string; onRecovered: () => Promise<unknown> }) {
   const [rows, setRows] = useState<Exclusion[] | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');

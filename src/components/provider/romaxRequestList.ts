@@ -90,3 +90,7 @@ export async function collectPages<T extends {id:string}>(read:(from:number,to:n
     if(items.length>expected||!page.length)throw new Error('La consulta quedó incompleta; actualiza nuevamente');
   }
 }
+
+/** Who confirmed a request. Only the worker writes the gmail_ai prefix; everything else was a person. */
+export const confirmedBy=(o:{classification_reason?:string|null}):'ai'|'manual'=>o.classification_reason?.startsWith('gmail_ai:')?'ai':'manual';
+export const confirmationLabels={ai:'Confirmada por IA',manual:'Confirmada manualmente'} as const;
