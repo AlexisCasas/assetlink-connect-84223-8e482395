@@ -18,3 +18,28 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s scripts/qa -p 'test_romax_eco00a_*.py' -v
+
+  import:
+    name: Import, idempotency and rollback (disposable database)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: "2.79.0"
+      - name: Verify isolated context
+        run: test ! -f supabase/.temp/project-ref || { echo "NO_GO linked project"; exit 1; }
+      - name: Start disposable unlinked Supabase
+        run: supabase start
+      - name: End-to-end import with invented data
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          SUPABASE_URL="$API_URL" ANON_KEY="$ANON_KEY" SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" DB_URL="$DB_URL" \
+            python3 scripts/qa/romax_eco00a_integration.py
+      - name: Discard local database
+        if: always()
+        run: supabase stop --no-backup
