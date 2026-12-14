@@ -12,10 +12,10 @@ q "select vault.create_secret('http://127.0.0.1:9/worker','romax_gmail_worker_ur
 psql "$DB" -v ON_ERROR_STOP=1 -q -f supabase/ops/gmail-ia-04/schedule.sql >/dev/null
 psql "$DB" -v ON_ERROR_STOP=1 -q -f supabase/ops/gmail-v2/schedule_30m.sql >/dev/null
 check 'still one job' "$(jobs)" 1
-check 'every thirty minutes' "$(q "set role service_role; select public.romax_gmail_ai_schedule()")" '*/30 * * * *'
+check 'every thirty minutes' "$(q "set role service_role; select public.romax_gmail_sync_schedule()")" '*/30 * * * *'
 check 'no secret in the job' "$(q "select count(*) from cron.job where command like '%synthetic-worker-secret%'")" 0
 psql "$DB" -v ON_ERROR_STOP=1 -q -f supabase/ops/gmail-ia-04/schedule.sql >/dev/null
 check 'rollback to five minutes' "$(q "select schedule from cron.job where jobname='romax-gmail-ai-sync'")" '*/5 * * * *'
 psql "$DB" -v ON_ERROR_STOP=1 -q -f supabase/ops/gmail-ia-04/unschedule.sql >/dev/null
-check 'readers only for the server' "$(q "select has_function_privilege('authenticated','public.romax_gmail_ai_schedule()','execute') or has_function_privilege('anon','public.romax_gmail_ai_schedule()','execute')")" f
+check 'readers only for the server' "$(q "select has_function_privilege('authenticated','public.romax_gmail_sync_schedule()','execute') or has_function_privilege('anon','public.romax_gmail_sync_schedule()','execute')")" f
 echo 'ROMAX_GMAIL_V2_SCHEDULE=PASS'

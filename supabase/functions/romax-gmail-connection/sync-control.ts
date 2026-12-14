@@ -51,7 +51,7 @@ export async function syncStatus(db: Db, organization: string, now = Date.now())
       .order('started_at', { ascending: false }).limit(1),
     db.from('romax_gmail_ai_queue').select('id', { count: 'exact', head: true }).eq('organization_id', organization)
       .in('state', ['pending', 'retry', 'processing']).lte('available_at', new Date(now + 86400000).toISOString()),
-    db.rpc('romax_gmail_ai_schedule'),
+    db.rpc('romax_gmail_sync_schedule'),
   ]);
   if (settings.error || runs.error || lastOk.error) throw new Error('database');
   const enabled = settings.data?.sync_enabled === true || settings.data?.classification_enabled === true;

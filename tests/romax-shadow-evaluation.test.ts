@@ -32,10 +32,11 @@ test('the labelling screen cannot read predictions on its own', () => {
   assert.doesNotMatch(panel, /romax_ai_shadow_/);
 });
 
-test('the tab stays hidden unless the build enables it', () => {
+test('the evaluation stays owner-only, flagged and out of the main navigation', () => {
   const view = read('src/components/provider/OpportunitiesView.tsx');
   assert.match(view, /VITE_ROMAX_AI_EVALUATION_ENABLED==='true'/);
-  assert.equal(view.match(/gmailAllowed&&shadowEnabled&&/g)?.length, 2);
+  assert.equal(view.match(/gmailAllowed&&shadowEnabled&&/g)?.length, 1);
+  assert.doesNotMatch(view, /TabsTrigger value="evaluation"/);
 });
 
 test('the shadow function cannot reach the commercial action engine', () => {
