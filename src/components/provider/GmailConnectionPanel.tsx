@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Mail } from 'lucide-react';
+import HistoryAudit, { type AuditPage } from './HistoryAudit';
 import type { Proposal } from './romaxEnrichment';
 import { canConfirmGmailImport } from './gmailImportPolicy';
-import SyncStatus, { type SyncState } from './SyncStatus';
+import SyncStatus, { automationNotice, type SyncState } from './SyncStatus';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -40,7 +41,7 @@ type Preview = { window_start:string; window_end:string; candidates:Candidate[];
 const labels:Record<string,string>={quote_request:'Nueva solicitud candidata',follow_up:'Actualización / seguimiento',adjustment:'Reajuste',quoted:'Posiblemente cotizada',operational:'Operativa',other:'Otros',review:'Requiere revisión'};
 type SyncNow = { result:'done'|'already_running'|'disabled'|'unavailable'|'failed'; enqueued?:number; processed?:number };
 const syncMessages:Record<SyncNow['result'],string>={done:'Sincronización completada.',already_running:'Ya hay una sincronización en curso. Espera a que termine.',disabled:'La sincronización automática está apagada; solo se actualizó la vista.',unavailable:'La sincronización manual no está disponible; solo se actualizó la vista.',failed:'No se pudo completar la sincronización. Revisa el estado antes de repetir.'};
-type Result = { sync?:SyncState; sync_now?:SyncNow; discovery?:{detected:number;registered:number;unchanged:number;partial:boolean}; quarantine?:{results:{id:string;status:string}[];skipped:number}; enrichment?: Proposal; status?: string; mailbox?: string; authorization_url?: string; state?: string; verified?: boolean; error?: string; outcome?: 'imported'|'already_exists'; opportunity_id?:string; opportunity_status?:string } & Partial<Preview>;
+type Result = { audit?:AuditPage; sync?:SyncState; sync_now?:SyncNow; discovery?:{detected:number;registered:number;unchanged:number;partial:boolean}; quarantine?:{results:{id:string;status:string}[];skipped:number}; enrichment?: Proposal; status?: string; mailbox?: string; authorization_url?: string; state?: string; verified?: boolean; error?: string; outcome?: 'imported'|'already_exists'; opportunity_id?:string; opportunity_status?:string } & Partial<Preview>;
 export async function gmailConnection(organizationId: string, action: string, extra: Record<string,unknown> = {}): Promise<Result> {
   const { data, error } = await supabase.functions.invoke(GMAIL_FUNCTION_NAME, { body: { ...extra, organization_id:organizationId, action } });
   if (error || !data || data.error) throw new Error('No se pudo completar la operación. Comprueba la configuración o vuelve a conectar.');
@@ -145,7 +146,7 @@ export default function GmailConnectionPanel({ organizationId,onImported,onOpenO
       {GMAIL_QA_MODE && <p className="text-xs text-muted-foreground">Entorno QA: conexión y desconexión deshabilitadas. La importación solo se habilita por autorización de servidor.</p>}
       {syncState && <SyncStatus sync={syncState}/>}
       {message && <p role="status" className="text-sm">{message}</p>}
-      <p className="text-xs text-muted-foreground">Lectura de los últimos siete días. Solo se crea una oportunidad si el propietario confirma un candidato habilitado por el servidor. No se descargan adjuntos.</p>
+      <p className="text-xs text-muted-foreground">{automationNotice(syncState?.auto_actions)} La vista previa lee los últimos siete días. No se descargan adjuntos.</p>
       {connected&&preview&&<section className="space-y-3 border-t pt-4">
         <h3 className="font-semibold">Vista previa de solicitudes</h3>
         <p className="text-xs text-muted-foreground">{date(preview.window_start)} — {date(preview.window_end)} (Lima). {preview.scanned} conversaciones consultadas · {preview.candidates.length} con mensajes recibidos. {preview.next_cursor?'Hay más páginas por revisar.':'Fin de los resultados devueltos.'}</p>
@@ -172,5 +173,6 @@ export default function GmailConnectionPanel({ organizationId,onImported,onOpenO
         {preview.next_cursor&&<Button variant="outline" disabled={busy} onClick={()=>void sync(true)}>Cargar más conversaciones</Button>}
         <p className="text-xs text-muted-foreground">Resultados temporales en pantalla. Si la importación no está habilitada, solo se permite revisar; las confirmaciones caducan tras cinco minutos. Clasificación basada en el texto disponible y los extractos; no garantiza que una solicitud esté pendiente. El cuerpo completo no se guarda.</p>
       </section>}
+      {!GMAIL_QA_MODE && connected && <details className="rounded-md border p-3"><summary className="cursor-pointer text-xs font-medium">Auditoría histórica (solo lectura)</summary><div className="pt-3"><HistoryAudit load={async(since,cursor)=>{const result=await gmailConnection(organizationId,'history_audit',cursor?{since,cursor}:{since});if(!result.audit)throw new Error('audit');return result.audit;}}/></div></details>}
     </CardContent></Card>;
 }

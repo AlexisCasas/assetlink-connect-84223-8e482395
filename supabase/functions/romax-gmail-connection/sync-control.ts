@@ -44,7 +44,7 @@ export function nextRun(interval: number | null, now: number): string | null {
 
 export async function syncStatus(db: Db, organization: string, now = Date.now()) {
   const [settings, runs, lastOk, waiting, schedule] = await Promise.all([
-    db.from('romax_gmail_ai_settings').select('sync_enabled,classification_enabled').eq('organization_id', organization).maybeSingle(),
+    db.from('romax_gmail_ai_settings').select('sync_enabled,classification_enabled,auto_actions_enabled').eq('organization_id', organization).maybeSingle(),
     db.from('romax_gmail_ai_runs').select('status,code,started_at,finished_at,enqueued,gap,jobs,lease_until')
       .eq('organization_id', organization).order('started_at', { ascending: false }).limit(1),
     db.from('romax_gmail_ai_runs').select('finished_at').eq('organization_id', organization).eq('status', 'ok')
@@ -63,6 +63,8 @@ export async function syncStatus(db: Db, organization: string, now = Date.now())
   const late = enabled && !running && !!interval && (!lastSuccess || now - Date.parse(lastSuccess) > (2 * interval + 5) * 60000);
   return {
     enabled, running, interval_minutes: interval,
+    // Effective only while classification is on: without it the worker never proposes anything.
+    auto_actions: settings.data?.classification_enabled === true && settings.data?.auto_actions_enabled === true,
     last_success_at: lastSuccess,
     next_run_at: enabled ? nextRun(interval, now) : null,
     last_run: last ? { status: last.status, code: last.code, started_at: last.started_at, finished_at: last.finished_at,

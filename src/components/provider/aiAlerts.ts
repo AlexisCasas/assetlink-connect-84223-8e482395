@@ -15,6 +15,12 @@ export const intentLabels: Record<string, string> = {
 
 const reasonLabels: Record<string, string> = {
   automation_disabled: 'La creación automática está apagada',
+  pilot_not_started: 'El piloto de creación automática no está iniciado',
+  pilot_stopped: 'El piloto de creación automática está detenido',
+  pilot_expired: 'El piloto de creación automática venció',
+  pilot_daily_limit: 'Se alcanzó el límite diario del piloto',
+  pilot_total_limit: 'Se alcanzó el límite total del piloto',
+  pilot_dismissed_sender: 'Remitente descartado antes: requiere una persona',
   ambiguous: 'El mensaje es ambiguo',
   commercial_evidence_not_clear: 'La evidencia comercial no es clara',
   unverified_exclusion: 'Parece irrelevante, pero no se pudo confirmar',
