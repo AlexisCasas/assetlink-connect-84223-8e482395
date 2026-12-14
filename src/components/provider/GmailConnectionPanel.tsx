@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Mail } from 'lucide-react';
 import type { Proposal } from './romaxEnrichment';
 import { canConfirmGmailImport } from './gmailImportPolicy';
-import SyncStatus, { type SyncState } from './SyncStatus';
+import SyncStatus, { automationNotice, type SyncState } from './SyncStatus';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -145,7 +145,7 @@ export default function GmailConnectionPanel({ organizationId,onImported,onOpenO
       {GMAIL_QA_MODE && <p className="text-xs text-muted-foreground">Entorno QA: conexión y desconexión deshabilitadas. La importación solo se habilita por autorización de servidor.</p>}
       {syncState && <SyncStatus sync={syncState}/>}
       {message && <p role="status" className="text-sm">{message}</p>}
-      <p className="text-xs text-muted-foreground">Lectura de los últimos siete días. Solo se crea una oportunidad si el propietario confirma un candidato habilitado por el servidor. No se descargan adjuntos.</p>
+      <p className="text-xs text-muted-foreground">{automationNotice(syncState?.auto_actions)} La vista previa lee los últimos siete días. No se descargan adjuntos.</p>
       {connected&&preview&&<section className="space-y-3 border-t pt-4">
         <h3 className="font-semibold">Vista previa de solicitudes</h3>
         <p className="text-xs text-muted-foreground">{date(preview.window_start)} — {date(preview.window_end)} (Lima). {preview.scanned} conversaciones consultadas · {preview.candidates.length} con mensajes recibidos. {preview.next_cursor?'Hay más páginas por revisar.':'Fin de los resultados devueltos.'}</p>

@@ -53,3 +53,19 @@ Deno.test('late and running are reported from the recorded runs', async () => {
   const unknown = await syncStatus(fake({ status: 'ok' }, '2026-12-14T17:59:00Z', null), 'o', now);
   equal([unknown.interval_minutes, unknown.next_run_at, unknown.delayed], [null, null, false], 'unknown schedule');
 });
+
+Deno.test('automatic creation is reported only while classification is on', async () => {
+  const settings = (data: unknown) => ({
+    rpc: () => Promise.resolve({ data: null, error: null }),
+    from: (table: string) => {
+      const result = table === 'romax_gmail_ai_settings' ? { data, error: null } : { data: [], count: 0, error: null };
+      const chain: unknown = new Proxy({}, { get: (_t, k) => k === 'then' ? (f: (v: unknown) => void) => f(result) : k === 'maybeSingle' ? () => Promise.resolve(result) : () => chain });
+      return chain;
+    },
+  }) as never;
+  const flag = async (data: unknown) => (await syncStatus(settings(data), 'o', 0)).auto_actions;
+  equal(await flag({ classification_enabled: true, auto_actions_enabled: true }), true, 'on');
+  equal(await flag({ classification_enabled: true, auto_actions_enabled: false }), false, 'off');
+  equal(await flag({ classification_enabled: false, auto_actions_enabled: true }), false, 'classification off');
+  equal(await flag(null), false, 'no settings');
+});
