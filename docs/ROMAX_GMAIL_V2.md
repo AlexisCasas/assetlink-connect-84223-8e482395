@@ -1,0 +1,129 @@
+# GMAIL-V2: Oportunidades simplificadas y automatización
+
+Estado: **desarrollo terminado, sin desplegar**. Ninguna migración, función, cron ni frontend de
+V2 está en producción. `auto_actions_enabled` sigue apagado.
+
+## 1. Decisiones aprobadas
+
+- Dos pestañas: **Solicitudes** (Confirmadas, Por evaluar) y **Bandeja Gmail**.
+- "Evaluación IA" sale de la navegación. Sus datos e historial se conservan y el propietario los
+  consulta en Bandeja Gmail como acceso técnico.
+- Sincronización cada 30 minutos, las 24 horas, más "Sincronizar ahora".
+- Creación automática de solicitudes solo con las condiciones de la sección 2. La aprobación
+  funcional no la activa: activarla requiere autorización aparte y los criterios de ACT-03/04.
+- Sin motor de lectura de adjuntos. Límites de IA: USD 1 al día y USD 10 al mes.
+
+## 2. Política de confirmación automática (`gmail-v2-p1`)
+
+Se crea la solicitud solo si se cumple todo. Si algo falla, el correo va a **Por evaluar**.
+
+| Condición | Dónde se comprueba |
+| --- | --- |
+| Intención `quote_request` y contrato de clasificación válido | motor y política |
+| Evidencia literal de pedido o invitación a cotizar | política |
+| La cita está en el texto nuevo del mensaje, no en el historial citado | motor |
+| Remitente autenticado (SPF, DKIM o DMARC) y no interno | motor |
+| Hilo completo y enmascarado; si el enmascarado falla, no se envía nada | motor |
+| Sin solicitud existente por hilo o referencia, sin posible duplicado | motor y base de datos |
+| Sin ambigüedad, fechas contradictorias ni adjunto del que dependa | motor |
+| Presupuesto de IA disponible | proveedor |
+| `auto_actions_enabled` encendido | motor y base de datos |
+
+No hay umbral numérico de confianza: el porcentaje del modelo no decide.
+
+Los envíos de plataformas o listas pueden crear solicitud si cumplen todo lo anterior. La
+publicidad masiva sin intención comercial se excluye y queda recuperable.
+
+El cliente, la sede y el contacto se **sugieren** con ID-01. No se crean clientes, no se
+sobrescriben vínculos confirmados y no se generan cotizaciones.
+
+## 3. Corrección humana
+
+En el detalle de una solicitud "Confirmada por IA": confirmar, corregir la clasificación o
+descartar, con motivo. Queda usuario, fecha, clasificación original y estado anterior. No se
+descarta una solicitud en análisis o cotizada. Los descartes como promoción, spam u otro cuentan
+para la regla fija del remitente. No entrena a Gemini.
+
+## 4. Matriz de pruebas
+
+| Caso | Prueba |
+| --- | --- |
+| Q01 pedido explícito | `ai-engine.test.ts` Q01; `gmail-v2/corrections.sql` |
+| Q02 ambiguo | `ai-engine.test.ts` Q02 |
+| Q03 depende de adjunto | `ai-engine.test.ts` Q03, Q03b, Q03c, Q03d |
+| Q04 publicidad | `ai-engine.test.ts` Q04 |
+| Q05 respuesta a solicitud existente | `ai-engine.test.ts` Q05, Q05b; `gmail-v2/conversations.sql` |
+| Q06 ya procesado | `gmail-ia-01c/test.sql` (repetición sin duplicado) |
+| Q07 automática y manual a la vez | `ai-worker.test.ts` segunda ejecución; `gmail-ia-04/test.sql` |
+| Q08 error de Gemini | `ai-engine.test.ts` 22, 24, 24b |
+| Q09 presupuesto agotado | `ai-provider` (no llama al proveedor); la cola no consume intento |
+| Q10 error de enmascarado | `ai-engine.test.ts` Q10 |
+| Q11 confirmar un ambiguo | pruebas SQL y UI de resolución de alertas (GMAIL-IA) |
+| Q12 recuperar excluido | `gmail-ia-05/test.sql` |
+| Q13 corregir confirmación automática | `gmail-v2/corrections.sql`; `tests/ui/ai-confirmation.test.tsx` |
+| Q14 sin permisos | `handler.test.ts`; `gmail-v2/corrections.sql` |
+| Q15 aislamiento entre organizaciones | `gmail-v2/corrections.sql`; `gmail-ia-05/test.sql` |
+| Q16 programación de 30 minutos | `gmail-v2/schedule.sh` |
+| Q17 sincronización manual | `sync-control.test.ts` |
+| Q18 solicitudes anteriores intactas | `gmail-v2/corrections.sql` |
+| Q19 mensaje nuevo con alerta abierta | `gmail-v2/conversations.sql` |
+| Q20 Evaluación IA fuera de pestañas | `tests/ui/opportunities-v2.test.tsx` |
+| Q21 flag apagado | `ai-engine.test.ts` Q21; `gmail-v2/corrections.sql` |
+| Q22 lote mayor que la capacidad | `ai-worker.test.ts` Q22 |
+
+Las pruebas SQL corren en CI sobre una base desechable. No se hicieron pruebas de escritura sobre
+datos comerciales reales.
+
+## 5. Despliegue (cada paso requiere autorización)
+
+Fusionar en orden: PR #191, #193, #194, #195, #196 y el de V2-05. **No usar `supabase db push`**
+y no volver a ejecutar migraciones instaladas.
+
+1. Aplicar, una por una y en transacción:
+   `20261214180000_romax_gmail_v2_sync_schedule.sql`,
+   `20261214181000_romax_gmail_v2_conversations.sql`,
+   `20261214182000_romax_gmail_v2_corrections.sql`.
+2. Redesplegar `romax-gmail-connection` y `romax-gmail-ai-worker` desde el mismo SHA, con la
+   misma configuración de JWT que hoy.
+3. Desplegar el frontend en Vercel. No cambian las variables.
+4. Ejecutar `supabase/ops/gmail-v2/schedule_30m.sql`. Reemplaza el job `romax-gmail-ai-sync`;
+   no crea un segundo.
+5. Verificar: un solo job con `*/30 * * * *`, "Sincronizar ahora" responde, el estado muestra la
+   última sincronización, `auto_actions_enabled=false`.
+
+## 6. Rollback
+
+| Qué | Cómo |
+| --- | --- |
+| Cron | `supabase/ops/gmail-ia-04/schedule.sql` (vuelve a 5 minutos) |
+| Frontend | promover el despliegue anterior en Vercel |
+| Funciones | redesplegar desde el SHA anterior |
+| Correcciones | `supabase/qa/gmail-v2/rollback_corrections.sql` (se niega si ya hay correcciones) |
+| Conversaciones | `supabase/qa/gmail-v2/rollback_conversations.sql` (se pierde la copia de mensajes) |
+| Estado de sincronización | `supabase/qa/gmail-v2/rollback_schedule.sql` |
+
+Orden: frontend, funciones, y después las migraciones en orden inverso.
+
+## 7. QA manual (Alexis, tras desplegar)
+
+1. Oportunidades muestra Solicitudes y Bandeja Gmail; no muestra Evaluación IA.
+2. Las solicitudes anteriores siguen en Confirmadas con sus estados, vínculos y documentos.
+3. Por evaluar muestra las alertas; en una con respuestas se ve el último mensaje.
+4. Bandeja Gmail: estado por correo, hora de Lima, "Sincronizar ahora" sin duplicados.
+5. Enviar un correo de prueba propio con un pedido claro: con el flag apagado debe quedar en
+   Por evaluar. Confirmarlo y verlo en Confirmadas una sola vez.
+6. Responder ese hilo: se vincula, no crea otra solicitud.
+7. Excluidos recuperables: recuperar uno y verlo en Por evaluar.
+
+La etiqueta "Confirmada por IA" y la corrección solo se podrán probar en producción cuando se
+autorice el flag.
+
+## 8. Riesgos residuales
+
+- Las pruebas SQL solo se han ejecutado en CI, no contra una copia de producción.
+- La capacidad por ejecución es de hasta 40 correos y 60 segundos de trabajo. Con ejecuciones
+  cada 30 minutos, un atraso grande tarda varias ejecuciones; "Sincronizar ahora" lo adelanta.
+- Un correo que falla cinco veces queda en "Error de procesamiento" y esta interfaz no ofrece un
+  botón para reintentarlo.
+- El historial de conversación solo existe para correos procesados después de la migración.
+- Un adjunto no se lee: esos casos dependen de una persona.
