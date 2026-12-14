@@ -6,8 +6,10 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { dateLabel, type Opportunity } from './romaxRequestList';
+import ConversationHistory from './ConversationHistory';
+import { loadConversations } from './conversation';
 import {
-  defaultIntent, draftProblem, intentLabels, intentsFor, isLikelyIrrelevant, outcomeMessages, reasonLabel,
+  defaultIntent, draftProblem, intentLabels, intentsFor, isLikelyIrrelevant, lastActivity, outcomeMessages, reasonLabel,
   type Action, type AiAlert, type Draft, type Exclusion,
 } from './aiAlerts';
 
@@ -39,6 +41,8 @@ function AlertCard({ alert, opportunities, busy, onSubmit }: {
   const linkable = opportunities.filter((o) => o.status !== 'discarded')
     .sort((a, b) => Number(candidates.includes(b.id)) - Number(candidates.includes(a.id)));
   const id = `alert-${alert.id}`;
+  const messages = alert.messages ?? [];
+  const latest = messages.length > 1 ? messages[messages.length - 1] : null;
   return <Card data-testid="ai-alert"><CardContent className="space-y-2 p-3 text-sm">
     <p className="break-words font-medium">{alert.subject || 'Sin asunto disponible'}</p>
     <p className="break-words text-xs text-muted-foreground">
@@ -52,6 +56,11 @@ function AlertCard({ alert, opportunities, busy, onSubmit }: {
     {(alert.evidence ?? []).some((e) => e.excerpt) && <ul className="space-y-1 border-l-2 pl-3 text-muted-foreground">
       {(alert.evidence ?? []).map((e, i) => e.excerpt && <li key={i} className="break-words">«{e.excerpt}»</li>)}
     </ul>}
+    {latest && <div className="rounded-md bg-muted/50 p-2" data-testid="latest-message">
+      <p className="text-xs text-muted-foreground">Último mensaje · {dateLabel(latest.received_at)} · {latest.sender_email || 'Remitente no disponible'}</p>
+      <p className="break-words">{latest.snippet || latest.subject || 'Sin extracto'}</p>
+    </div>}
+    {latest && <details><summary className="cursor-pointer text-xs">Ver conversación ({messages.length} mensajes)</summary><div className="mt-1"><ConversationHistory messages={messages} /></div></details>}
     {alert.snippet && <details><summary className="cursor-pointer text-xs">Ver extracto del mensaje</summary><p className="mt-1 break-words">{alert.snippet}</p></details>}
     {!draft ? <div className="flex flex-wrap gap-2">
       {(Object.keys(actionLabels) as Action[]).map((action) =>
@@ -90,7 +99,7 @@ function AlertCard({ alert, opportunities, busy, onSubmit }: {
 }
 
 /** Secondary history of what was left out, with a way back. Loaded only when opened. */
-function ExclusionHistory({ organizationId, onRecovered }: { organizationId: string; onRecovered: () => Promise<unknown> }) {
+export function ExclusionHistory({ organizationId, onRecovered }: { organizationId: string; onRecovered: () => Promise<unknown> }) {
   const [rows, setRows] = useState<Exclusion[] | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -155,7 +164,7 @@ export default function AiAlertsPanel({ organizationId, opportunities, onResolve
     setError('');
     try {
       const { data, error: readError, count } = await db.from('romax_gmail_ai_alerts')
-        .select('id,reason,evidence,candidate_opportunity_ids,created_at,subject,sender_email,received_at,snippet', { count: 'exact' })
+        .select('id,thread_id,reason,evidence,candidate_opportunity_ids,created_at,subject,sender_email,received_at,snippet', { count: 'exact' })
         .eq('organization_id', organizationId).eq('status', 'pending')
         .order('created_at', { ascending: false }).range(0, PAGE - 1);
       if (readError) throw readError;
@@ -169,8 +178,10 @@ export default function AiAlertsPanel({ organizationId, opportunities, onResolve
         // The first decision is the one that raised the alert.
         for (const d of decisions ?? []) if (d.intent && !intents.has(d.alert_id)) intents.set(d.alert_id, d.intent);
       }
+      const conversations = await loadConversations(db, organizationId, rows.map((r) => r.thread_id as string).filter(Boolean));
       if (current !== request.current) return;
-      setAlerts(rows.map((r) => ({ ...r, intent: intents.get(r.id) ?? null })));
+      setAlerts(rows.map((r) => ({ ...r, intent: intents.get(r.id) ?? null, messages: conversations.get(r.thread_id as string) ?? [] }))
+        .sort((a, b) => lastActivity(b).localeCompare(lastActivity(a))));
       setTotal(count ?? rows.length);
     } catch {
       if (current === request.current) { setAlerts(null); setError('No se pudieron cargar los correos por evaluar.'); }

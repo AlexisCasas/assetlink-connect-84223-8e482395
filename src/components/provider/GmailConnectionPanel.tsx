@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Mail } from 'lucide-react';
 import type { Proposal } from './romaxEnrichment';
 import { canConfirmGmailImport } from './gmailImportPolicy';
+import SyncStatus, { type SyncState } from './SyncStatus';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -10,7 +11,7 @@ export const GMAIL_ATTEMPT_KEY = 'romax-gmail-oauth-attempt-v1';
 const GMAIL_FUNCTION_NAME = import.meta.env.VITE_ROMAX_GMAIL_FUNCTION_NAME || 'romax-gmail-connection';
 const GMAIL_QA_MODE = GMAIL_FUNCTION_NAME === 'romax-gmail-connection-qa';
 type DeadlineEvent = { raw:string; date:string|null; time:string|null; datetime:string|null; timezone:'America/Lima'; status:'confirmed'|'ambiguous'; kind:'extension'|'stated'; weekday:string|null };
-type Candidate = { thread_id:string; subject:string; sender:string; received_at:string; snippet:string; category:string; reason:string; reference:string|null; deadline_hint:string|null; deadline_events?:DeadlineEvent[]; message_count:number; attachments:{name:string;mime:string;supported:boolean}[]; existing_status?:string|null; existing_opportunity_id?:string|null; confirmation_token?:string|null; text_source?:'body'|'snippet'; body_limited?:boolean; import_policy?:'new_candidate'|'link_existing'|'review_required'|'not_importable' };
+type Candidate = { thread_id:string; subject:string; sender:string; received_at:string; snippet:string; category:string; reason:string; reference:string|null; deadline_hint:string|null; deadline_events?:DeadlineEvent[]; message_count:number; attachments:{name:string;mime:string;supported:boolean}[]; existing_status?:string|null; existing_opportunity_id?:string|null; confirmation_token?:string|null; processing?:string|null; text_source?:'body'|'snippet'; body_limited?:boolean; import_policy?:'new_candidate'|'link_existing'|'review_required'|'not_importable' };
 
 // Presentation only: keep original candidates and confirmation tokens unchanged.
 const commercialCategories = new Set(['quote_request','follow_up','adjustment','quoted','review']);
@@ -20,6 +21,8 @@ function isCommercial(c: Candidate): boolean {
 function matchesCategory(c: Candidate, filter: string): boolean {
   return filter === 'all' || (filter === 'commercial' ? isCommercial(c) : filter === 'excluded' ? !isCommercial(c) : c.category === filter);
 }
+export const processingLabels:Record<string,string>={pending:'Pendiente de procesamiento',confirmed_ai:'Confirmado por IA',confirmed_manual:'Confirmado manualmente',review:'Por evaluar',excluded:'Excluido',linked:'Vinculado a solicitud existente',error:'Error de procesamiento',dismissed:'Descartado',not_analyzed:'Sin analizar'};
+
 // Decode text entities without parsing HTML or assigning innerHTML.
 function decodeMailText(value: string): string {
   const named: Record<string,string> = {amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' ',ndash:'–',mdash:'—',hellip:'…',rsquo:'’',lsquo:'‘',ldquo:'“',rdquo:'”',aacute:'á',eacute:'é',iacute:'í',oacute:'ó',uacute:'ú',ntilde:'ñ',Aacute:'Á',Eacute:'É',Iacute:'Í',Oacute:'Ó',Uacute:'Ú',Ntilde:'Ñ'};
@@ -35,7 +38,9 @@ function decodeMailText(value: string): string {
 
 type Preview = { window_start:string; window_end:string; candidates:Candidate[]; scanned:number; estimate:number|null; next_cursor:string|null };
 const labels:Record<string,string>={quote_request:'Nueva solicitud candidata',follow_up:'Actualización / seguimiento',adjustment:'Reajuste',quoted:'Posiblemente cotizada',operational:'Operativa',other:'Otros',review:'Requiere revisión'};
-type Result = { discovery?:{detected:number;registered:number;unchanged:number;partial:boolean}; quarantine?:{results:{id:string;status:string}[];skipped:number}; enrichment?: Proposal; status?: string; mailbox?: string; authorization_url?: string; state?: string; verified?: boolean; error?: string; outcome?: 'imported'|'already_exists'; opportunity_id?:string; opportunity_status?:string } & Partial<Preview>;
+type SyncNow = { result:'done'|'already_running'|'disabled'|'unavailable'|'failed'; enqueued?:number; processed?:number };
+const syncMessages:Record<SyncNow['result'],string>={done:'Sincronización completada.',already_running:'Ya hay una sincronización en curso. Espera a que termine.',disabled:'La sincronización automática está apagada; solo se actualizó la vista.',unavailable:'La sincronización manual no está disponible; solo se actualizó la vista.',failed:'No se pudo completar la sincronización. Revisa el estado antes de repetir.'};
+type Result = { sync?:SyncState; sync_now?:SyncNow; discovery?:{detected:number;registered:number;unchanged:number;partial:boolean}; quarantine?:{results:{id:string;status:string}[];skipped:number}; enrichment?: Proposal; status?: string; mailbox?: string; authorization_url?: string; state?: string; verified?: boolean; error?: string; outcome?: 'imported'|'already_exists'; opportunity_id?:string; opportunity_status?:string } & Partial<Preview>;
 export async function gmailConnection(organizationId: string, action: string, extra: Record<string,unknown> = {}): Promise<Result> {
   const { data, error } = await supabase.functions.invoke(GMAIL_FUNCTION_NAME, { body: { ...extra, organization_id:organizationId, action } });
   if (error || !data || data.error) throw new Error('No se pudo completar la operación. Comprueba la configuración o vuelve a conectar.');
@@ -55,6 +60,13 @@ export default function GmailConnectionPanel({ organizationId,onImported,onOpenO
   const [filter,setFilter] = useState('commercial');
   const [search,setSearch] = useState('');
   const [confirming,setConfirming]=useState<string|null>(null);
+  const [syncState,setSyncState]=useState<SyncState|null>(null);
+  // Older backends do not know this action: the status block is simply left out.
+  const loadSync=useCallback(async()=>{
+    try{const result=await gmailConnection(organizationId,'sync_status');setSyncState(result.sync??null);}
+    catch{setSyncState(null);}
+  },[organizationId]);
+  useEffect(()=>{ if(!GMAIL_QA_MODE)void loadSync(); },[loadSync]);
   const load = useCallback(async () => {
     try { const result=await gmailConnection(organizationId,'status'); setStatus(result.status ?? 'unavailable'); setMailbox(result.mailbox ?? ''); }
     catch { setStatus('unavailable'); }
@@ -93,6 +105,19 @@ export default function GmailConnectionPanel({ organizationId,onImported,onOpenO
     }catch{setMessage('No se pudo completar la lectura. Reintenta; no se ha importado nada.');}
     finally{setBusy(false);}
   };
+  // Fetches new mail and classifies what is pending, then refreshes the preview below.
+  const syncNow=async()=>{
+    setBusy(true);setMessage('');
+    let note='';
+    if(!GMAIL_QA_MODE){
+      try{const result=await gmailConnection(organizationId,'sync_now');note=result.sync_now?syncMessages[result.sync_now.result]:'';}
+      catch{note=syncMessages.failed;}
+      await loadSync();
+    }
+    await sync();
+    if(note)setMessage(current=>current||note);
+    await onImported();
+  };
   const confirmImport=async(c:Candidate)=>{
     if(busy||confirming!==c.thread_id||!canConfirmGmailImport(c)||!c.confirmation_token)return;
     setBusy(true);setMessage('');setConfirming(null);
@@ -115,9 +140,10 @@ export default function GmailConnectionPanel({ organizationId,onImported,onOpenO
         {!GMAIL_QA_MODE && connected && <Button variant="outline" disabled={busy} onClick={()=>void perform('verify')}>Verificar conexión</Button>}
         {!GMAIL_QA_MODE && ['connected','pending','revoking'].includes(status) && <Button variant="outline" disabled={busy} onClick={()=>{if(window.confirm('¿Desconectar Gmail?')) void perform('disconnect');}}>Desconectar</Button>}
         <Button variant="outline" disabled={busy} onClick={()=>void load()}>Actualizar estado</Button>
-        <Button disabled={busy||!connected} onClick={()=>void sync()}>{busy?'Procesando…':'Sincronizar Gmail'}</Button>
+        <Button disabled={busy||!connected||!!syncState?.running} onClick={()=>void syncNow()}>{busy?'Procesando…':'Sincronizar ahora'}</Button>
       </div>
       {GMAIL_QA_MODE && <p className="text-xs text-muted-foreground">Entorno QA: conexión y desconexión deshabilitadas. La importación solo se habilita por autorización de servidor.</p>}
+      {syncState && <SyncStatus sync={syncState}/>}
       {message && <p role="status" className="text-sm">{message}</p>}
       <p className="text-xs text-muted-foreground">Lectura de los últimos siete días. Solo se crea una oportunidad si el propietario confirma un candidato habilitado por el servidor. No se descargan adjuntos.</p>
       {connected&&preview&&<section className="space-y-3 border-t pt-4">
@@ -130,7 +156,7 @@ export default function GmailConnectionPanel({ organizationId,onImported,onOpenO
         <p className="text-xs text-muted-foreground">Los filtros se aplican a las conversaciones cargadas. Excluidos conserva los correos no comerciales para revisión; no modifica Gmail.</p>
         {visible.length===0&&<p className="text-sm text-muted-foreground">No hay resultados con estos filtros.</p>}
         {visible.map(c=><article key={c.thread_id} className="space-y-2 rounded-lg border p-3 text-sm break-words">
-          <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{decodeMailText(c.subject)}</p><span className="rounded-full bg-muted px-2 py-1 text-xs">{labels[c.category]??c.category}</span></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{decodeMailText(c.subject)}</p><span className="flex flex-wrap gap-1">{c.processing&&<span className="rounded-full border px-2 py-1 text-xs" data-testid="processing-status">{processingLabels[c.processing]??'Estado desconocido'}</span>}<span className="rounded-full bg-muted px-2 py-1 text-xs">{labels[c.category]??c.category}</span></span></div>
           <p className="text-xs text-muted-foreground">{decodeMailText(c.sender||'Remitente no informado')} · {date(c.received_at)} · {c.message_count} mensajes en ventana</p>
           <p>{c.reason}</p>
           {c.existing_status&&<p className="font-medium">Ya existe una oportunidad Gmail ({c.existing_status}). No duplicar.</p>}

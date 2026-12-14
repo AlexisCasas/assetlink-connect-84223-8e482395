@@ -25,6 +25,14 @@ type RawMessage = {
   payload?: Parameters<typeof extractMessageText>[0] & { headers?: { name: string; value: string }[] };
 };
 
+type Part = { filename?: string; mimeType?: string; parts?: Part[] };
+/** Files a person would have to open. Images (signatures, photos) are not counted; nothing is downloaded. */
+export function countDocuments(payload: Part | undefined): number {
+  if (!payload) return 0;
+  const own = payload.filename && !/^image\//i.test(payload.mimeType ?? "") ? 1 : 0;
+  return own + (payload.parts ?? []).reduce((n, p) => n + countDocuments(p), 0);
+}
+
 export function createGmailReader(request: typeof fetch, accessToken: string) {
   async function get(path: string, query: Record<string, string | string[]>) {
     const url = new URL(ROOT + path);
@@ -141,6 +149,7 @@ export function createGmailReader(request: typeof fetch, accessToken: string) {
           labels: m.labelIds ?? [], listUnsubscribe: header("list-unsubscribe") !== "",
           // From the untouched headers: order and full length matter.
           senderAuth: verifySender(m.payload?.headers ?? [], m.labelIds ?? []), payload: m.payload,
+          documents: countDocuments(m.payload as Part | undefined),
         });
       }
       return { messages, complete };

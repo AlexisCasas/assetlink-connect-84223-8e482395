@@ -26,7 +26,8 @@ export type WorkerDeps = {
 };
 
 const MAX_PAGES = 5;
-const MAX_JOBS = 10;
+// Runs are 30 minutes apart, so one run takes as much of the backlog as its time budget allows.
+const MAX_JOBS = 40;
 // A job lease lasts two minutes; stop taking work well before the function is cut off.
 const TIME_BUDGET_MS = 60000;
 

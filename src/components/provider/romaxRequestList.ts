@@ -19,7 +19,7 @@ export type Opportunity = {
   id:string;status:string;classification:string;classification_confidence:number|null;classification_reason:string|null;
   commercial_client_id:string|null;commercial_site_id:string|null;commercial_contact_id:string|null;
   match_status:string;subject:string|null;sender_email:string|null;received_at:string|null;snippet:string|null;
-  source_system:string;created_at:string;updated_at:string;
+  source_thread_id?: string | null; source_system:string;created_at:string;updated_at:string;
 };
 export type Client={id:string;business_name:string;legal_name?:string|null;commercial_code?:string|null;is_active:boolean};
 export type Site={id:string;commercial_client_id:string;site_name:string;site_code?:string|null;city?:string|null;is_active:boolean};
@@ -90,3 +90,7 @@ export async function collectPages<T extends {id:string}>(read:(from:number,to:n
     if(items.length>expected||!page.length)throw new Error('La consulta quedó incompleta; actualiza nuevamente');
   }
 }
+
+/** Who confirmed a request. Only the worker writes the gmail_ai prefix; everything else was a person. */
+export const confirmedBy=(o:{classification_reason?:string|null}):'ai'|'manual'=>o.classification_reason?.startsWith('gmail_ai:')?'ai':'manual';
+export const confirmationLabels={ai:'Confirmada por IA',manual:'Confirmada manualmente'} as const;

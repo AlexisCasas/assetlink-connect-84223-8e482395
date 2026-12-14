@@ -13,6 +13,8 @@ export type SourceMessage = {
   senderAuth?: SenderAuth;
   /** Gmail's MIME tree, kept in memory only for the rule-based classifier. */
   payload?: unknown;
+  /** Attached documents. Their content is never read. */
+  documents?: number;
 };
 export type Job = { id: string; organizationId: string; messageId: string; threadId: string; leaseToken: string };
 export type ErrorCode = "provider" | "timeout" | "invalid_response" | "internal";
@@ -21,7 +23,11 @@ export type Payload =
   | {
     action: "create" | "link" | "alert" | "exclude"; reason: string; intent: string | null;
     classifier_version: string; evidence: { messageId: string; excerpt: string }[]; references: string[];
-    source: { subject: string; sender: string; own_sent: boolean; sender_authenticated: boolean; received_at: string; snippet: string };
+    policy_version: string;
+    source: {
+      subject: string; sender: string; own_sent: boolean; sender_authenticated: boolean; received_at: string; snippet: string;
+      has_documents: boolean;
+    };
   };
 /** The classifier cannot be used at all right now (budget, credentials, rate limit). Not the message's fault. */
 export class ClassifierPause extends Error {
@@ -49,6 +55,8 @@ export type Deps = {
   release?(job: Job, delaySeconds: number): Promise<void>;
 };
 
+/** Version of the server rules that turn a classification into an action. */
+export const POLICY_VERSION = "gmail-v2-p1";
 const INTERNAL_DOMAIN = "romaxfm.com";
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 export function senderAddress(from: string): string {
@@ -103,6 +111,14 @@ export const hasOfferCue = (text: string) => OFFER_CUE.test(fold(text));
 export const isAutomaticSender = (from: string) =>
   /^(no[-_.]?reply|do[-_.]?not[-_.]?reply|notificacion(es)?|notification|mailer-daemon|postmaster|newsletter|boletin)[^@]*@/
     .test(senderAddress(from));
+
+// "anexo" alone is left out: in Peru it is also a telephone extension in signatures.
+const ATTACHMENT_CUE =
+  /\badjunt|\b(se anexa|anexamos)\b|\b(ver|revisar|segun|en el) (el |la )?(pdf|documento|archivo|excel|plano)|\bterminos de referencia\b|\btdr\b|\bbases del\b/;
+export const mentionsAttachment = (text: string) => ATTACHMENT_CUE.test(fold(text));
+/** There is a file nobody analysed and the message points to it or says too little by itself. */
+export const dependsOnAttachment = (text: string, documents: number) =>
+  documents > 0 && (mentionsAttachment(text) || text.split(/\s+/).filter(Boolean).length < 15);
 
 export function isRecall(m: Pick<SourceMessage, "subject" | "body">): boolean {
   return /^\s*(recall|recuperar|recuperacion)\s*:/.test(fold(m.subject)) ||
@@ -160,6 +176,7 @@ export async function processJob(job: Job, deps: Deps): Promise<ApplyResult | { 
     sender_authenticated: target.senderAuth?.status === "authenticated",
     received_at: target.receivedAt,
     snippet: currentText(target).replace(/\s+/g, " ").trim().slice(0, 500),
+    has_documents: (target.documents ?? 0) > 0,
   };
   const send = (
     action: "create" | "link" | "alert" | "exclude", reason: string, result: Classification | null,
@@ -169,7 +186,7 @@ export async function processJob(job: Job, deps: Deps): Promise<ApplyResult | { 
     return apply({
       action: unproven ? "alert" : action, reason: unproven ? "unauthenticated_sender" : reason,
       intent: result?.intent ?? null, classifier_version: deps.classifierVersion,
-      evidence: result?.evidence ?? [], references, source,
+      evidence: result?.evidence ?? [], references, source, policy_version: POLICY_VERSION,
     });
   };
 
@@ -180,8 +197,13 @@ export async function processJob(job: Job, deps: Deps): Promise<ApplyResult | { 
   // No fallback to the original: if masking fails nothing is sent, and after the last attempt a
   // person gets an alert. The error is not propagated because it could quote the mail.
   let texts: ThreadText[];
+  // The target's own new words, masked like the payload: automatic creation must quote them.
+  let ownWords = "";
   try {
-    texts = maskMessages(thread.messages).map((m) => ({
+    const masked = maskMessages(thread.messages);
+    const own = masked.find((m) => m.id === target.id)!;
+    ownWords = `${own.subject}\n${currentText(own)}`;
+    texts = masked.map((m) => ({
       id: m.id,
       text: `${m.subject}\n${m.body}`,
       direction: m.labels.includes("SENT") || isInternal(m.from) ? "sent" : "received",
@@ -245,6 +267,24 @@ export async function processJob(job: Job, deps: Deps): Promise<ApplyResult | { 
   if (verified && isInternal(target.from)) {
     if (match === "unique") return send("link", "internal_message", result);
     return send("alert", match === "conflict" ? "conflicting_match" : "internal_sender", result);
+  }
+  const documents = target.documents ?? 0;
+  const body = currentText(target);
+  // A request that needs an unread file is for a person, and such a message is never discarded on its own.
+  if (decision.action === "create" || decision.reason === "automation_disabled") {
+    if (dependsOnAttachment(body, documents)) return send("alert", "attachment_unread", result);
+  }
+  if (decision.action === "exclude" && !target.listUnsubscribe && (documents > 0 || mentionsAttachment(fresh))) {
+    return send("alert", "attachment_unread", result);
+  }
+  // A new request inside a conversation that already has one: a person decides, nothing is duplicated.
+  if (decision.action === "link" && result.intent === "quote_request" && cue && thread.messages.length > 1) {
+    return send("alert", "new_intent_in_thread", result);
+  }
+  // A request is never created from words the sender only quoted from earlier mail.
+  if ((decision.action === "create" || decision.reason === "automation_disabled") &&
+    !result.evidence.some((x) => x.messageId === target.id && ownWords.includes(x.excerpt))) {
+    return send("alert", "evidence_from_quoted_text", result);
   }
   return send(decision.action, decision.reason, result);
 }

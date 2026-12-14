@@ -14,14 +14,16 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import GmailConnectionPanel from './GmailConnectionPanel';
 import ShadowEvaluationPanel from './ShadowEvaluationPanel';
-import AiAlertsPanel from './AiAlertsPanel';
+import AiAlertsPanel, { ExclusionHistory } from './AiAlertsPanel';
 import HeldMailPanel from './HeldMailPanel';
 import RequestDetail from './RequestDetail';
 import IdentificationPanel from './IdentificationPanel';
 import RequestDocuments from './RequestDocuments';
 import RequestEnrichment from './RequestEnrichment';
+import RequestConversation from './RequestConversation';
+import AiConfirmation from './AiConfirmation';
 import {deadlineStatus,specialties,type Review} from './romaxEnrichment';
-import { collectPages, canViewRequests, createListMemory, dateLabel, emptyFilters, filterRows, isOpportunityId, linkedLabel, metrics, paginate, statusLabels, classificationLabels, matchLabels, type Opportunity, type Client, type Site, type Contact, type Attachment, type Filters, type ListMemory } from './romaxRequestList';
+import { collectPages, canViewRequests, createListMemory, dateLabel, emptyFilters, filterRows, isOpportunityId, linkedLabel, metrics, paginate, statusLabels, classificationLabels, matchLabels, confirmedBy, confirmationLabels, type Opportunity, type Client, type Site, type Contact, type Attachment, type Filters, type ListMemory } from './romaxRequestList';
 
 const emptyForm={subject:'',sender_email:'',received_at:'',snippet:'',classification:'quote_request',commercial_client_id:'',commercial_site_id:'',commercial_contact_id:''};
 type Dataset={documentsReady:boolean;reviews:Review[]|null;opportunities:Opportunity[];clients:Client[];sites:Site[];contacts:Contact[];attachments:Attachment[]};
@@ -41,7 +43,7 @@ const selectClass='h-10 min-w-0 max-w-full rounded-md border bg-background px-2 
 const statusName=(v:string)=>statusLabels[v]??'Estado desconocido';
 const matchName=(v:string)=>matchLabels[v]??'Vinculación desconocida';
 const originName=(v:string)=>v==='gmail'?'Gmail':v==='manual'?'Manual':'No informado';
-const fieldList='id,status,classification,classification_confidence,classification_reason,commercial_client_id,commercial_site_id,commercial_contact_id,match_status,suggested_match,subject,sender_email,received_at,snippet,source_system,created_at,updated_at';
+const fieldList='id,status,classification,classification_confidence,classification_reason,commercial_client_id,commercial_site_id,commercial_contact_id,match_status,suggested_match,subject,sender_email,received_at,snippet,source_system,source_thread_id,created_at,updated_at';
 
 function FilterSelect({label,value,onChange,options}:{label:string;value:string;onChange:(v:string)=>void;options:[string,string][]}){
   return <label className="grid min-w-0 gap-1 text-xs text-muted-foreground">{label}<select className={selectClass} value={value} onChange={e=>onChange(e.target.value)}>{options.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>;
@@ -54,7 +56,10 @@ function ScopedView({focusOpportunityId,memory,organizationId,gmailAllowed,extra
   const [filters,setFilters]=useState<Filters>(()=>({...memory.filters}));
   const [page,setPage]=useState(memory.page);
   const [pageSize,setPageSize]=useState(memory.pageSize);
-  const [tab,setTab]=useState('registered');
+  const [tab,setTab]=useState('requests');
+  const [section,setSection]=useState('confirmed');
+  const [exclusionsOpen,setExclusionsOpen]=useState(false),[evaluationOpen,setEvaluationOpen]=useState(false);
+  const [confirmation,setConfirmation]=useState('all');
   const [form,setForm]=useState(emptyForm);
   const [manualOpen,setManualOpen]=useState(false);
   const [saving,setSaving]=useState(false);
@@ -113,7 +118,7 @@ function ScopedView({focusOpportunityId,memory,organizationId,gmailAllowed,extra
   const contactName=(id:string|null)=>linkedLabel(id,contacts,x=>x.id,x=>x.full_name+(x.is_active?'':' (inactivo)'));
   const reviews=useMemo(()=>new Map((data?.reviews??[]).map(r=>[r.opportunity_id,r])),[data]);
   const alerts=useMemo(()=>opportunities.map(o=>deadlineStatus(o,reviews.get(o.id)?.snapshot)),[opportunities,reviews]);
-  const filtered=useMemo(()=>filterRows(opportunities,filters,clients,sites).filter(o=>{const s=reviews.get(o.id)?.snapshot;return data?.reviews===null||((specialtyFilter==='all'||(s?.specialty??'none')===specialtyFilter)&&(deadlineFilter==='all'||deadlineStatus(o,s)===deadlineFilter)&&(!referenceFilter||!!s?.reference?.toLowerCase().includes(referenceFilter.toLowerCase())));}),[opportunities,filters,clients,sites,reviews,specialtyFilter,deadlineFilter,referenceFilter,data?.reviews]);
+  const filtered=useMemo(()=>filterRows(opportunities,filters,clients,sites).filter(o=>confirmation==='all'||confirmedBy(o)===confirmation).filter(o=>{const s=reviews.get(o.id)?.snapshot;return data?.reviews===null||((specialtyFilter==='all'||(s?.specialty??'none')===specialtyFilter)&&(deadlineFilter==='all'||deadlineStatus(o,s)===deadlineFilter)&&(!referenceFilter||!!s?.reference?.toLowerCase().includes(referenceFilter.toLowerCase())));}),[opportunities,filters,clients,sites,reviews,specialtyFilter,deadlineFilter,referenceFilter,data?.reviews,confirmation]);
   const counts=useMemo(()=>metrics(opportunities),[opportunities]);
   const paging=paginate(filtered,page,pageSize);
   useEffect(()=>{if(data&&!loading&&page!==paging.page)setPage(paging.page);},[data,loading,page,paging.page]);
@@ -123,7 +128,7 @@ function ScopedView({focusOpportunityId,memory,organizationId,gmailAllowed,extra
   const openDetail=(id:string)=>{
     if(!isOpportunityId(id))return;
     rememberScroll();opener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
-    setTab('registered');navigateToEntity({view:'opportunities',opportunityId:id});
+    setTab('requests');setSection('confirmed');navigateToEntity({view:'opportunities',opportunityId:id});
     if(!opportunities.some(o=>o.id===id))void loadData();
   };
   const closeDetail=()=>{navigateToEntity({view:'opportunities'});};
@@ -148,7 +153,8 @@ function ScopedView({focusOpportunityId,memory,organizationId,gmailAllowed,extra
     finally{savingRef.current=false;if(mounted.current)setSaving(false);}
   };
   const selected=isOpportunityId(focusOpportunityId)?opportunities.find(o=>o.id===focusOpportunityId):undefined;
-  const activeFilters=specialtyFilter!=='all'||deadlineFilter!=='all'||!!referenceFilter||Object.entries(filters).some(([k,v])=>['search','from','to'].includes(k)?!!v:v!=='all');
+  const activeFilters=confirmation!=='all'||specialtyFilter!=='all'||deadlineFilter!=='all'||!!referenceFilter||Object.entries(filters).some(([k,v])=>['search','from','to'].includes(k)?!!v:v!=='all');
+  const hasReview=alertsEnabled||(gmailAllowed&&reconciliationEnabled);
   const badDates=!!filters.from&&!!filters.to&&filters.from>filters.to;
   const filtersList:[string,string][]=[['all','Todos'],...Object.entries(statusLabels)];
   const kpis:[keyof typeof counts,string][]=[['new','Nuevas'],['reviewing','En revisión'],['ready_for_analysis','Listas para análisis'],['in_analysis','En análisis'],['quoted','Cotizadas'],['unmatched','Sin vincular']];
@@ -158,8 +164,11 @@ function ScopedView({focusOpportunityId,memory,organizationId,gmailAllowed,extra
       <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={loading} onClick={()=>void loadData()}><RefreshCw className="mr-2 h-4 w-4"/>Actualizar</Button><Button disabled={!data||!!error} onClick={()=>{resetForm();setManualOpen(true);}}><Plus className="mr-2 h-4 w-4"/>Nueva solicitud</Button></div>
     </header>
     <Tabs value={tab} onValueChange={setTab}>
-      <TabsList className="h-auto max-w-full flex-wrap justify-start"><TabsTrigger value="registered">Solicitudes registradas</TabsTrigger>{alertsEnabled&&<TabsTrigger value="alerts">Por evaluar</TabsTrigger>}{gmailAllowed&&reconciliationEnabled&&<TabsTrigger value="held">Correos retenidos</TabsTrigger>}{gmailAllowed&&<TabsTrigger value="gmail"><Mail className="mr-2 h-4 w-4"/>Bandeja Gmail</TabsTrigger>}{gmailAllowed&&shadowEnabled&&<TabsTrigger value="evaluation">Evaluación IA</TabsTrigger>}</TabsList>
-      <TabsContent value="registered" forceMount className={tab==='registered'?'space-y-4':'hidden'}>
+      <TabsList className="h-auto max-w-full flex-wrap justify-start"><TabsTrigger value="requests">Solicitudes</TabsTrigger>{gmailAllowed&&<TabsTrigger value="gmail"><Mail className="mr-2 h-4 w-4"/>Bandeja Gmail</TabsTrigger>}</TabsList>
+      <TabsContent value="requests" forceMount className={tab==='requests'?'space-y-4':'hidden'}>
+      <Tabs value={section} onValueChange={setSection}>
+      {hasReview&&<TabsList className="h-auto max-w-full flex-wrap justify-start" aria-label="Estado de las solicitudes"><TabsTrigger value="confirmed">Confirmadas</TabsTrigger><TabsTrigger value="review">Por evaluar</TabsTrigger></TabsList>}
+      <TabsContent value="confirmed" forceMount className={section==='confirmed'?'space-y-4':'hidden'}>
         {notice&&<p role="status" className="text-sm text-muted-foreground">{notice}</p>}
         {loading&&<p role="status" className="text-sm text-muted-foreground">{data?'Actualizando solicitudes…':'Cargando solicitudes…'}</p>}
         {error&&<div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">{error}<Button variant="outline" size="sm" onClick={()=>void loadData()}>Reintentar</Button></div>}
@@ -175,30 +184,39 @@ function ScopedView({focusOpportunityId,memory,organizationId,gmailAllowed,extra
               <FilterSelect label="Estado" value={filters.status} onChange={v=>updateFilter('status',v)} options={filtersList}/>
               <FilterSelect label="Cliente" value={filters.client} onChange={v=>updateFilter('client',v)} options={ [['all','Todos'],['none','Sin vincular'],...clients.map(c=>[c.id,clientName(c.id)] as [string,string]).sort((a,b)=>a[1].localeCompare(b[1],'es'))] }/>
               <FilterSelect label="Origen" value={filters.source} onChange={v=>updateFilter('source',v)} options={ [['all','Todos'],['gmail','Gmail'],['manual','Manual']] }/>
+              <FilterSelect label="Confirmación" value={confirmation} onChange={v=>{setConfirmation(v);setPage(1);}} options={ [['all','Todas'],['ai',confirmationLabels.ai],['manual',confirmationLabels.manual]] }/>
               <FilterSelect label="Vinculación" value={filters.match} onChange={v=>updateFilter('match',v)} options={ [['all','Todas'],...Object.entries(matchLabels)] }/>
               <FilterSelect label="Clasificación" value={filters.classification} onChange={v=>updateFilter('classification',v)} options={ [['all','Todas'],...Object.entries(classificationLabels)] }/>
               <label className="grid min-w-0 gap-1 text-xs text-muted-foreground">Recibida desde (Lima)<Input className="min-w-0" type="date" value={filters.from} onChange={e=>updateFilter('from',e.target.value)}/></label>
               <label className="grid min-w-0 gap-1 text-xs text-muted-foreground">Recibida hasta (Lima)<Input className="min-w-0" type="date" value={filters.to} onChange={e=>updateFilter('to',e.target.value)}/></label>
               {data.reviews!==null&&<><FilterSelect label="Especialidad" value={specialtyFilter} onChange={v=>{setSpecialtyFilter(v);setPage(1);}} options={ [['all','Todas'],['none','Por determinar'],...Object.entries(specialties)] }/><FilterSelect label="Plazo" value={deadlineFilter} onChange={v=>{setDeadlineFilter(v);setPage(1);}} options={ [['all','Todos'],['near','Por vencer'],['overdue','Vencidas'],['none','Sin plazo confirmado'],['later','Vigentes'],['closed','Cerradas']] }/><label className="grid gap-1 text-xs">Referencia externa<Input value={referenceFilter} onChange={e=>{setReferenceFilter(e.target.value);setPage(1);}}/></label></>}
-              <div className="flex items-end"><Button variant="outline" disabled={!activeFilters} onClick={()=>{setFilters({...emptyFilters});setSpecialtyFilter('all');setDeadlineFilter('all');setReferenceFilter('');setPage(1);}}>Limpiar filtros</Button></div>
+              <div className="flex items-end"><Button variant="outline" disabled={!activeFilters} onClick={()=>{setFilters({...emptyFilters});setConfirmation('all');setSpecialtyFilter('all');setDeadlineFilter('all');setReferenceFilter('');setPage(1);}}>Limpiar filtros</Button></div>
             </div>
             {badDates&&<p role="alert" className="text-sm text-destructive">El inicio del rango no puede ser posterior al final.</p>}
           </div>
           {paging.total===0?<Card><CardContent className="p-6 text-center"><p className="font-medium">{opportunities.length?'No hay solicitudes con estos filtros.':'Todavía no hay solicitudes registradas.'}</p><p className="mt-1 text-sm text-muted-foreground">{opportunities.length?'Ajusta los filtros para ampliar la búsqueda.':'Registra una solicitud manual o revisa la bandeja Gmail si tienes autorización.'}</p></CardContent></Card>:<>
             <div className="hidden overflow-x-auto rounded-lg border xl:block">
               <table className="w-full table-fixed text-left text-sm"><thead className="border-b bg-muted/50 text-xs text-muted-foreground"><tr>{[['Recepción', 'w-[12%]'],['Solicitud','w-[24%]'],['Cliente / sede','w-[18%]'],['Origen','w-[8%]'],['Estado','w-[12%]'],['Vinculación','w-[11%]'],['Docs.','w-[5%]'],['Acción','w-[10%]']].map(([name,width])=><th key={name} scope="col" className={'p-2 font-medium '+width}>{name}</th>)}</tr></thead><tbody>
-                {paging.rows.map(o=><tr key={o.id} className="border-b align-top last:border-b-0 hover:bg-muted/30"><td className="break-words p-2 text-xs">{dateLabel(o.received_at)}</td><td className="break-words p-2 font-medium">{reviews.get(o.id)?.snapshot.title||o.subject||'Solicitud sin asunto'}{reviews.get(o.id)&&<div className="text-xs font-normal text-muted-foreground">{specialties[reviews.get(o.id)?.snapshot.specialty??'']??'Por determinar'} · {reviews.get(o.id)?.snapshot.deadline_date??'Sin plazo'}</div>}</td><td className="break-words p-2">{clientName(o.commercial_client_id)}<div className="text-xs text-muted-foreground">{siteName(o.commercial_site_id)}</div></td><td className="p-2">{originName(o.source_system)}</td><td className="break-words p-2">{statusName(o.status)}</td><td className="break-words p-2 text-xs">{matchName(o.match_status)}</td><td className="p-2" title="Documentos registrados, no adjuntos detectados en Gmail">{attachmentCounts.get(o.id)??0}</td><td className="p-2"><Button size="sm" variant="outline" aria-label={'Ver solicitud: '+(o.subject||'Sin asunto')} onClick={()=>openDetail(o.id)}><Eye className="mr-1 h-4 w-4"/>Ver</Button></td></tr>)}
+                {paging.rows.map(o=><tr key={o.id} className="border-b align-top last:border-b-0 hover:bg-muted/30"><td className="break-words p-2 text-xs">{dateLabel(o.received_at)}</td><td className="break-words p-2 font-medium">{reviews.get(o.id)?.snapshot.title||o.subject||'Solicitud sin asunto'}{reviews.get(o.id)&&<div className="text-xs font-normal text-muted-foreground">{specialties[reviews.get(o.id)?.snapshot.specialty??'']??'Por determinar'} · {reviews.get(o.id)?.snapshot.deadline_date??'Sin plazo'}</div>}</td><td className="break-words p-2">{clientName(o.commercial_client_id)}<div className="text-xs text-muted-foreground">{siteName(o.commercial_site_id)}</div></td><td className="break-words p-2">{originName(o.source_system)}<div className="text-xs text-muted-foreground">{confirmationLabels[confirmedBy(o)]}</div></td><td className="break-words p-2">{statusName(o.status)}</td><td className="break-words p-2 text-xs">{matchName(o.match_status)}</td><td className="p-2" title="Documentos registrados, no adjuntos detectados en Gmail">{attachmentCounts.get(o.id)??0}</td><td className="p-2"><Button size="sm" variant="outline" aria-label={'Ver solicitud: '+(o.subject||'Sin asunto')} onClick={()=>openDetail(o.id)}><Eye className="mr-1 h-4 w-4"/>Ver</Button></td></tr>)}
               </tbody></table>
             </div>
-            <div className="space-y-2 xl:hidden">{paging.rows.map(o=><Card key={o.id}><CardContent className="space-y-2 p-3"><div className="break-words font-medium">{reviews.get(o.id)?.snapshot.title||o.subject||'Solicitud sin asunto'}</div>{reviews.get(o.id)&&<div className="text-xs text-muted-foreground">{specialties[reviews.get(o.id)?.snapshot.specialty??'']??'Por determinar'} · {reviews.get(o.id)?.snapshot.deadline_date??'Sin plazo'}</div>}<div className="flex flex-wrap gap-2"><Badge variant="secondary">{statusName(o.status)}</Badge><Badge variant="outline">{originName(o.source_system)}</Badge><Badge variant="outline">{matchName(o.match_status)}</Badge></div><div className="break-words text-sm">{clientName(o.commercial_client_id)} · {siteName(o.commercial_site_id)}</div><div className="text-xs text-muted-foreground">{dateLabel(o.received_at)} · {attachmentCounts.get(o.id)??0} documentos registrados</div><Button variant="outline" size="sm" onClick={()=>openDetail(o.id)}><Eye className="mr-1 h-4 w-4"/>Ver solicitud</Button></CardContent></Card>)}</div>
+            <div className="space-y-2 xl:hidden">{paging.rows.map(o=><Card key={o.id}><CardContent className="space-y-2 p-3"><div className="break-words font-medium">{reviews.get(o.id)?.snapshot.title||o.subject||'Solicitud sin asunto'}</div>{reviews.get(o.id)&&<div className="text-xs text-muted-foreground">{specialties[reviews.get(o.id)?.snapshot.specialty??'']??'Por determinar'} · {reviews.get(o.id)?.snapshot.deadline_date??'Sin plazo'}</div>}<div className="flex flex-wrap gap-2"><Badge variant="secondary">{statusName(o.status)}</Badge><Badge variant="outline">{originName(o.source_system)}</Badge><Badge variant="outline">{confirmationLabels[confirmedBy(o)]}</Badge><Badge variant="outline">{matchName(o.match_status)}</Badge></div><div className="break-words text-sm">{clientName(o.commercial_client_id)} · {siteName(o.commercial_site_id)}</div><div className="text-xs text-muted-foreground">{dateLabel(o.received_at)} · {attachmentCounts.get(o.id)??0} documentos registrados</div><Button variant="outline" size="sm" onClick={()=>openDetail(o.id)}><Eye className="mr-1 h-4 w-4"/>Ver solicitud</Button></CardContent></Card>)}</div>
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>Mostrando {paging.start}–{paging.end} de {paging.total}</span><div className="flex flex-wrap items-center gap-2"><label className="text-xs">Por página <select className="rounded border bg-background p-1" value={pageSize} onChange={e=>{setPageSize(Number(e.target.value));setPage(1);}}>{[15,30,50].map(n=><option key={n}>{n}</option>)}</select></label><Button variant="outline" size="icon" aria-label="Página anterior" disabled={paging.page<=1} onClick={()=>setPage(paging.page-1)}><ChevronLeft className="h-4 w-4"/></Button><span>{paging.page} / {paging.pageCount}</span><Button variant="outline" size="icon" aria-label="Página siguiente" disabled={paging.page>=paging.pageCount} onClick={()=>setPage(paging.page+1)}><ChevronRight className="h-4 w-4"/></Button></div></div>
           </>}
         </>}
       </TabsContent>
-      {gmailAllowed&&reconciliationEnabled&&<TabsContent value="held"><HeldMailPanel organizationId={organizationId} opportunities={opportunities}/></TabsContent>}
-      {alertsEnabled&&<TabsContent value="alerts"><AiAlertsPanel organizationId={organizationId} opportunities={opportunities} onResolved={loadData} onOpenOpportunity={openDetail}/></TabsContent>}
-      {gmailAllowed&&<TabsContent value="gmail" forceMount className={tab==='gmail'?'space-y-3':'hidden'}><GmailConnectionPanel organizationId={organizationId} onImported={onImported} onOpenOpportunity={openDetail}/></TabsContent>}
-      {gmailAllowed&&shadowEnabled&&<TabsContent value="evaluation"><ShadowEvaluationPanel organizationId={organizationId}/></TabsContent>}
+      {hasReview&&<TabsContent value="review" className="space-y-4">
+        {alertsEnabled&&<AiAlertsPanel organizationId={organizationId} opportunities={opportunities} onResolved={loadData} onOpenOpportunity={openDetail}/>}
+        {gmailAllowed&&reconciliationEnabled&&<HeldMailPanel organizationId={organizationId} opportunities={opportunities}/>}
+      </TabsContent>}
+      </Tabs>
+      </TabsContent>
+      {gmailAllowed&&<TabsContent value="gmail" forceMount className={tab==='gmail'?'space-y-3':'hidden'}>
+        <GmailConnectionPanel organizationId={organizationId} onImported={onImported} onOpenOpportunity={openDetail}/>
+        {alertsEnabled&&<details className="rounded-lg border p-3" onToggle={e=>setExclusionsOpen(e.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium">Excluidos recuperables</summary>{exclusionsOpen&&<div className="pt-3"><ExclusionHistory organizationId={organizationId} onRecovered={loadData}/></div>}</details>}
+        {/* GMAIL-V2-01: out of the main navigation; history and records stay available to the owner. */}
+        {gmailAllowed&&shadowEnabled&&<details className="rounded-lg border p-3" onToggle={e=>setEvaluationOpen(e.currentTarget.open)}><summary className="cursor-pointer text-xs text-muted-foreground">Acceso técnico: historial de Evaluación IA</summary>{evaluationOpen&&<div className="pt-3"><ShadowEvaluationPanel organizationId={organizationId}/></div>}</details>}
+      </TabsContent>}
     </Tabs>
     <Dialog open={manualOpen} onOpenChange={v=>{if(!savingRef.current){setManualOpen(v);if(!v)resetForm();}}}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl"><DialogHeader><DialogTitle>Nueva solicitud</DialogTitle><DialogDescription>Registro manual. La fecha de recepción se interpreta en horario de Lima.</DialogDescription></DialogHeader>
@@ -215,7 +233,7 @@ function ScopedView({focusOpportunityId,memory,organizationId,gmailAllowed,extra
             </form>
       </DialogContent>
     </Dialog>
-    <RequestDetail identification={identificationEnabled&&selected&&data?.reviews?<IdentificationPanel key={selected.id} organizationId={organizationId} opportunity={selected} review={reviews.get(selected.id)} clients={clients} sites={sites} contacts={contacts} canManageMaster={canManageMaster} onSaved={async()=>{await loadData();}}/>:undefined} documents={selected&&data?.documentsReady?<RequestDocuments key={selected.id} organizationId={organizationId} opportunity={selected} attachments={attachments.filter(a=>a.opportunity_id===selected.id)} gmailAllowed={gmailAllowed} extractionAllowed={extractionAllowed} onChanged={async()=>{await loadData();}}/>:undefined} enrichment={selected&&data?.reviews!==null&&data?<RequestEnrichment key={selected.id} organizationId={organizationId} opportunity={selected} review={reviews.get(selected.id)} clients={clients} sites={sites} contacts={contacts} gmailAllowed={gmailAllowed} canManageMaster={canManageMaster} onSaved={async()=>{await loadData();}}/>:undefined} open={!!focusOpportunityId} loading={loading&&!data} error={!!error&&!data} opportunity={selected} attachments={selected?attachments.filter(a=>a.opportunity_id===selected.id):[]} clientName={selected?clientName(selected.commercial_client_id):''} siteName={selected?siteName(selected.commercial_site_id):''} contactName={selected?contactName(selected.commercial_contact_id):''} onClose={closeDetail} onAnalyze={openAnalysis} onRetry={async()=>{await loadData();}} returnFocus={()=>{if(opener.current?.isConnected&&opener.current.getClientRects().length)opener.current.focus();else root.current?.querySelector<HTMLElement>('h1')?.focus();}}/>
+    <RequestDetail confirmation={alertsEnabled&&selected&&confirmedBy(selected)==='ai'?<AiConfirmation key={selected.id} organizationId={organizationId} opportunityId={selected.id} onSaved={loadData}/>:undefined} conversation={alertsEnabled&&selected?<RequestConversation key={selected.id} organizationId={organizationId} opportunityId={selected.id} threadId={selected.source_thread_id??null}/>:undefined} identification={identificationEnabled&&selected&&data?.reviews?<IdentificationPanel key={selected.id} organizationId={organizationId} opportunity={selected} review={reviews.get(selected.id)} clients={clients} sites={sites} contacts={contacts} canManageMaster={canManageMaster} onSaved={async()=>{await loadData();}}/>:undefined} documents={selected&&data?.documentsReady?<RequestDocuments key={selected.id} organizationId={organizationId} opportunity={selected} attachments={attachments.filter(a=>a.opportunity_id===selected.id)} gmailAllowed={gmailAllowed} extractionAllowed={extractionAllowed} onChanged={async()=>{await loadData();}}/>:undefined} enrichment={selected&&data?.reviews!==null&&data?<RequestEnrichment key={selected.id} organizationId={organizationId} opportunity={selected} review={reviews.get(selected.id)} clients={clients} sites={sites} contacts={contacts} gmailAllowed={gmailAllowed} canManageMaster={canManageMaster} onSaved={async()=>{await loadData();}}/>:undefined} open={!!focusOpportunityId} loading={loading&&!data} error={!!error&&!data} opportunity={selected} attachments={selected?attachments.filter(a=>a.opportunity_id===selected.id):[]} clientName={selected?clientName(selected.commercial_client_id):''} siteName={selected?siteName(selected.commercial_site_id):''} contactName={selected?contactName(selected.commercial_contact_id):''} onClose={closeDetail} onAnalyze={openAnalysis} onRetry={async()=>{await loadData();}} returnFocus={()=>{if(opener.current?.isConnected&&opener.current.getClientRects().length)opener.current.focus();else root.current?.querySelector<HTMLElement>('h1')?.focus();}}/>
   </div>;
 }
 export default function OpportunitiesView({focusOpportunityId,memory}:Props){

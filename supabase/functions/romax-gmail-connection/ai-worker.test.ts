@@ -121,3 +121,13 @@ Deno.test("the operative classifier never reserves above the approved budgets", 
   }
   equal(APPROVED_BUDGET_USD, { daily: 1, monthly: 10 }, "approved");
 });
+
+Deno.test("Q22 a backlog above one run's capacity is finished by the next run, nothing lost", async () => {
+  const h = harness({ switches: on(false, true), queued: 45 });
+  await h.call();
+  const first = h.names().filter((n) => n === "claim").length;
+  await h.call();
+  const total = h.names().filter((n) => n === "claim").length;
+  // One run claims at most 40; the second takes the remaining five and one empty claim.
+  equal([first, total - first], [40, 6], "claims");
+});

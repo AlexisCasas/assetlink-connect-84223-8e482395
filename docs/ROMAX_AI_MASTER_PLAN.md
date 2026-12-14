@@ -281,3 +281,10 @@ Para la arquitectura de IA, este documento reúne y actualiza `ROMAX_RUTA_MAESTR
 `ROMAX-PLAN-MAESTRO-COTIZACIONES-IA-2026-11-30.md` (su matriz de 27 requisitos sigue vigente) y el
 roadmap del 05/12 (PR #158, sin fusionar). El detalle de cada incremento GMAIL-IA está en
 `ROMAX_GMAIL_IA_*.md`. No se auditaron las funcionalidades ajenas al proceso comercial.
+
+## 11. GMAIL-V2 (14/12/2026)
+
+Oportunidades queda en **Solicitudes** (Confirmadas, Por evaluar) y **Bandeja Gmail**, con
+sincronización cada 30 minutos y manual, conversaciones, política de confirmación automática
+`gmail-v2-p1` y corrección auditada. Desarrollado, sin desplegar; `auto_actions_enabled` apagado.
+Detalle, pruebas, despliegue y rollback en `ROMAX_GMAIL_V2.md`.

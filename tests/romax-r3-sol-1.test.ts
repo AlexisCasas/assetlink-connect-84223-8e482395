@@ -53,7 +53,7 @@ test('S08/S10/S15/S16/S19/S20/S23: source contract guards (browser QA remains se
   const root='src/components/provider/';const view=readFileSync(root+'OpportunitiesView.tsx','utf8'),detail=readFileSync(root+'RequestDetail.tsx','utf8'),gmail=readFileSync(root+'GmailConnectionPanel.tsx','utf8'),dash=readFileSync('src/pages/Dashboard.tsx','utf8'),analysis=readFileSync(root+'OpportunityAnalysisView.tsx','utf8');
   assert.match(view,/eq\('organization_id',organizationId\)/);assert.match(view,/abortSignal\(signal\)/);assert.match(view,/key=\{user.id\+':'\+organizationId/);
   assert.match(view,/source_system:'manual'/);assert.equal((view.match(/\.insert\(/g)||[]).length,1);assert.doesNotMatch(view,/\.rpc\(|\.update\(|\.delete\(/);
-  assert.match(view,/useState\('registered'\)/);assert.match(view,/gmailAllowed=\{currentMembership\?\.role==='owner'/);assert.match(view,/memory.filters=\{\.\.\.filters\}/);
+  assert.match(view,/useState\('requests'\)/);assert.match(view,/useState\('confirmed'\)/);assert.match(view,/gmailAllowed=\{currentMembership\?\.role==='owner'/);assert.match(view,/memory.filters=\{\.\.\.filters\}/);
   assert.match(detail,/Extracto almacenado/);assert.match(detail,/No hay documentos registrados/);assert.doesNotMatch(detail,/source_thread_id|confirmation_token|storage_path|service_role/);
   assert.match(gmail,/onOpenOpportunity\(c.existing_opportunity_id!/);assert.match(gmail,/confirmed:true,confirmation_token:/);
   assert.match(dash,/focusOpportunityId=\{focus.opportunityId\}/);assert.match(analysis,/navigateToEntity\(\{ view: 'opportunities', opportunityId \}\)/);
