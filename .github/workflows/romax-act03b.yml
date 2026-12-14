@@ -1,0 +1,36 @@
+name: ROMAX ACT-03b reconciliation QA
+on:
+  pull_request:
+    paths:
+      - 'supabase/qa/gmail-ia-act03b/**'
+      - '.github/workflows/romax-act03b.yml'
+      - 'supabase/migrations/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: romax-act03b-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  reconciliation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      DB: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: "2.79.0"
+      - name: Local disposable database only
+        run: |
+          test ! -f supabase/.temp/project-ref
+          supabase start
+      - name: Install candidate and exercise transactional reconciliation
+        run: |
+          psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f supabase/qa/gmail-ia-act03b/reconciliation.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-act03b/test.sql
+      - if: always()
+        run: supabase stop --no-backup
