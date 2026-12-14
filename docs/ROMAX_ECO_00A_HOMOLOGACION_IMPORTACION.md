@@ -71,3 +71,25 @@ No elimina filas ni toca tarifas ajenas al plan. Una tarifa ya aprobada o rechaz
 - Dos ejecuciones de `apply` al mismo tiempo podrían duplicar versiones: ejecutar una sola vez a la vez. `verify`
   detecta duplicados.
 - La creación de proveedores y la de tarifas son dos peticiones; repetir `apply` completa una ejecución interrumpida.
+
+## Resultado agregado (2026-12-14)
+
+| Indicador | Resultado |
+|---|---|
+| Filas de la matriz | 779 |
+| Confirmadas y compatibles | 736 |
+| Pendientes: ambigua / diferencia de unidad / pendiente de revisión | 23 / 10 / 10 |
+| Materiales nuevos | 0 |
+| Con costo positivo | 245 (precios calculados iguales a los del libro) |
+| Importables | 240 materiales, 265 versiones (240 vigentes en la matriz y 25 antecedentes) |
+| Con costo pero sin homologar | 5 materiales |
+| Sin costo válido | 534 |
+| Registro histórico repetido exacto | 1 |
+| Vigentes en la matriz ya vencidos / por vencer | 181 / 25 |
+
+**Estado:** ECO-00A.4 completado. ECO-00A.5 desarrollado y probado en una base desechable; **la escritura en Cloud está
+pendiente**: ningún usuario de la organización tiene aún `market_cost.manage`, y conceder ese permiso corresponde al
+propietario. Cloud no se modificó.
+
+Decisión comercial abierta: casi todas las filas indican 120 días de vigencia y el parámetro general indica 180.
+Se respeta la fila (vence antes).
