@@ -28,28 +28,11 @@ jobs:
         run: |
           test ! -f supabase/.temp/project-ref
           supabase start
-      - name: Install candidate and exercise transactional reconciliation
+      - name: Verify installed migration and exercise transactional reconciliation
         run: |
-          psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f supabase/qa/gmail-ia-act03b/reconciliation.sql
+          cmp supabase/migrations/20261214162208_romax_held_mail_reconciliation.sql supabase/qa/gmail-ia-act03b/reconciliation.sql
+          sha256sum supabase/migrations/20261214162208_romax_held_mail_reconciliation.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-act03b/test.sql
           bash supabase/qa/gmail-ia-act03b/concurrency.sh
-      - name: Generate versioned migration from approved SQL
-        run: |
-          test ! -f supabase/.temp/project-ref
-          supabase migration new --help
-          supabase migration new romax_held_mail_reconciliation
-          migration=$(find supabase/migrations -maxdepth 1 -name '*_romax_held_mail_reconciliation.sql')
-          test "$(printf '%s\n' "$migration" | wc -l)" -eq 1
-          test -f "$migration"
-          cp supabase/qa/gmail-ia-act03b/reconciliation.sql "$migration"
-          cmp "$migration" supabase/qa/gmail-ia-act03b/reconciliation.sql
-          printf 'MIGRATION_FILE=%s\n' "$migration"
-          sha256sum "$migration"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: romax-act03b-migration
-          path: supabase/migrations/*_romax_held_mail_reconciliation.sql
-          if-no-files-found: error
-          retention-days: 7
       - if: always()
         run: supabase stop --no-backup
