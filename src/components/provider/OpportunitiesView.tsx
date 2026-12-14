@@ -17,6 +17,7 @@ import ShadowEvaluationPanel from './ShadowEvaluationPanel';
 import AiAlertsPanel from './AiAlertsPanel';
 import HeldMailPanel from './HeldMailPanel';
 import RequestDetail from './RequestDetail';
+import IdentificationPanel from './IdentificationPanel';
 import RequestDocuments from './RequestDocuments';
 import RequestEnrichment from './RequestEnrichment';
 import {deadlineStatus,specialties,type Review} from './romaxEnrichment';
@@ -34,11 +35,13 @@ const shadowEnabled=import.meta.env.VITE_ROMAX_AI_EVALUATION_ENABLED==='true';
 // Off until the alert resolution migration is applied.
 const alertsEnabled=import.meta.env.VITE_ROMAX_AI_ALERTS_ENABLED==='true';
 const reconciliationEnabled=import.meta.env.VITE_ROMAX_RECONCILIATION_ENABLED==='true';
+// Off until the identification migration is applied.
+const identificationEnabled=import.meta.env.VITE_ROMAX_IDENTIFICATION_ENABLED==='true';
 const selectClass='h-10 min-w-0 max-w-full rounded-md border bg-background px-2 text-sm';
 const statusName=(v:string)=>statusLabels[v]??'Estado desconocido';
 const matchName=(v:string)=>matchLabels[v]??'Vinculación desconocida';
 const originName=(v:string)=>v==='gmail'?'Gmail':v==='manual'?'Manual':'No informado';
-const fieldList='id,status,classification,classification_confidence,classification_reason,commercial_client_id,commercial_site_id,commercial_contact_id,match_status,subject,sender_email,received_at,snippet,source_system,created_at,updated_at';
+const fieldList='id,status,classification,classification_confidence,classification_reason,commercial_client_id,commercial_site_id,commercial_contact_id,match_status,suggested_match,subject,sender_email,received_at,snippet,source_system,created_at,updated_at';
 
 function FilterSelect({label,value,onChange,options}:{label:string;value:string;onChange:(v:string)=>void;options:[string,string][]}){
   return <label className="grid min-w-0 gap-1 text-xs text-muted-foreground">{label}<select className={selectClass} value={value} onChange={e=>onChange(e.target.value)}>{options.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>;
@@ -212,7 +215,7 @@ function ScopedView({focusOpportunityId,memory,organizationId,gmailAllowed,extra
             </form>
       </DialogContent>
     </Dialog>
-    <RequestDetail documents={selected&&data?.documentsReady?<RequestDocuments key={selected.id} organizationId={organizationId} opportunity={selected} attachments={attachments.filter(a=>a.opportunity_id===selected.id)} gmailAllowed={gmailAllowed} extractionAllowed={extractionAllowed} onChanged={async()=>{await loadData();}}/>:undefined} enrichment={selected&&data?.reviews!==null&&data?<RequestEnrichment key={selected.id} organizationId={organizationId} opportunity={selected} review={reviews.get(selected.id)} clients={clients} sites={sites} contacts={contacts} gmailAllowed={gmailAllowed} canManageMaster={canManageMaster} onSaved={async()=>{await loadData();}}/>:undefined} open={!!focusOpportunityId} loading={loading&&!data} error={!!error&&!data} opportunity={selected} attachments={selected?attachments.filter(a=>a.opportunity_id===selected.id):[]} clientName={selected?clientName(selected.commercial_client_id):''} siteName={selected?siteName(selected.commercial_site_id):''} contactName={selected?contactName(selected.commercial_contact_id):''} onClose={closeDetail} onAnalyze={openAnalysis} onRetry={async()=>{await loadData();}} returnFocus={()=>{if(opener.current?.isConnected&&opener.current.getClientRects().length)opener.current.focus();else root.current?.querySelector<HTMLElement>('h1')?.focus();}}/>
+    <RequestDetail identification={identificationEnabled&&selected&&data?.reviews?<IdentificationPanel key={selected.id} organizationId={organizationId} opportunity={selected} review={reviews.get(selected.id)} clients={clients} sites={sites} contacts={contacts} canManageMaster={canManageMaster} onSaved={async()=>{await loadData();}}/>:undefined} documents={selected&&data?.documentsReady?<RequestDocuments key={selected.id} organizationId={organizationId} opportunity={selected} attachments={attachments.filter(a=>a.opportunity_id===selected.id)} gmailAllowed={gmailAllowed} extractionAllowed={extractionAllowed} onChanged={async()=>{await loadData();}}/>:undefined} enrichment={selected&&data?.reviews!==null&&data?<RequestEnrichment key={selected.id} organizationId={organizationId} opportunity={selected} review={reviews.get(selected.id)} clients={clients} sites={sites} contacts={contacts} gmailAllowed={gmailAllowed} canManageMaster={canManageMaster} onSaved={async()=>{await loadData();}}/>:undefined} open={!!focusOpportunityId} loading={loading&&!data} error={!!error&&!data} opportunity={selected} attachments={selected?attachments.filter(a=>a.opportunity_id===selected.id):[]} clientName={selected?clientName(selected.commercial_client_id):''} siteName={selected?siteName(selected.commercial_site_id):''} contactName={selected?contactName(selected.commercial_contact_id):''} onClose={closeDetail} onAnalyze={openAnalysis} onRetry={async()=>{await loadData();}} returnFocus={()=>{if(opener.current?.isConnected&&opener.current.getClientRects().length)opener.current.focus();else root.current?.querySelector<HTMLElement>('h1')?.focus();}}/>
   </div>;
 }
 export default function OpportunitiesView({focusOpportunityId,memory}:Props){
