@@ -35,7 +35,7 @@ function decodeMailText(value: string): string {
 
 type Preview = { window_start:string; window_end:string; candidates:Candidate[]; scanned:number; estimate:number|null; next_cursor:string|null };
 const labels:Record<string,string>={quote_request:'Nueva solicitud candidata',follow_up:'Actualización / seguimiento',adjustment:'Reajuste',quoted:'Posiblemente cotizada',operational:'Operativa',other:'Otros',review:'Requiere revisión'};
-type Result = { discovery?:{detected:number;registered:number;unchanged:number;partial:boolean}; quarantine?:{results:{id:string;status:string}[];skipped:number}; enrichment?: Proposal; status?: string; mailbox?: string; authorization_url?: string; state?: string; verified?: boolean; error?: string; outcome?: 'imported'|'already_exists'; opportunity_id?:string; opportunity_status?:string } & Partial<Preview>;
+type Result = { import_enabled?: boolean; discovery?:{detected:number;registered:number;unchanged:number;partial:boolean}; quarantine?:{results:{id:string;status:string}[];skipped:number}; enrichment?: Proposal; status?: string; mailbox?: string; authorization_url?: string; state?: string; verified?: boolean; error?: string; outcome?: 'imported'|'already_exists'; opportunity_id?:string; opportunity_status?:string } & Partial<Preview>;
 export async function gmailConnection(organizationId: string, action: string, extra: Record<string,unknown> = {}): Promise<Result> {
   const { data, error } = await supabase.functions.invoke(GMAIL_FUNCTION_NAME, { body: { ...extra, organization_id:organizationId, action } });
   if (error || !data || data.error) throw new Error('No se pudo completar la operación. Comprueba la configuración o vuelve a conectar.');
@@ -48,6 +48,7 @@ export async function downloadUnscannedDocument(organizationId:string,opportunit
 }
 export default function GmailConnectionPanel({ organizationId,onImported,onOpenOpportunity }: { organizationId: string; onImported:()=>Promise<void>; onOpenOpportunity:(id:string)=>void }) {
   const [status,setStatus] = useState('loading');
+  const [importAvailable,setImportAvailable] = useState<boolean|null>(null);
   const [mailbox,setMailbox] = useState('');
   const [busy,setBusy] = useState(false);
   const [message,setMessage] = useState('');
@@ -56,8 +57,8 @@ export default function GmailConnectionPanel({ organizationId,onImported,onOpenO
   const [search,setSearch] = useState('');
   const [confirming,setConfirming]=useState<string|null>(null);
   const load = useCallback(async () => {
-    try { const result=await gmailConnection(organizationId,'status'); setStatus(result.status ?? 'unavailable'); setMailbox(result.mailbox ?? ''); }
-    catch { setStatus('unavailable'); }
+    try { const result=await gmailConnection(organizationId,'status'); setStatus(result.status ?? 'unavailable'); setMailbox(result.mailbox ?? ''); setImportAvailable(typeof result.import_enabled==='boolean'?result.import_enabled:null); }
+    catch { setStatus('unavailable'); setImportAvailable(null); }
   },[organizationId]);
   useEffect(()=>{ void load(); },[load]);
   const perform = async (action:string) => {
@@ -119,6 +120,7 @@ export default function GmailConnectionPanel({ organizationId,onImported,onOpenO
       </div>
       {GMAIL_QA_MODE && <p className="text-xs text-muted-foreground">Entorno QA: conexión y desconexión deshabilitadas. La importación solo se habilita por autorización de servidor.</p>}
       {message && <p role="status" className="text-sm">{message}</p>}
+      {connected&&importAvailable===false&&<p role="note" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">La importación de solicitudes candidatas está deshabilitada en el servidor. Puedes revisarlas, pero «Revisar e importar» aparecerá cuando el administrador habilite ROMAX_GMAIL_IMPORT_ENABLED y vuelvas a sincronizar Gmail. No se importan adjuntos.</p>}
       <p className="text-xs text-muted-foreground">Lectura de los últimos siete días. Solo se crea una oportunidad si el propietario confirma un candidato habilitado por el servidor. No se descargan adjuntos.</p>
       {connected&&preview&&<section className="space-y-3 border-t pt-4">
         <h3 className="font-semibold">Vista previa de solicitudes</h3>

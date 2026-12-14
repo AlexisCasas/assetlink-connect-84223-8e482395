@@ -84,6 +84,7 @@ export function createHandler(deps: Dependencies = { authenticate:getAuthenticat
     const confirmationContext=context('import:'+user.id+':'+row?.connected_at+':'+config.origin);
     if (body.action === 'status') return reply({
       status: expired ? 'disconnected' : row?.status ?? 'disconnected',
+      import_enabled: importEnabled,
       mailbox: row?.status === 'connected' ? row.mailbox_email : null,
       connected_at: row?.status === 'connected' ? row.connected_at : null,
     });
