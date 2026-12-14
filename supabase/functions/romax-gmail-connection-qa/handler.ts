@@ -130,6 +130,50 @@ export function createHandler(deps: Dependencies = { authenticate:getAuthenticat
         throw error;
       }
     }
+
+    if (body.action === 'held_mail_metadata') {
+      if (readEnv('ROMAX_GMAIL_RECONCILIATION_ENABLED') !== 'true') throw new SafeError(403,'Reconciliación no habilitada');
+      if (Object.keys(body).some(k=>!['action','organization_id','queue_id'].includes(k)) || !isUuid(body.queue_id))
+        throw new SafeError(400,'Correo retenido inválido');
+      const lookup=async()=>{
+        const found=await db.from('romax_gmail_ai_queue').select('message_id,thread_id')
+          .eq('organization_id',organization).eq('id',body.queue_id).in('state',['pending','retry']).eq('available_at','infinity').maybeSingle();
+        if(found.error)throw new SafeError(503,'No se pudo comprobar el correo retenido');
+        if(!found.data)throw new SafeError(404,'Correo retenido no disponible');
+        return found.data;
+      };
+      const held=await lookup();
+      if (!row || row.status !== 'connected' || row.mailbox_email !== config.mailbox || !row.connected_at)
+        throw new SafeError(409,'No hay una conexión activa');
+      const refresh=await unseal(key,row.refresh_ciphertext,context('refresh'));
+      const tokens=await googleToken(config,{grant_type:'refresh_token',refresh_token:refresh},request);
+      if(tokens.scope!==undefined&&!exactScope(tokens.scope))throw new SafeError(409,'Permiso de Google inesperado');
+      await verifyMailbox(config,tokens.access_token,request);
+      const url=new URL('https://gmail.googleapis.com/gmail/v1/users/me/messages/'+encodeURIComponent(held.message_id));
+      url.searchParams.set('format','metadata');
+      for(const header of ['Subject','From','Date'])url.searchParams.append('metadataHeaders',header);
+      url.searchParams.set('fields','id,threadId,internalDate,payload(headers)');
+      const remote=await request(url.toString(),{headers:{Authorization:'Bearer '+tokens.access_token},signal:AbortSignal.timeout(15000),redirect:'error'});
+      if(remote.status!==404&&!remote.ok)throw new SafeError(503,'No se pudo consultar Gmail');
+      const message=remote.ok?await remote.json():null;
+      if(message&&(message.id!==held.message_id||message.threadId!==held.thread_id))
+        throw new SafeError(409,'Identidad del mensaje no verificable');
+      await assertOwner(db,organization,user.id);
+      const current=await getRow(db,organization);
+      if(current?.status!=='connected'||current.connected_at!==row.connected_at||current.mailbox_email!==config.mailbox)
+        throw new SafeError(409,'La conexión cambió');
+      const stillHeld=await lookup();
+      if(stillHeld.message_id!==held.message_id||stillHeld.thread_id!==held.thread_id)throw new SafeError(409,'El correo cambió');
+      const matches=await db.from('romax_opportunities').select('id').eq('organization_id',organization)
+        .eq('source_system','gmail').eq('source_thread_id',held.thread_id).neq('status','discarded').limit(20);
+      if(matches.error)throw new SafeError(503,'No se pudieron consultar coincidencias');
+      const header=(name:string,max:number)=>{
+        const value=message?.payload?.headers?.find((h:{name?:string;value?:unknown})=>h.name?.toLowerCase()===name)?.value;
+        return typeof value==='string'?value.slice(0,max):null;
+      };
+      return reply({available:!!message,subject:header('subject',500),sender:header('from',500),
+        date:header('date',200),candidate_opportunity_ids:(matches.data??[]).map(x=>x.id)});
+    }
     if (body.action === 'preview') {
       if (!row || row.status !== 'connected' || row.mailbox_email !== config.mailbox) throw new SafeError(409,'No hay una conexión activa');
       let to = Date.now(), pageToken: string|undefined;
