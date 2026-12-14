@@ -75,22 +75,24 @@ para la regla fija del remitente. No entrena a Gemini.
 Las pruebas SQL corren en CI sobre una base desechable. No se hicieron pruebas de escritura sobre
 datos comerciales reales.
 
-## 5. Despliegue (cada paso requiere autorización)
+## 5. Publicación (una sola autorización, en este orden)
 
-Fusionar en orden: PR #191, #193, #194, #195, #196 y el de V2-05. **No usar `supabase db push`**
-y no volver a ejecutar migraciones instaladas.
+0. Comprobar que `productization/mvp` sigue en `3b2d0e0`, que el PR #198 no cambió de SHA y que
+   `auto_actions_enabled=false`. Anotar los conteos de solicitudes, alertas y decisiones.
+1. Fusionar #191 con commit de fusión.
+2. Fusionar #198 con commit de fusión (nunca squash ni rebase). Lleva #193 a #197 tal como pasaron
+   el CI; fusionarlos uno a uno dejaría estados intermedios que fallan contra `mvp`. Comprobar que
+   el árbol de `mvp` es el del PR #198 y cerrar #193 a #197 como integrados.
+3. Aplicar, una por una, `20261214180000`, `20261214181000` y `20261214182000`. **No usar
+   `supabase db push`** ni repetir ACT-03b. Cloud las registra con la fecha de aplicación.
+4. Redesplegar `romax-gmail-connection` y `romax-gmail-ai-worker` desde el mismo SHA, con
+   `verify_jwt=false` como hoy. No se redespliegan `-qa` ni `-shadow`.
+5. Desplegar `mvp` en Vercel a producción (es manual: `mvp` no despliega sola). Sin cambiar variables.
+6. Ejecutar `supabase/ops/gmail-v2/schedule_30m.sql` (sin la línea `\set` si no es con `psql`).
+7. Verificar: un solo job `romax-gmail-ai-sync` con `*/30 * * * *`, los mismos conteos,
+   `auto_actions_enabled=false` y "Sincronizar ahora" respondiendo.
 
-1. Aplicar, una por una y en transacción:
-   `20261214180000_romax_gmail_v2_sync_schedule.sql`,
-   `20261214181000_romax_gmail_v2_conversations.sql`,
-   `20261214182000_romax_gmail_v2_corrections.sql`.
-2. Redesplegar `romax-gmail-connection` y `romax-gmail-ai-worker` desde el mismo SHA, con la
-   misma configuración de JWT que hoy.
-3. Desplegar el frontend en Vercel. No cambian las variables.
-4. Ejecutar `supabase/ops/gmail-v2/schedule_30m.sql`. Reemplaza el job `romax-gmail-ai-sync`;
-   no crea un segundo.
-5. Verificar: un solo job con `*/30 * * * *`, "Sincronizar ahora" responde, el estado muestra la
-   última sincronización, `auto_actions_enabled=false`.
+No se reprocesa correo histórico: la sincronización sigue siendo incremental desde su cursor.
 
 ## 6. Rollback sin pérdida de información
 
