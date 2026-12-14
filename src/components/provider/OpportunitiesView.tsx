@@ -213,7 +213,7 @@ function ScopedView({focusOpportunityId,memory,organizationId,gmailAllowed,extra
         <GmailConnectionPanel organizationId={organizationId} onImported={onImported} onOpenOpportunity={openDetail}/>
         {alertsEnabled&&<details className="rounded-lg border p-3" onToggle={e=>setExclusionsOpen(e.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium">Excluidos recuperables</summary>{exclusionsOpen&&<div className="pt-3"><ExclusionHistory organizationId={organizationId} onRecovered={loadData}/></div>}</details>}
         {/* GMAIL-V2-01: out of the main navigation; history and records stay available to the owner. */}
-        {shadowEnabled&&<details className="rounded-lg border p-3" onToggle={e=>setEvaluationOpen(e.currentTarget.open)}><summary className="cursor-pointer text-xs text-muted-foreground">Acceso técnico: historial de Evaluación IA</summary>{evaluationOpen&&<div className="pt-3"><ShadowEvaluationPanel organizationId={organizationId}/></div>}</details>}
+        {gmailAllowed&&shadowEnabled&&<details className="rounded-lg border p-3" onToggle={e=>setEvaluationOpen(e.currentTarget.open)}><summary className="cursor-pointer text-xs text-muted-foreground">Acceso técnico: historial de Evaluación IA</summary>{evaluationOpen&&<div className="pt-3"><ShadowEvaluationPanel organizationId={organizationId}/></div>}</details>}
       </TabsContent>}
     </Tabs>
     <Dialog open={manualOpen} onOpenChange={v=>{if(!savingRef.current){setManualOpen(v);if(!v)resetForm();}}}>
