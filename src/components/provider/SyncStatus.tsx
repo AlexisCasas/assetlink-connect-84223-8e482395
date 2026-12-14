@@ -3,6 +3,8 @@ export type SyncState = {
   enabled: boolean; running: boolean; interval_minutes: number | null; last_success_at: string | null; next_run_at: string | null;
   last_run: { status: string; code: string | null; started_at: string; finished_at: string | null; enqueued: number | null; gap: boolean } | null;
   pending: number | null; delayed: boolean;
+  /** Absent when the server does not report it yet. */
+  auto_actions?: boolean;
 };
 const lima = (value: string | null) => value ? new Date(value).toLocaleString('es-PE', { timeZone: 'America/Lima', dateStyle: 'short', timeStyle: 'short' }) : null;
 const results: Record<string, string> = { ok: 'Correcta', partial: 'Incompleta', failed: 'Con error', abandoned: 'Interrumpida', running: 'En curso' };
@@ -12,6 +14,12 @@ const codes: Record<string, string> = {
   classifier_not_configured: 'La IA no está configurada.', job_deferred: 'Algún correo quedó para el siguiente intento.',
   sync_incomplete: 'Quedan correos por traer; continúa en la siguiente ejecución.', database: 'No se pudo acceder a la base de datos.',
 };
+
+export const automationNotice = (autoActions: boolean | undefined) => autoActions === true
+  ? 'La creación automática está activada: las solicitudes nuevas de alta confianza se registran sin confirmación y los casos con dudas quedan en Por evaluar.'
+  : autoActions === false
+    ? 'La creación automática está desactivada: una oportunidad se crea solo cuando una persona la confirma.'
+    : 'No se pudo comprobar si la creación automática está activada.';
 
 export default function SyncStatus({ sync }: { sync: SyncState }) {
   const run = sync.last_run;
