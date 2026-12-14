@@ -32,5 +32,6 @@ jobs:
         run: |
           psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f supabase/qa/gmail-ia-act03b/reconciliation.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-act03b/test.sql
+          bash supabase/qa/gmail-ia-act03b/concurrency.sh
       - if: always()
         run: supabase stop --no-backup
