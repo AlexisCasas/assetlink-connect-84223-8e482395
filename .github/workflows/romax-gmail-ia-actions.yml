@@ -37,6 +37,7 @@ env:
   SYNC_MIGRATION: supabase/migrations/20261212180000_romax_gmail_ia_sync_control.sql
   FILTER_MIGRATION: supabase/migrations/20261212200000_romax_gmail_ia_commercial_filter.sql
   ID_MIGRATION: supabase/migrations/20261213000000_romax_opportunity_identification.sql
+  RECONCILIATION_MIGRATION: supabase/migrations/20261214162208_romax_held_mail_reconciliation.sql
 jobs:
   engine:
     runs-on: ubuntu-latest
@@ -126,6 +127,7 @@ jobs:
       - name: Rollback, regression without GMAIL-IA, and reinstall
         run: |
           set -euo pipefail
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-act03b/rollback.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-05/rollback.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-04/rollback.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03f/rollback.sql
@@ -137,6 +139,8 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$ALERTS_MIGRATION"
           psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$SYNC_MIGRATION"
           psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$FILTER_MIGRATION"
+          psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$RECONCILIATION_MIGRATION"
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-act03b/test.sql
       - name: Existing Gmail concurrency regressions
         run: |
           set -euo pipefail
@@ -159,6 +163,11 @@ jobs:
         run: |
           if psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03a/rollback.sql; then exit 1; fi
           test "$(psql "$DB" -Atc "select count(*)>0 from public.romax_ai_shadow_labels")" = t
+      - name: Reconciliation rollback refuses to destroy recorded decisions
+        run: |
+          bash supabase/qa/gmail-ia-act03b/concurrency.sh
+          if psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-act03b/rollback.sql; then exit 1; fi
+          test "$(psql "$DB" -Atc "select count(*)>0 from romax_reconciliation_private.resolutions")" = t
       - name: Rollback refuses to destroy human resolutions
         run: |
           if psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03f/rollback.sql; then exit 1; fi
@@ -190,6 +199,7 @@ jobs:
           mv "$SHADOW_MIGRATION" /tmp/gmail-ia-shadow.sql
           mv "$ALERTS_MIGRATION" /tmp/gmail-ia-alerts.sql
           mv "$SYNC_MIGRATION" /tmp/gmail-ia-sync.sql
+          mv "$RECONCILIATION_MIGRATION" /tmp/gmail-ia-reconciliation.sql
           mv "$FILTER_MIGRATION" /tmp/gmail-ia-filter.sql
           mv "$ID_MIGRATION" /tmp/id-01.sql
           git fetch --depth=1 origin "$HIST01_SHA"
@@ -213,6 +223,7 @@ jobs:
           cp /tmp/gmail-ia-sync.sql "$SYNC_MIGRATION"
           cp /tmp/gmail-ia-filter.sql "$FILTER_MIGRATION"
           cp /tmp/id-01.sql "$ID_MIGRATION"
+          cp /tmp/gmail-ia-reconciliation.sql "$RECONCILIATION_MIGRATION"
           supabase migration up --local
           psql "$DB" -Atc "select to_jsonb(o) from public.romax_opportunities o order by id" | diff /tmp/before.txt -
           test "$(psql "$DB" -Atc "select count(*) from public.romax_gmail_ai_settings")" = 0
@@ -227,8 +238,10 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-04/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-05/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/id-01/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-act03b/test.sql
           bash supabase/qa/gmail-ia-01c/concurrency.sh
           bash supabase/qa/gmail-ia-03f/concurrency.sh
+          bash supabase/qa/gmail-ia-act03b/concurrency.sh
       - if: always()
         run: supabase stop --no-backup
   shadow-only-install:
@@ -249,6 +262,7 @@ jobs:
           mv "$SHADOW_MIGRATION" /tmp/gmail-ia-shadow.sql
           mv "$ALERTS_MIGRATION" /tmp/gmail-ia-alerts.sql
           mv "$SYNC_MIGRATION" /tmp/gmail-ia-sync.sql
+          mv "$RECONCILIATION_MIGRATION" /tmp/gmail-ia-reconciliation.sql
           mv "$FILTER_MIGRATION" /tmp/gmail-ia-filter.sql
           test ! -f supabase/.temp/project-ref
           supabase start
