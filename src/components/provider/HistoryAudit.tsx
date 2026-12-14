@@ -10,6 +10,7 @@ export const auditLabels: Record<string, string> = {
   ambiguous: 'Ambiguas sin registrar',
   follow_up: 'Seguimientos sin registrar',
   possible_duplicate: 'Posibles duplicados de una solicitud existente',
+  answered_or_operational: 'Cotizadas o en coordinación, sin registrar',
   pending_classification: 'Pendientes de clasificación',
   already_classified: 'Ya clasificadas',
   existing_request: 'Solicitudes existentes',

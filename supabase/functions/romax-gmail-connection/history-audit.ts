@@ -8,7 +8,8 @@ export const MAX_AUDIT_DAYS = 45;
 const DAY = 86400000;
 export type AuditBucket =
   | 'existing_request' | 'already_classified' | 'pending_classification'
-  | 'possible_duplicate' | 'clear_request' | 'follow_up' | 'ambiguous' | 'not_commercial';
+  | 'possible_duplicate' | 'clear_request' | 'follow_up' | 'ambiguous'
+  | 'answered_or_operational' | 'not_commercial';
 
 /** Start of the given Lima day, or null when the date is malformed, in the future or too old. */
 export function auditSince(value: unknown, now: number): number | null {
@@ -27,6 +28,8 @@ export function auditBucket(candidate: Candidate, processing: ProcessingStatus, 
   if (processing === 'pending') return 'pending_classification';
   if (processing !== 'not_analyzed') return 'already_classified';
   if (candidate.category === 'follow_up' || candidate.category === 'adjustment') return 'follow_up';
+  // Already quoted or being coordinated is still commercial mail that nobody recorded.
+  if (candidate.category === 'quoted' || candidate.category === 'operational') return 'answered_or_operational';
   if (candidate.category !== 'quote_request' && candidate.category !== 'review') return 'not_commercial';
   const subject = subjectKey(candidate.subject), sender = addressOf(candidate.sender);
   if (known.some((k) => k.subject && subjectKey(k.subject) === subject && addressOf(k.sender_email ?? '') === sender)) {

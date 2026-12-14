@@ -32,5 +32,7 @@ Deno.test('unrecorded mail is sorted for a person', () => {
   equal(auditBucket(c('review'), 'not_analyzed', []), 'ambiguous', 'ambiguous');
   equal(auditBucket(c('follow_up'), 'not_analyzed', known), 'follow_up', 'follow-up');
   equal(auditBucket(c('adjustment'), 'not_analyzed', []), 'follow_up', 'adjustment');
-  equal(auditBucket(c('operational'), 'not_analyzed', []), 'not_commercial', 'operational');
+  equal(auditBucket(c('operational'), 'not_analyzed', []), 'answered_or_operational', 'operational');
+  equal(auditBucket(c('quoted'), 'not_analyzed', known), 'answered_or_operational', 'quoted');
+  equal(auditBucket(c('other'), 'not_analyzed', []), 'not_commercial', 'other');
 });
