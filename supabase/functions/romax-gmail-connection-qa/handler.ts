@@ -2,11 +2,32 @@ import { createServiceClient, getAuthenticatedUser, isUuid } from '../_shared/ad
 import { randomToken, hashState, pkceChallenge, importKey, seal, unseal, READ_SCOPE, exactScope } from './crypto.ts';
 
 import { DAY_MS, readPreview, importPolicy } from './preview.ts';
+import { processingStatus, type ThreadRecords } from './processing-status.ts';
+import { syncNow, syncStatus } from './sync-control.ts';
 import { candidateDigest, issueConfirmation, openConfirmation, senderEmail } from './import.ts';
 import { discoverAttachments, registryPayload, currentDownloadLocator, type RegistryRow } from './attachments.ts';
 import { fetchQuarantineBytes, QuarantineError, QUARANTINE_BUCKET, type Claim } from './quarantine.ts';
 
 const env = (name: string) => Deno.env.get(name) ?? '';
+
+// Read-only. A missing table or a failed read leaves the state unknown; it never blocks the preview.
+async function threadRecords(db: Db, organization: string, threads: string[]): Promise<ThreadRecords|null> {
+  try {
+    const read = async (from: string, columns: string, key = 'thread_id') => {
+      const { data, error } = await db.from(from).select(columns).eq('organization_id',organization).in(key,threads).limit(1000);
+      if (error) throw new Error('database');
+      return data ?? [];
+    };
+    const [queue,alerts,exclusions,opportunities,links] = await Promise.all([
+      read('romax_gmail_ai_queue','thread_id,state,available_at'),
+      read('romax_gmail_ai_alerts','thread_id,status'),
+      read('romax_gmail_ai_exclusions','thread_id,recovered_at'),
+      read('romax_opportunities','source_thread_id,classification_reason','source_thread_id'),
+      read('romax_gmail_ai_decisions','thread_id,action'),
+    ]);
+    return { queue,alerts,exclusions,opportunities,links } as unknown as ThreadRecords;
+  } catch { return null; }
+}
 const table = 'romax_gmail_connections';
 const clearAttempt = { attempt_hash: null, attempt_owner: null, attempt_verifier: null, attempt_expires_at: null };
 const clearConnection = { mailbox_email: null, refresh_ciphertext: null, connected_by: null, connected_at: null };
@@ -87,6 +108,15 @@ export function createHandler(deps: Dependencies = { authenticate:getAuthenticat
       mailbox: row?.status === 'connected' ? row.mailbox_email : null,
       connected_at: row?.status === 'connected' ? row.connected_at : null,
     });
+    // Owner only (checked above). Not part of the QA entrypoint's allowed actions.
+    if (body.action === 'sync_status') {
+      try { return reply({ sync: await syncStatus(db,organization) }); }
+      catch { throw new SafeError(503,'No se pudo consultar la sincronización'); }
+    }
+    if (body.action === 'sync_now') {
+      if (!row || row.status !== 'connected' || row.mailbox_email !== config.mailbox) throw new SafeError(409,'No hay una conexión activa');
+      return reply({ sync_now: await syncNow(request,readEnv) });
+    }
     if (body.action === 'start') {
       if (row && !['disconnected','pending','exchanging'].includes(row.status)) throw new SafeError(409,'Desconecta la cuenta antes de volver a conectar');
       if (row?.status === 'exchanging' && !expired) throw new SafeError(409,'Hay una conexión en curso');
@@ -202,7 +232,8 @@ export function createHandler(deps: Dependencies = { authenticate:getAuthenticat
         if(existing.error)throw new SafeError(503,'No se pudo comprobar duplicados');
         for(const candidate of page.candidates){const linked=existing.data?.find(x=>x.source_thread_id===candidate.thread_id);candidate.existing_status=linked?.status??null;candidate.existing_opportunity_id=linked?.id??null;candidate.import_policy=importPolicy(candidate);}
       }
-      const candidates=await Promise.all(page.candidates.map(async candidate=>({ ...candidate, confirmation_token:importEnabled&&candidate.import_policy==='new_candidate'?await issueConfirmation(key,confirmationContext,candidate,from):null })));
+      const records=page.candidates.length?await threadRecords(db,organization,page.candidates.map(x=>x.thread_id)):null;
+      const candidates=await Promise.all(page.candidates.map(async candidate=>({ ...candidate, processing:records?processingStatus(candidate.thread_id,records):null, confirmation_token:importEnabled&&candidate.import_policy==='new_candidate'?await issueConfirmation(key,confirmationContext,candidate,from):null })));
       const next_cursor=page.next?await seal(key,JSON.stringify({to,next:page.next}),cursorContext):null;
       return reply({status:'connected',window_start:new Date(from).toISOString(),window_end:new Date(to).toISOString(),candidates,scanned:page.scanned,estimate:page.estimate,next_cursor});
     }
