@@ -16,7 +16,7 @@ const codes: Record<string, string> = {
 };
 
 export const automationNotice = (autoActions: boolean | undefined) => autoActions === true
-  ? 'La creación automática está activada: las solicitudes nuevas de alta confianza se registran sin confirmación y los casos con dudas quedan en Por evaluar.'
+  ? 'La creación automática está activada: dentro de los límites del piloto, las solicitudes nuevas de alta confianza se registran sin confirmación; lo demás queda en Por evaluar.'
   : autoActions === false
     ? 'La creación automática está desactivada: una oportunidad se crea solo cuando una persona la confirma.'
     : 'No se pudo comprobar si la creación automática está activada.';
