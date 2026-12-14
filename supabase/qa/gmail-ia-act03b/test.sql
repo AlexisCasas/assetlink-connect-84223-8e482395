@@ -33,9 +33,11 @@ end $$;
 create function pg_temp.as_user(p_user text) returns void language sql as $$
  select set_config('request.jwt.claims',json_build_object('sub',p_user,'role','authenticated')::text,true)::text
 $$;
-create function pg_temp.resolve(p_id uuid,p_outcome text,p_op uuid default null) returns jsonb language plpgsql as $
- begin return public.romax_held_mail_resolve('e3b00000-0000-4000-8000-00000000000a',p_id,p_outcome,'Synthetic reason',p_op); end
-$;
+create function pg_temp.resolve(p_id uuid,p_outcome text,p_op uuid default null) returns jsonb language plpgsql as $resolve$
+begin
+ return public.romax_held_mail_resolve('e3b00000-0000-4000-8000-00000000000a',p_id,p_outcome,'Synthetic reason',p_op);
+end;
+$resolve$;
 do $$ begin
  if has_schema_privilege('authenticated','romax_reconciliation_private','usage')
  or has_function_privilege('anon','public.romax_held_mail_list(uuid,integer,uuid)','execute')
