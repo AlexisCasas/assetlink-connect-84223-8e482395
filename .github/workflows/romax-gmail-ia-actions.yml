@@ -32,6 +32,7 @@ on:
       - 'supabase/qa/gmail-ia-*/**'
       - 'supabase/qa/gmail-v2/**'
       - 'supabase/qa/act-04a/**'
+      - 'supabase/qa/act-05/**'
       - 'supabase/migrations/**'
       - 'supabase/ops/**'
       - 'scripts/qa/romax_gmail_ia_build_migration.sh'
@@ -54,6 +55,7 @@ env:
   CONVERSATIONS_MIGRATION: supabase/migrations/20261214181000_romax_gmail_v2_conversations.sql
   CORRECTIONS_MIGRATION: supabase/migrations/20261214182000_romax_gmail_v2_corrections.sql
   PILOT_MIGRATION: supabase/migrations/20261214190000_romax_gmail_ai_pilot.sql
+  PERMANENT_MIGRATION: supabase/migrations/20261214200000_romax_gmail_ai_permanent_automation.sql
   RECONCILIATION_MIGRATION: supabase/migrations/20261214162208_romax_held_mail_reconciliation.sql
 jobs:
   engine:
@@ -121,6 +123,7 @@ jobs:
           set -euo pipefail
           # Rolled back: leaves no rows, so the rollback step below can still run.
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/act-04a/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/act-05/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/act-04a/open_gate.sql
       - name: Action engine and traceability invariants
         run: |
@@ -150,6 +153,7 @@ jobs:
       - name: Rollback, regression without GMAIL-IA, and reinstall
         run: |
           set -euo pipefail
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/act-05/rollback_test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/act-04a/rollback.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-v2/rollback_schedule.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-v2/rollback_corrections.sql
@@ -179,7 +183,9 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-v2/conversations.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-v2/corrections.sql
           psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$PILOT_MIGRATION"
+          psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$PERMANENT_MIGRATION"
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/act-04a/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/act-05/test.sql
           bash supabase/qa/act-04a/concurrency.sh
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/act-04a/open_gate.sql
       - name: Existing Gmail concurrency regressions
@@ -242,6 +248,7 @@ jobs:
           mv "$CONVERSATIONS_MIGRATION" /tmp/gmail-v2-conversations.sql
           mv "$CORRECTIONS_MIGRATION" /tmp/gmail-v2-corrections.sql
           mv "$PILOT_MIGRATION" /tmp/act-04a-pilot.sql
+          mv "$PERMANENT_MIGRATION" /tmp/act-05-permanent.sql
           mv "$MIGRATION" /tmp/gmail-ia.sql
           mv "$SHADOW_MIGRATION" /tmp/gmail-ia-shadow.sql
           mv "$ALERTS_MIGRATION" /tmp/gmail-ia-alerts.sql
@@ -275,12 +282,14 @@ jobs:
           cp /tmp/gmail-v2-conversations.sql "$CONVERSATIONS_MIGRATION"
           cp /tmp/gmail-v2-corrections.sql "$CORRECTIONS_MIGRATION"
           cp /tmp/act-04a-pilot.sql "$PILOT_MIGRATION"
+          cp /tmp/act-05-permanent.sql "$PERMANENT_MIGRATION"
           supabase migration up --local
           psql "$DB" -Atc "select to_jsonb(o) from public.romax_opportunities o order by id" | diff /tmp/before.txt -
           test "$(psql "$DB" -Atc "select count(*) from public.romax_gmail_ai_settings")" = 0
       - name: Engine behaviour on the upgraded database
         run: |
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/act-04a/test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/act-05/test.sql
           bash supabase/qa/act-04a/concurrency.sh
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/act-04a/open_gate.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-01c/test.sql
@@ -318,6 +327,7 @@ jobs:
           mv "$CONVERSATIONS_MIGRATION" /tmp/gmail-v2-conversations.sql
           mv "$CORRECTIONS_MIGRATION" /tmp/gmail-v2-corrections.sql
           mv "$PILOT_MIGRATION" /tmp/act-04a-pilot.sql
+          mv "$PERMANENT_MIGRATION" /tmp/act-05-permanent.sql
           mv "$MIGRATION" /tmp/gmail-ia.sql
           mv "$SHADOW_MIGRATION" /tmp/gmail-ia-shadow.sql
           mv "$ALERTS_MIGRATION" /tmp/gmail-ia-alerts.sql
