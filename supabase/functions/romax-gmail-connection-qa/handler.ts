@@ -3,6 +3,7 @@ import { randomToken, hashState, pkceChallenge, importKey, seal, unseal, READ_SC
 
 import { DAY_MS, readPreview, importPolicy } from './preview.ts';
 import { processingStatus, type ThreadRecords } from './processing-status.ts';
+import { auditBucket, auditSince, type KnownRequest } from './history-audit.ts';
 import { syncNow, syncStatus } from './sync-control.ts';
 import { candidateDigest, issueConfirmation, openConfirmation, senderEmail } from './import.ts';
 import { discoverAttachments, registryPayload, currentDownloadLocator, type RegistryRow } from './attachments.ts';
@@ -236,6 +237,39 @@ export function createHandler(deps: Dependencies = { authenticate:getAuthenticat
       const candidates=await Promise.all(page.candidates.map(async candidate=>({ ...candidate, processing:records?processingStatus(candidate.thread_id,records):null, confirmation_token:importEnabled&&candidate.import_policy==='new_candidate'?await issueConfirmation(key,confirmationContext,candidate,from):null })));
       const next_cursor=page.next?await seal(key,JSON.stringify({to,next:page.next}),cursorContext):null;
       return reply({status:'connected',window_start:new Date(from).toISOString(),window_end:new Date(to).toISOString(),candidates,scanned:page.scanned,estimate:page.estimate,next_cursor});
+    }
+    // ACT-04B: owner only, read-only. Not part of the QA entrypoint's allowed actions.
+    if (body.action === 'history_audit') {
+      if (!row || row.status !== 'connected' || row.mailbox_email !== config.mailbox) throw new SafeError(409,'No hay una conexión activa');
+      if (Object.keys(body).some(k=>!['action','organization_id','since','cursor'].includes(k))) throw new SafeError(400,'Solicitud inválida');
+      let to = Date.now(), pageToken: string|undefined;
+      const from = auditSince(body.since, to);
+      if (from === null) throw new SafeError(400,'Elige una fecha de los últimos 45 días');
+      const cursorContext = context('audit:'+user.id+':'+row.connected_at+':'+from);
+      if (body.cursor !== undefined && body.cursor !== null) {
+        if(typeof body.cursor !== 'string' || body.cursor.length>12000) throw new SafeError(400,'Página inválida');
+        try {
+          const cursor=JSON.parse(await unseal(key,body.cursor,cursorContext));
+          if(!Number.isSafeInteger(cursor.to)||cursor.to>Date.now()||Date.now()-cursor.to>30*60*1000||typeof cursor.next!=='string'||!cursor.next||cursor.next.length>=4096) throw new Error('Invalid cursor');
+          to=cursor.to;pageToken=cursor.next;
+        } catch { throw new SafeError(400,'La auditoría expiró. Vuelve a iniciarla.'); }
+      }
+      const refresh=await unseal(key,row.refresh_ciphertext,context('refresh'));
+      const tokens=await googleToken(config,{grant_type:'refresh_token',refresh_token:refresh},request);
+      if(tokens.scope!==undefined&&!exactScope(tokens.scope))throw new SafeError(409,'Permiso de Google inesperado');
+      await verifyMailbox(config,tokens.access_token,request);
+      let page;
+      try { page=await readPreview(request,tokens.access_token,from,to,pageToken); }
+      catch { throw new SafeError(503,'No se pudo leer esta página de Gmail. Vuelve a intentarlo.'); }
+      await assertOwner(db,organization,user.id);
+      // Without the records nothing can be called unregistered.
+      const records=page.candidates.length?await threadRecords(db,organization,page.candidates.map(x=>x.thread_id)):null;
+      const known=await db.from('romax_opportunities').select('subject,sender_email').eq('organization_id',organization).limit(1000);
+      if((page.candidates.length&&!records)||known.error)throw new SafeError(503,'No se pudieron consultar los registros');
+      const items=page.candidates.map(c=>({ thread_id:c.thread_id, subject:c.subject, sender:c.sender, received_at:c.received_at,
+        reason:c.reason, bucket:auditBucket(c,processingStatus(c.thread_id,records!),(known.data??[]) as KnownRequest[]) }));
+      const next_cursor=page.next?await seal(key,JSON.stringify({to,next:page.next}),cursorContext):null;
+      return reply({ audit:{ items, scanned:page.scanned, next_cursor } });
     }
     if (body.action === 'download_unscanned_attachment') {
       if(readEnv('ROMAX_GMAIL_ATTACHMENT_UNSCANNED_ENABLED')!=='true')throw new SafeError(403,'Acceso a documentos sin escaneo no habilitado');

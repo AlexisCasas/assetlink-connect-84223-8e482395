@@ -5,6 +5,8 @@ on:
       - 'supabase/functions/romax-gmail-connection/ai-*.ts'
       - 'supabase/functions/romax-gmail-connection/processing-status*.ts'
       - 'supabase/functions/romax-gmail-connection/sync-control*.ts'
+      - 'supabase/functions/romax-gmail-connection/history-audit*.ts'
+      - 'src/components/provider/HistoryAudit.tsx'
       - 'src/components/provider/SyncStatus.tsx'
       - 'src/components/provider/conversation.ts'
       - 'src/components/provider/ConversationHistory.tsx'
@@ -63,7 +65,7 @@ jobs:
         with:
           deno-version: v2.4.5
       - run: deno check --no-config supabase/functions/romax-gmail-connection/ai-engine.ts supabase/functions/romax-gmail-connection/ai-engine.test.ts supabase/functions/romax-gmail-connection/ai-worker-auth.ts
-      - run: deno test --no-config supabase/functions/romax-gmail-connection/ai-policy.test.ts supabase/functions/romax-gmail-connection/ai-engine.test.ts supabase/functions/romax-gmail-connection/processing-status.test.ts supabase/functions/romax-gmail-connection/sync-control.test.ts
+      - run: deno test --no-config supabase/functions/romax-gmail-connection/ai-policy.test.ts supabase/functions/romax-gmail-connection/ai-engine.test.ts supabase/functions/romax-gmail-connection/processing-status.test.ts supabase/functions/romax-gmail-connection/sync-control.test.ts supabase/functions/romax-gmail-connection/history-audit.test.ts
       - name: Operational masking of the exact payload sent to the provider
         run: |
           deno check --no-config supabase/functions/romax-gmail-connection/ai-masking.test.ts

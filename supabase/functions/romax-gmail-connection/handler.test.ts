@@ -358,3 +358,22 @@ Deno.test('4F.2: Office allowlist only, explicit acknowledgement and checksum be
   else assert(a.code===503&&f.accessCommits===0);
  }
 });
+
+Deno.test('history audit is owner-only, bounded, read-only and issues no confirmation',async()=>{
+  const f=fixture(undefined,true);
+  const since=new Date(Date.now()-9*86400000).toISOString().slice(0,10);
+  assert((await f.call('history_audit',{since})).code===409&&f.threadReads===0,'needs a live connection');
+  const start=await f.call('start');
+  assert((await f.call('complete',{state:start.body.state,code:'code'})).code===200);
+  const before=JSON.stringify(f.row);
+  assert((await f.call('history_audit',{since},'outsider')).code===403);
+  for (const bad of [{},{since:'2020-01-01'},{since:'yesterday'},{since,extra:1}]) assert((await f.call('history_audit',bad)).code===400,JSON.stringify(bad));
+  assert(f.threadReads===0,'rejected calls never read Gmail');
+  const first=await f.call('history_audit',{since});
+  assert(first.code===200&&first.body.audit.items.length===1&&first.body.audit.items[0].bucket==='existing_request');
+  assert(first.body.audit.next_cursor&&!JSON.stringify(first.body).includes('confirmation_token'));
+  const next=await f.call('history_audit',{since,cursor:first.body.audit.next_cursor});
+  assert(next.code===200&&next.body.audit.items[0].thread_id==='thread2'&&!next.body.audit.next_cursor);
+  assert((await f.call('history_audit',{since,cursor:first.body.audit.next_cursor},'owner2')).code===400,'cursor bound to the user');
+  assert(JSON.stringify(f.row)===before,'audit must not mutate the connection');
+});
