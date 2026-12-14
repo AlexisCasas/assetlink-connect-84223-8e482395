@@ -162,6 +162,11 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-v2/conversations.sql
           psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$CORRECTIONS_MIGRATION"
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-v2/corrections.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/ops/gmail-v2/rollback_keep_data.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-v2/rollback_keep_data_test.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/ops/gmail-v2/reapply.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-v2/conversations.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-v2/corrections.sql
       - name: Existing Gmail concurrency regressions
         run: |
           set -euo pipefail

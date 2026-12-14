@@ -31,7 +31,8 @@ Se crea la solicitud solo si se cumple todo. Si algo falla, el correo va a **Por
 
 No hay umbral numérico de confianza: el porcentaje del modelo no decide.
 
-Los envíos de plataformas o listas pueden crear solicitud si cumplen todo lo anterior. La
+Decisión confirmada el 14/12: los envíos de plataformas o listas pueden crear solicitud si cumplen
+todo lo anterior; con dudas de autenticidad o intención van a una persona. La
 publicidad masiva sin intención comercial se excluye y queda recuperable.
 
 El cliente, la sede y el contacto se **sugieren** con ID-01. No se crean clientes, no se
@@ -91,18 +92,19 @@ y no volver a ejecutar migraciones instaladas.
 5. Verificar: un solo job con `*/30 * * * *`, "Sincronizar ahora" responde, el estado muestra la
    última sincronización, `auto_actions_enabled=false`.
 
-## 6. Rollback
+## 6. Rollback sin pérdida de información
 
 | Qué | Cómo |
 | --- | --- |
 | Cron | `supabase/ops/gmail-ia-04/schedule.sql` (vuelve a 5 minutos) |
 | Frontend | promover el despliegue anterior en Vercel |
-| Funciones | redesplegar desde el SHA anterior |
-| Correcciones | `supabase/qa/gmail-v2/rollback_corrections.sql` (se niega si ya hay correcciones) |
-| Conversaciones | `supabase/qa/gmail-v2/rollback_conversations.sql` (se pierde la copia de mensajes) |
-| Estado de sincronización | `supabase/qa/gmail-v2/rollback_schedule.sql` |
+| `romax-gmail-connection` | redesplegar desde `fcb4c0f` (igual a la v44) |
+| `romax-gmail-ai-worker` | redesplegar desde `3b2d0e0` (igual a la v5) |
+| Base de datos | `supabase/ops/gmail-v2/rollback_keep_data.sql`; para volver, `reapply.sql` |
 
-Orden: frontend, funciones, y después las migraciones en orden inverso.
+Orden: cron, frontend, funciones y base de datos. Las tablas nuevas se conservan. Los scripts
+`supabase/qa/gmail-v2/rollback_*.sql` borran objetos y son **solo para la base desechable de CI**.
+No se vuelven a ejecutar las migraciones.
 
 ## 7. QA manual (Alexis, tras desplegar)
 
