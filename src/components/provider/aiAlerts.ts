@@ -34,6 +34,8 @@ const reasonLabels: Record<string, string> = {
   exclusion_matches_opportunity: 'Parece irrelevante, pero pertenece a una oportunidad',
   retries_exhausted: 'No se pudo analizar tras varios intentos',
   recovered_from_exclusion: 'Recuperado de los correos excluidos',
+  attachment_unread: 'Depende de un adjunto no analizado',
+  new_intent_in_thread: 'Nueva solicitud posible en una conversación ya registrada',
   verified_noncommercial: 'Publicidad, oferta o mensaje sin relación comercial',
   confirmed_spam: 'Gmail lo marcó como correo no deseado',
 };
@@ -50,11 +52,19 @@ export type AiAlert = {
   received_at: string | null;
   snippet: string | null;
   intent: string | null;
+  thread_id?: string;
+  messages?: import('./conversation').ConversationMessage[];
 };
 
 /** Advertising and unrelated mail stays out of the default list. It is never deleted. */
-export const isLikelyIrrelevant = (alert: Pick<AiAlert, 'intent' | 'reason'>) =>
-  alert.reason === 'unverified_exclusion' && ['promotion', 'spam', 'other'].includes(alert.intent ?? '');
+export const isLikelyIrrelevant = (alert: Pick<AiAlert, 'intent' | 'reason' | 'messages'>) =>
+  alert.reason === 'unverified_exclusion' && ['promotion', 'spam', 'other'].includes(alert.intent ?? '')
+  // A later message that is not advertising brings the conversation back to the main list.
+  && (alert.messages ?? []).every((m) => ['promotion', 'spam', 'other'].includes(m.intent ?? ''));
+
+/** When the conversation last moved: new replies surface an open alert again. */
+export const lastActivity = (alert: Pick<AiAlert, 'messages' | 'received_at' | 'created_at'>) =>
+  alert.messages?.[alert.messages.length - 1]?.received_at ?? alert.received_at ?? alert.created_at;
 
 export type Action = 'create' | 'link' | 'dismiss';
 export type Draft = { action: Action; intent: string; reason: string; opportunity: string };

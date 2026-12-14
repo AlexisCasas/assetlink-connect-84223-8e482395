@@ -13,6 +13,7 @@ type Setup = {
   complete?: boolean; classify?: Deps["classify"]; loadFails?: boolean; applyFailures?: number;
   sender?: "authenticated" | "failed" | "unknown" | "unverified";
   feedback?: "commercial" | "noncommercial" | "none";
+  documents?: number; earlier?: string;
 };
 
 async function run(s: Setup) {
@@ -21,14 +22,18 @@ async function run(s: Setup) {
   const message: SourceMessage = {
     id: "m1", from: s.from ?? "Compras <compras@cliente.example>", subject: s.subject ?? "Consulta", body: s.body,
     receivedAt: "2026-01-15T10:00:00Z", labels: s.labels ?? [], listUnsubscribe: s.listUnsubscribe ?? false,
+    documents: s.documents,
     senderAuth: s.sender === "unverified" ? undefined : { status: s.sender ?? "authenticated", reason: "dmarc_pass", spf: null, dkim: null, dmarc: null },
   };
   const deps: Deps = {
     classifierVersion: "mock-1",
-    loadThread: () => s.loadFails ? Promise.reject(new Error("gmail down")) : Promise.resolve({ messages: [message], complete: s.complete ?? true }),
+    loadThread: () => s.loadFails ? Promise.reject(new Error("gmail down")) : Promise.resolve({
+      messages: s.earlier ? [{ ...message, id: "m0", body: s.earlier, documents: 0 }, message] : [message], complete: s.complete ?? true,
+    }),
     classify: s.classify ?? ((received) => {
       classifierCalls++;
-      const quoted = received[0].text.slice(received[0].text.indexOf("\n") + 1).slice(0, 40);
+      const own = received.find((m) => m.id === "m1")!.text;
+      const quoted = own.slice(own.indexOf("\n") + 1).slice(0, 40);
       return Promise.resolve({ version: "1", intent: s.intent ?? "quote_request", reason: "synthetic", evidence: [{ messageId: "m1", excerpt: s.excerpt ?? quoted }] });
     }),
     match: () => Promise.resolve(s.match ?? "none"),
@@ -157,3 +162,11 @@ Deno.test("05 the model learns who sent each message and whether a machine did",
   });
   equal(seen, [["sent", false]]);
 });
+
+t("Q03 a request that depends on an attachment goes to a person", { body: "Solicitamos cotización de pintado según los términos de referencia adjuntos.", documents: 1 }, "alert:attachment_unread");
+t("Q03b a short message with only a document goes to a person", { body: "Solicitamos cotización.", documents: 2 }, "alert:attachment_unread");
+t("Q03c attachment-dependent request with the flag off says why", { body: "Solicitamos cotización, ver adjunto.", documents: 1, auto: false }, "alert:attachment_unread");
+t("Q03d an unread document is never discarded on its own", { body: "Le ofrecemos nuestro catalogo.", intent: "promotion", documents: 1 }, "alert:attachment_unread");
+t("Q04 bulk advertising with a file is still excluded", { body: "Aprovecha las ofertas, ver catálogo adjunto.", intent: "promotion", labels: ["CATEGORY_PROMOTIONS"], listUnsubscribe: true, documents: 1 }, "exclude:verified_noncommercial");
+t("Q05 a reply with follow-up intent links without a second request", { body: "Seguimiento a lo solicitado.", earlier: "Solicitamos cotización de pintado.", intent: "follow_up", match: "unique" }, "link:verified_existing_opportunity");
+t("Q05b a new request inside the same conversation is reviewed", { body: "Además solicitamos cotización de fumigación.", earlier: "Solicitamos cotización de pintado.", match: "unique" }, "alert:new_intent_in_thread");

@@ -19,7 +19,7 @@ export type Opportunity = {
   id:string;status:string;classification:string;classification_confidence:number|null;classification_reason:string|null;
   commercial_client_id:string|null;commercial_site_id:string|null;commercial_contact_id:string|null;
   match_status:string;subject:string|null;sender_email:string|null;received_at:string|null;snippet:string|null;
-  source_system:string;created_at:string;updated_at:string;
+  source_thread_id?: string | null; source_system:string;created_at:string;updated_at:string;
 };
 export type Client={id:string;business_name:string;legal_name?:string|null;commercial_code?:string|null;is_active:boolean};
 export type Site={id:string;commercial_client_id:string;site_name:string;site_code?:string|null;city?:string|null;is_active:boolean};
