@@ -179,7 +179,7 @@ class PdfTests(Base):
             "internal": fx.tdr_pdf(fx.link_annotation(b"[0 /Fit]", b"/GoTo", b"/D")),
             "mail": fx.tdr_pdf(fx.link_annotation(b"(mailto:alguien@example.invalid)")),
             "indirect": fx.tdr_pdf(
-                b"<< /Type /Annot /Subtype /Link /Rect [1 1 2 2] /A 8 0 R >>",
+                b"<< /Type /Annot /Subtype /Link /Rect [1 1 2 2] /A 7 0 R >>",
                 extra_objects=(b"<< /Type /Action /S /URI /URI (https://example.invalid/) >>",)),
         }.items():
             with self.subTest(name=name):
@@ -218,8 +218,8 @@ class PdfTests(Base):
 
     def test_approved_link_does_not_open_other_doors(self):
         action = b"<< /Type /Action /S /URI /URI (https://example.invalid/) >>"
-        annotation = b"<< /Type /Annot /Subtype /Link /Rect [1 1 2 2] /A 8 0 R >>"
-        self.assert_refused(self.read(fx.tdr_pdf(annotation, root_extra=b"/OpenAction 8 0 R",
+        annotation = b"<< /Type /Annot /Subtype /Link /Rect [1 1 2 2] /A 7 0 R >>"
+        self.assert_refused(self.read(fx.tdr_pdf(annotation, root_extra=b"/OpenAction 7 0 R",
                                                  extra_objects=(action,))))
         self.assert_refused(self.read(fx.tdr_pdf(extra_objects=(action,))))
 

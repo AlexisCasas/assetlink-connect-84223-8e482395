@@ -19,7 +19,7 @@ DENY={"/OpenAction","/AA","/A","/JS","/JavaScript","/Launch","/URI","/GoToR","/G
 ACTIVE_NAMES={"/JavaScript","/Launch","/URI","/GoToR","/GoToE","/SubmitForm","/ImportData","/RichMedia","/EmbeddedFile","/Filespec","/Action","/Rendition","/Movie","/Sound","/3D","/XFA","/ObjStm","/XRef","/PS"}
 # A plain clickable link is tolerated and never followed. Nothing else in an annotation is.
 LINK=re.compile(r"(?:https?://|mailto:)[^\x00-\x20\x7f]{1,2000}\Z",re.I)
-LINK_KEYS={"/Type","/Subtype","/Rect","/Border","/BS","/C","/H","/F","/A","/Dest","/QuadPoints","/StructParent","/P","/NM","/M"}
+LINK_KEYS={"/Type","/Subtype","/Rect","/Border","/BS","/C","/H","/F","/A","/Dest","/QuadPoints","/StructParent","/P","/NM","/M","/Contents"}
 ACTION_KEYS={"/Type","/S","/URI","/D","/IsMap"}
 # Pypdf diagnostic strings can include source data. Never emit them.
 logging.disable(logging.CRITICAL)

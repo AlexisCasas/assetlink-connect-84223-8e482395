@@ -32,7 +32,7 @@ def convert(source, target, folder):
 
 
 def pdf_keys(data):
-    """Dictionary keys only, to explain a rejection of a synthetic file."""
+    """Keys, plus annotation objects, to explain a rejection of a synthetic file."""
     reader = pypdf.PdfReader(io.BytesIO(data))
     found = set()
     for generation, entries in reader.xref.items():
@@ -40,6 +40,8 @@ def pdf_keys(data):
             value = IndirectObject(number, generation, reader).get_object() if number else None
             if isinstance(value, DictionaryObject):
                 found.update(map(str, value.keys()))
+                if "/A" in value or value.get("/Subtype") == "/Link":
+                    print("| | objeto | %s | | |" % repr(value)[:400].replace("|", " "))
     return found
 
 
