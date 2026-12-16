@@ -17,7 +17,7 @@ export const auditLabels: Record<string, string> = {
   not_commercial: 'Sin indicio comercial',
 };
 const MAX_PAGES = 60;
-const lima = (value: string) => new Date(value).toLocaleString('es-PE', { timeZone: 'America/Lima', dateStyle: 'short', timeStyle: 'short' });
+const lima = (value: string) => new Date(value).toLocaleString('es-PE', { timeZone: 'America/Lima', day: '2-digit', month: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 export default function HistoryAudit({ load }: { load: (since: string, cursor: string | null) => Promise<AuditPage> }) {
   const [since, setSince] = useState('2026-12-05');

@@ -7,6 +7,7 @@ import SyncStatus, { automationNotice, type SyncState } from './SyncStatus';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { dateLabel, dayLabel } from './romaxRequestList';
 
 export const GMAIL_ATTEMPT_KEY = 'romax-gmail-oauth-attempt-v1';
 const GMAIL_FUNCTION_NAME = import.meta.env.VITE_ROMAX_GMAIL_FUNCTION_NAME || 'romax-gmail-connection';
@@ -132,7 +133,7 @@ export default function GmailConnectionPanel({ organizationId,onImported,onOpenO
     finally{setBusy(false);}
   };
   const visible=(preview?.candidates??[]).filter(c=>matchesCategory(c,filter)&&decodeMailText([c.subject,c.sender,c.reference,c.snippet].join(' ')).toLowerCase().includes(search.toLowerCase()));
-  const date=(s:string)=>new Date(s).toLocaleString('es-PE',{timeZone:'America/Lima'});
+  const date=(s:string)=>dateLabel(s);
   return <Card><CardHeader><CardTitle className="flex items-center gap-2 text-base"><Mail className="h-5 w-5"/>Bandeja Gmail</CardTitle></CardHeader>
     <CardContent className="space-y-3">
       <p className="text-sm text-muted-foreground">{connected ? mailbox : status==='unavailable' ? 'Conexión no disponible o pendiente de configuración.' : status==='revoking' ? 'Revocación pendiente.' : status==='loading' ? 'Verificando conexión…' : 'Conecta el buzón comercial autorizado.'}</p>
@@ -151,8 +152,8 @@ export default function GmailConnectionPanel({ organizationId,onImported,onOpenO
         <h3 className="font-semibold">Vista previa de solicitudes</h3>
         <p className="text-xs text-muted-foreground">{date(preview.window_start)} — {date(preview.window_end)} (Lima). {preview.scanned} conversaciones consultadas · {preview.candidates.length} con mensajes recibidos. {preview.next_cursor?'Hay más páginas por revisar.':'Fin de los resultados devueltos.'}</p>
         <div className="flex flex-wrap gap-2">
-          <input className="min-w-0 flex-1 rounded-md border bg-background p-2 text-sm" aria-label="Buscar en Gmail" placeholder="Buscar asunto, remitente o referencia" value={search} onChange={e=>setSearch(e.target.value)}/>
-          <select className="rounded-md border bg-background p-2 text-sm" aria-label="Clasificación Gmail" value={filter} onChange={e=>setFilter(e.target.value)}><option value="commercial">Comerciales ({preview.candidates.filter(isCommercial).length})</option><option value="all">Todas ({preview.candidates.length})</option><option value="excluded">Excluidos ({preview.candidates.filter(c=>!isCommercial(c)).length})</option>{Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v} ({preview.candidates.filter(c=>c.category===k).length})</option>)}</select>
+          <input className="h-10 w-full min-w-0 rounded-md border bg-background p-2 text-sm sm:w-auto sm:flex-1" aria-label="Buscar en Gmail" placeholder="Buscar asunto, remitente o referencia" value={search} onChange={e=>setSearch(e.target.value)}/>
+          <select className="h-10 w-full min-w-0 rounded-md border bg-background p-2 text-sm sm:w-auto" aria-label="Clasificación Gmail" value={filter} onChange={e=>setFilter(e.target.value)}><option value="commercial">Comerciales ({preview.candidates.filter(isCommercial).length})</option><option value="all">Todas ({preview.candidates.length})</option><option value="excluded">Excluidos ({preview.candidates.filter(c=>!isCommercial(c)).length})</option>{Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v} ({preview.candidates.filter(c=>c.category===k).length})</option>)}</select>
         </div>
         <p className="text-xs text-muted-foreground">Los filtros se aplican a las conversaciones cargadas. Excluidos conserva los correos no comerciales para revisión; no modifica Gmail.</p>
         {visible.length===0&&<p className="text-sm text-muted-foreground">No hay resultados con estos filtros.</p>}
@@ -165,7 +166,7 @@ export default function GmailConnectionPanel({ organizationId,onImported,onOpenO
           {c.import_policy==='link_existing'&&<div className="flex flex-wrap items-center gap-2"><p className="font-medium">Oportunidad existente; no duplicar.</p>{c.existing_opportunity_id&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>onOpenOpportunity(c.existing_opportunity_id!)}>Ver solicitud registrada</Button>}</div>}
           {c.body_limited&&<p className="text-xs">Texto incompleto o limitado. Verificar en Gmail.</p>}
           {c.reference&&<p>Referencia: {decodeMailText(c.reference)}</p>}
-          {c.deadline_events?.length ? <div className="space-y-1"><p className="font-medium">Historial de plazos:</p>{c.deadline_events.map((event,i)=><p key={i} className="text-xs">{event.kind==='extension'?'Actualización de plazo':'Plazo indicado'}: {event.raw} {event.status==='ambiguous'?'· Fecha por confirmar':`· ${event.date??''}${event.time?` ${event.time}`:''} (${event.timezone})`}</p>)}</div> : c.deadline_hint&&<p>Plazo mencionado (sin confirmar): {c.deadline_hint}</p>}
+          {c.deadline_events?.length ? <div className="space-y-1"><p className="font-medium">Historial de plazos:</p>{c.deadline_events.map((event,i)=><p key={i} className="text-xs">{event.kind==='extension'?'Actualización de plazo':'Plazo indicado'}: {event.raw} {event.status==='ambiguous'?'· Fecha por confirmar':`· ${dayLabel(event.date??'')}${event.time?` ${event.time}`:''} (${event.timezone})`}</p>)}</div> : c.deadline_hint&&<p>Plazo mencionado (sin confirmar): {c.deadline_hint}</p>}
           {c.snippet&&<p className="rounded-md bg-muted/50 p-2">{decodeMailText(c.snippet)}</p>}
           {c.attachments.length>0&&<details><summary className="cursor-pointer">{c.attachments.length} adjuntos identificados</summary><ul className="mt-1 list-disc pl-5">{c.attachments.map((x,i)=><li key={i}>{x.name} · {x.supported?'Tipo previsto':'Otro tipo'}</li>)}</ul></details>}
           {canConfirmGmailImport(c)&&(confirming===c.thread_id?<div className="space-y-2 rounded-md border p-3" role="group" aria-label="Confirmar importación"><p className="font-medium">¿Crear esta oportunidad en ROMAX?</p><p>Se guardarán el asunto, remitente, fecha y extracto. Quedará sin cliente, sede ni contacto vinculados. No se importarán archivos.</p><div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={()=>void confirmImport(c)}>Confirmar y crear oportunidad</Button><Button variant="outline" disabled={busy} onClick={()=>setConfirming(null)}>Cancelar</Button></div></div>:<Button variant="outline" disabled={busy} onClick={()=>setConfirming(c.thread_id)}>Revisar e importar</Button>)}
