@@ -2,7 +2,8 @@
 \set ON_ERROR_STOP on
 \echo 'Read policies of the commercial and ROMAX tables'
 select tablename, policyname,
-  case when qual like '%is_organization_member%' and qual not like '%has_organization_role%' then 'any active member'
+  case when qual like '%provider_pricing_access_grants%' then 'member with an explicit grant'
+       when qual like '%is_organization_member%' and qual not like '%has_organization_role%' then 'any active member'
        when qual like '%has_organization_role%' then 'role list'
        else 'other' end as scope
 from pg_policies
