@@ -26,7 +26,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: (t: string)
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u' }, currentOrganization: { id: ORG, status: 'active', organizationType: 'provider_company' }, currentMembership: { organizationId: ORG, role: 'owner', isActive: true } }) }));
 vi.mock('@/lib/entityNavigation', () => ({ navigateToEntity: vi.fn() }));
 
-const config = JSON.stringify({ version: 'fixture', attentionDays: 3, dayKind: 'calendar', deadlineMeaning: 'quote_submission', order: ['attention', 'overdue', 'missing', 'scheduled'], tieBreak: 'oldest', adjustments: 'notice' });
+const config = JSON.stringify({ version: 'fixture', attentionDays: 3, dayKind: 'calendar', deadlineMeaning: 'quote_submission', order: ['attention', 'overdue', 'missing', 'scheduled'], tieBreak: 'oldest' });
 beforeEach(() => { vi.resetModules(); read.length = 0; rpc.mockClear(); });
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 async function open(env: Record<string, string>, focus?: string) {
@@ -57,7 +57,7 @@ test('levels with reasons, optional order and filter, manual value kept and flag
   // The default order stays the one of the mock (receipt).
   expect(order()).toEqual(['Sin plazo revisado', 'Plazo lejano', 'Vence mañana', 'Ya venció']);
   for (const text of ['Falta plazo', 'Vencida por resolver', 'Ajustada a mano', 'Visita ya coordinada']) expect(screen.getAllByText(text).length).toBeGreaterThan(0);
-  expect(screen.getAllByText(/Posible reajuste o descuento/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/Posible reajuste \(detectado/).length).toBeGreaterThan(0);
   fireEvent.change(screen.getByLabelText('Ordenar por'), { target: { value: 'priority' } });
   expect(order()).toEqual(['Vence mañana', 'Plazo lejano', 'Ya venció', 'Sin plazo revisado']);
   fireEvent.change(screen.getByLabelText('Prioridad'), { target: { value: 'missing' } });
@@ -73,6 +73,17 @@ test('a request without deadline can be given a criticality, keeping its level',
   fireEvent.change(screen.getByLabelText('Motivo del ajuste'), { target: { value: 'Servicio detenido' } });
   fireEvent.click(screen.getByRole('button', { name: 'Guardar ajuste' }));
   await waitFor(() => expect(rpc).toHaveBeenCalledWith('romax_priority_adjust', expect.objectContaining({ p_level: null, p_criticality: 'critical', p_computed_level: 'missing' })));
+});
+
+test('a person confirms a readjustment with a reason', async () => {
+  await open({ VITE_ROMAX_PRIORITY_ENABLED: 'true', VITE_ROMAX_PRIORITY_CONFIG: config }, id(2));
+  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Prioridad' }), { button: 0 });
+  const confirm = screen.getByRole('button', { name: 'Confirmar reajuste' });
+  expect(confirm.hasAttribute('disabled')).toBe(true);
+  expect(rpc).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Motivo o referencia del reajuste'), { target: { value: 'Correo ficticio' } });
+  fireEvent.click(confirm);
+  await waitFor(() => expect(rpc).toHaveBeenCalledWith('romax_readjustment_record', expect.objectContaining({ p_opportunity: id(2), p_action: 'confirmed', p_reason: 'Correo ficticio', p_expected: 0 })));
 });
 
 test('adjustment and "quote sent" need what the database requires', async () => {

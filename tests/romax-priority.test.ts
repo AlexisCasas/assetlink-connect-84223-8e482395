@@ -1,11 +1,11 @@
 // PRI-01A.2. Synthetic data only. "3 calendar days" is a fixture value, NOT a rule approved by ROMAX.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeLevel, contextFor, daysUntil, evaluate, matchesPriority, parsePriorityConfig, sortByPriority, warningsFor, type Adjustment, type Evaluation, type PriorityConfig } from '../src/components/provider/romaxPriority.ts';
+import { computeLevel, contextFor, daysUntil, evaluate, matchesPriority, parsePriorityConfig, sortByPriority, warningsFor, type Adjustment, type Evaluation, type PriorityConfig, type Readjustment } from '../src/components/provider/romaxPriority.ts';
 import { initialSnapshot, type Snapshot } from '../src/components/provider/romaxEnrichment.ts';
 import { paginate, type Opportunity } from '../src/components/provider/romaxRequestList.ts';
 
-const config: PriorityConfig = { version: 'fixture-1', attentionDays: 3, dayKind: 'calendar', deadlineMeaning: 'quote_submission', order: ['attention', 'overdue', 'missing', 'scheduled'], tieBreak: 'oldest', adjustments: 'notice' };
+const config: PriorityConfig = { version: 'fixture-1', attentionDays: 3, dayKind: 'calendar', deadlineMeaning: 'quote_submission', order: ['attention', 'overdue', 'missing', 'scheduled'], tieBreak: 'oldest' };
 const row = (n: number, patch: Partial<Opportunity> = {}): Opportunity => ({ id: 'id-' + String(n).padStart(3, '0'), status: 'new', classification: 'quote_request', classification_confidence: null, classification_reason: null, commercial_client_id: null, commercial_site_id: null, commercial_contact_id: null, match_status: 'unmatched', subject: 'Solicitud ' + n, sender_email: 'a@example.test', received_at: '2027-01-04T15:00:00Z', snippet: null, source_system: 'gmail', created_at: '2027-01-04T15:01:00Z', updated_at: '2027-01-04T15:01:00Z', ...patch });
 const snap = (date: string | null, patch: Partial<Snapshot> = {}): Snapshot => ({ ...initialSnapshot(row(1)), deadline_date: date, ...patch });
 // Monday 2027-01-11, 10:00 in Lima.
@@ -18,7 +18,7 @@ test('configuration is all or nothing', () => {
   for (const bad of [undefined, '', '{', 'null', '[]', JSON.stringify({ ...config, attentionDays: undefined }),
     JSON.stringify({ ...config, attentionDays: -1 }), JSON.stringify({ ...config, attentionDays: '3' }),
     JSON.stringify({ ...config, order: ['attention', 'overdue', 'missing'] }), JSON.stringify({ ...config, order: ['attention', 'attention', 'missing', 'scheduled'] }),
-    JSON.stringify({ ...config, dayKind: 'hours' }), JSON.stringify({ ...config, deadlineMeaning: '' }), JSON.stringify({ ...config, extra: 1 }), JSON.stringify({ ...config, adjustments: undefined }), JSON.stringify({ ...config, adjustments: 'always' })]) {
+    JSON.stringify({ ...config, dayKind: 'hours' }), JSON.stringify({ ...config, deadlineMeaning: '' }), JSON.stringify({ ...config, extra: 1 }), JSON.stringify({ ...config, attentionDays: null }), JSON.stringify({ ...config, dayKind: null })]) {
     assert.equal(parsePriorityConfig(bad), null, String(bad));
   }
 });
@@ -124,13 +124,41 @@ test('criticality orders only requests without a deadline', () => {
   assert.equal(evals.get('id-004')!.criticality, null);
 });
 
-test('a readjustment raises the level only when the configuration says so', () => {
-  const input = { opportunity: row(1), snapshot: snap('2027-01-29'), signals: { adjustment: '2027-01-10T00:00:00Z', followUp: null }, signalsReady: true, now };
-  assert.equal(evaluate({ ...input, config }).level, 'scheduled');
-  const raised = evaluate({ ...input, config: { ...config, adjustments: 'attention' } });
-  assert.equal(raised.level, 'attention');
-  assert.match(raised.reason, /sin confirmar/);
-  assert.equal(evaluate({ ...input, opportunity: row(1, { status: 'quoted' }), config: { ...config, adjustments: 'attention' } }).level, 'closed');
+const confirmation = (patch: Partial<Readjustment> = {}): Readjustment => ({ opportunity_id: 'id-001', revision: 1, action: 'confirmed', reason: 'Correo ficticio del lunes', actor_name: 'Persona ficticia', created_at: '2027-01-11T12:00:00Z', ...patch });
+
+test('a detected readjustment is only announced until a person confirms it', () => {
+  const input = { opportunity: row(1), snapshot: snap('2027-01-29'), signals: { adjustment: '2027-01-10T00:00:00Z', followUp: null }, signalsReady: true, config, now };
+  const possible = evaluate(input);
+  assert.deepEqual([possible.level, possible.readjustment, possible.warnings[0].text], ['scheduled', false, 'Posible reajuste (detectado en el correo, sin confirmar)']);
+  assert.ok(matchesPriority(possible, 'possible'));
+  const confirmed = evaluate({ ...input, readjustment: confirmation() });
+  assert.deepEqual([confirmed.level, confirmed.readjustment, confirmed.warnings.length, confirmed.computed.level], ['attention', true, 0, 'scheduled']);
+  assert.match(confirmed.reason, /Reajuste confirmado: Correo ficticio/);
+  // Reverted: back to the calculation, and the same message does not ask again. A later one does.
+  const reverted = evaluate({ ...input, readjustment: confirmation({ action: 'reverted' }) });
+  assert.deepEqual([reverted.level, reverted.warnings.length], ['scheduled', 0]);
+  assert.equal(evaluate({ ...input, signals: { adjustment: '2027-01-12T00:00:00Z', followUp: null }, readjustment: confirmation({ action: 'reverted' }) }).warnings.length, 1);
+  // A later manual level wins; sent requests keep announcing but are not raised.
+  assert.equal(evaluate({ ...input, readjustment: confirmation(), adjustment: adjustment({ level: 'scheduled', created_at: '2027-01-11T13:00:00Z' }) }).level, 'scheduled');
+  const sent = evaluate({ ...input, opportunity: row(1, { status: 'quoted' }) });
+  assert.deepEqual([sent.level, sent.warnings.map((w) => w.code)], ['closed', ['adjustment']]);
+  // Overdue and undated requests stay findable after being raised.
+  assert.ok(matchesPriority(evaluate({ ...input, snapshot: snap('2027-01-05'), readjustment: confirmation() }), 'overdue'));
+  assert.ok(matchesPriority(evaluate({ ...input, snapshot: undefined, readjustment: confirmation() }), 'missing'));
+});
+
+test('without a number of days nothing is "soon" by date, and the nearest deadline goes first', () => {
+  const open: PriorityConfig = { ...config, attentionDays: null, dayKind: null, deadlineMeaning: null };
+  assert.deepEqual(parsePriorityConfig(JSON.stringify(open)), open);
+  const rows = [row(1), row(2), row(3)];
+  const dates = ['2027-02-20', '2027-01-12', '2027-01-20'];
+  const evals = new Map(rows.map((o, i) => [o.id, evaluate({ opportunity: o, snapshot: snap(dates[i]), signalsReady: true, config: open, now })]));
+  assert.deepEqual([...evals.values()].map((e) => e.level), ['scheduled', 'scheduled', 'scheduled']);
+  assert.match(evals.get('id-002')!.reason, /^Plazo: 12\/01\/2027 \(falta 1 día\)/);
+  assert.deepEqual(sortByPriority(rows, evals, open).map((o) => o.id), ['id-002', 'id-003', 'id-001']);
+  // A confirmed readjustment goes to the top, even without a date.
+  evals.set('id-001', evaluate({ opportunity: rows[0], readjustment: confirmation(), signalsReady: true, config: open, now }));
+  assert.equal(sortByPriority(rows, evals, open)[0].id, 'id-001');
 });
 
 test('filters, and old requests without any review', () => {

@@ -41,4 +41,12 @@ test "$ra" = 0; test "$rb" != 0
 grep -q '^saved$' "$tmp/a"; grep -q 'Send record conflict' "$tmp/b"
 test "$(q "select count(*) from public.romax_quote_sent_events where opportunity_id='$OPP'")" = 1
 test "$(q "select status from public.romax_opportunities where id='$OPP'")" = quoted
+confirm(){ echo "select public.romax_readjustment_record('$ORG','$OPP',0,'$1','confirmed','Synthetic race')->>'outcome'"; }
+# The request is quoted by now, so both confirmations would reopen it: only one may.
+race "$(confirm f1c00000-0000-4000-8000-000000000031)" "$(confirm f1c00000-0000-4000-8000-000000000032)"
+test "$ra" = 0; test "$rb" != 0
+grep -q '^saved$' "$tmp/a"; grep -q 'Readjustment revision conflict' "$tmp/b"
+test "$(q "select count(*) from public.romax_readjustment_events where opportunity_id='$OPP'")" = 1
+test "$(q "select count(*) from public.romax_quote_sent_events where opportunity_id='$OPP'")" = 2
+test "$(q "select status from public.romax_opportunities where id='$OPP'")" = new
 echo ROMAX_PRI01A_CONCURRENCY=PASS

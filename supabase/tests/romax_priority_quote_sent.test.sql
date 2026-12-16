@@ -2,7 +2,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = public, extensions;
-SELECT plan(43);
+SELECT plan(59);
 
 INSERT INTO auth.users(id,email) VALUES
  ('f1a00000-0000-4000-8000-0000000000a1','pri-owner@example.test'),
@@ -53,6 +53,9 @@ $f$ SELECT status FROM public.romax_opportunities WHERE id=('f1a00000-0000-4000-
 CREATE FUNCTION pri_t.critical(p_expected int,p_request int,p_value text) RETURNS text LANGUAGE sql AS $f$
  SELECT public.romax_priority_adjust('f1a00000-0000-4000-8000-00000000000a','f1a00000-0000-4000-8000-000000000001',p_expected,
   ('f1a00000-0000-4000-8000-0000000003'||lpad(p_request::text,2,'0'))::uuid,NULL,'Synthetic criticality','missing','Synthetic','fixture-1','{}',p_value)->>'outcome' $f$;
+CREATE FUNCTION pri_t.readjust(p_expected int,p_request int,p_action text,p_reason text DEFAULT 'Synthetic readjustment') RETURNS text LANGUAGE sql AS $f$
+ SELECT public.romax_readjustment_record('f1a00000-0000-4000-8000-00000000000a','f1a00000-0000-4000-8000-000000000001',p_expected,
+  ('f1a00000-0000-4000-8000-0000000004'||lpad(p_request::text,2,'0'))::uuid,p_action,p_reason)->>'outcome' $f$;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA pri_t TO authenticated;
 SET LOCAL ROLE authenticated;
 SELECT pri_t.act_as('f1a00000-0000-4000-8000-0000000000a1');
@@ -107,7 +110,30 @@ SELECT is(pri_t.sent(2,4,'reopened','Synthetic twice'),'status_locked','nothing 
 SELECT is(pri_t.sent(0,5,'reopened','Synthetic legacy',NULL,2),'status_locked','a state set without a record is not reopened here');
 SELECT is(pri_t.sent(0,6,'sent','Synthetic',NULL,3),'status_locked','discarded stays discarded');
 
+-- Readjustment: confirmed by a person, reversible, and never written by the mail pipeline.
+SELECT pri_t.act_as('f1a00000-0000-4000-8000-0000000000a1');
+SELECT is(pri_t.readjust(0,1,'reverted'),'status_locked','nothing to revert');
+SELECT is(pri_t.readjust(0,2,'confirmed'),'saved','confirmed on an open request');
+SELECT is(pri_t.readjust(0,2,'confirmed'),'unchanged','a confirmation retry is idempotent');
+SELECT throws_ok($q$SELECT pri_t.readjust(0,3,'confirmed')$q$,'40001',NULL,'stale readjustment revision rejected');
+SELECT throws_ok($q$SELECT pri_t.readjust(1,3,'confirmed',' x')$q$,'22023',NULL,'a reason or reference is required');
+SELECT is(pri_t.readjust(1,4,'reverted'),'saved','reverted');
+SELECT is(pri_t.sent(2,7,'sent','Synthetic send'),'saved','sent again');
+SELECT is(pri_t.readjust(2,5,'confirmed'),'saved','confirming after the send');
+SELECT is(pri_t.status_of(1),'new','reopens the request');
+SELECT is(pri_t.readjust(3,6,'reverted'),'saved','reverting it');
+SELECT is(pri_t.status_of(1),'quoted','closes it again');
+SELECT is(pri_t.readjust(4,7,'confirmed'),'saved','confirmed once more');
+SELECT is(pri_t.sent(6,8,'sent','Synthetic new version'),'saved','the new quote is sent');
+SELECT is((SELECT action FROM public.romax_readjustment_current),'answered','the send answers the readjustment');
+SELECT pri_t.act_as('f1a00000-0000-4000-8000-0000000000a5');
+SELECT throws_ok($q$SELECT pri_t.readjust(6,9,'confirmed')$q$,'42501',NULL,'viewer cannot confirm');
 RESET ROLE;
+SELECT ok(NOT has_table_privilege('service_role','public.romax_readjustment_events','INSERT')
+  AND NOT has_table_privilege('service_role','public.romax_priority_adjustments','INSERT')
+  AND NOT has_function_privilege('service_role','public.romax_readjustment_record(uuid,uuid,integer,uuid,text,text)','EXECUTE'),
+  'the automated pipeline cannot write human decisions');
+
 SELECT throws_ok($q$UPDATE public.romax_quote_sent_events SET note='changed'$q$,'42501',NULL,'records are immutable even for the owner of the table');
 UPDATE public.organizations SET status='suspended' WHERE id='f1a00000-0000-4000-8000-00000000000a';
 SET LOCAL ROLE authenticated;

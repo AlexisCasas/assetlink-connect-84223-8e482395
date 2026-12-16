@@ -1,6 +1,6 @@
 // PRI-01A.2: reads and the two writes of the priority feature. Nothing here calls Gmail or an AI.
 import { collectPages } from './romaxRequestList';
-import type { Adjustment, Criticality, Level, Signals } from './romaxPriority';
+import type { Adjustment, Criticality, Level, Readjustment, Signals } from './romaxPriority';
 
 export type SentEvent = {
   opportunity_id: string; revision: number; action: 'sent' | 'reopened'; sent_at: string | null;
@@ -11,10 +11,13 @@ export type PriorityData = {
   adjustments: Map<string, Adjustment> | null;
   sent: Map<string, SentEvent> | null;
   signals: Map<string, Signals> | null;
+  readjustments: Map<string, Readjustment> | null;
 };
 
 export const adjustmentColumns = 'opportunity_id,revision,level,criticality,reason,computed_level,computed_reason,config_version,context,actor_name,created_at';
 export const sentColumns = 'opportunity_id,revision,action,sent_at,quote_version_id,note,previous_status,actor_name,created_at';
+
+export const readjustmentColumns = 'opportunity_id,revision,action,reason,actor_name,created_at';
 
 type Row = { id: string };
 // ROMAX tables are not in the generated client types.
@@ -71,12 +74,13 @@ export async function loadPriority(db: Db, org: string, own: { id: string; sourc
     const rows = await readAll<T & Row>(db, org, table, 'id:opportunity_id,' + columns, 'opportunity_id', signal);
     return new Map(rows.map((r) => [r.opportunity_id, r as T]));
   });
-  const [adjustments, sent, signals] = await Promise.all([
+  const [adjustments, sent, signals, readjustments] = await Promise.all([
     current<Adjustment>('romax_priority_current', adjustmentColumns),
     current<SentEvent>('romax_quote_sent_current', sentColumns),
     optional(() => loadSignals(db, org, own, signal)),
+    current<Readjustment>('romax_readjustment_current', readjustmentColumns),
   ]);
-  return { adjustments, sent, signals };
+  return { adjustments, sent, signals, readjustments };
 }
 
 export type AdjustInput = {
@@ -106,5 +110,11 @@ export async function recordSent(db: Db, i: { organizationId: string; opportunit
   return result(await db.rpc('romax_quote_sent_record', {
     p_org: i.organizationId, p_opportunity: i.opportunityId, p_expected: i.expected, p_request: i.requestId, p_action: i.action,
     p_sent_at: i.sentAt, p_quote_version: i.quoteVersion, p_note: i.note,
+  }));
+}
+
+export async function recordReadjustment(db: Db, i: { organizationId: string; opportunityId: string; expected: number; requestId: string; action: 'confirmed' | 'reverted'; reason: string }): Promise<WriteResult> {
+  return result(await db.rpc('romax_readjustment_record', {
+    p_org: i.organizationId, p_opportunity: i.opportunityId, p_expected: i.expected, p_request: i.requestId, p_action: i.action, p_reason: i.reason,
   }));
 }
