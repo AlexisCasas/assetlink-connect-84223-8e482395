@@ -44,7 +44,11 @@ export function dateInLima(value:string|null):string|null {
 }
 export function dateLabel(value:string|null):string {
   if(!value||!dateInLima(value))return 'No informada';
-  return new Date(value).toLocaleString('es-PE',{timeZone:'America/Lima',dateStyle:'short',timeStyle:'short'});
+  return new Date(value).toLocaleString('es-PE',{timeZone:'America/Lima',day:'2-digit',month:'2-digit',year:'numeric',hour:'numeric',minute:'2-digit'});
+}
+/** A calendar date stored as YYYY-MM-DD, shown as DD/MM/AAAA. Anything else is shown as it came. */
+export function dayLabel(value:string):string {
+  return value.replace(/^(\d{4})-(\d{2})-(\d{2})$/,'$3/$2/$1');
 }
 export function filterRows(rows:Opportunity[],f:Filters,clients:Client[],sites:Site[]):Opportunity[]{
   const q=normalize(f.search);

@@ -167,3 +167,11 @@ test('filters, and old requests without any review', () => {
   assert.ok(matchesPriority(old, 'all') && matchesPriority(old, 'missing') && !matchesPriority(old, 'manual'));
   assert.ok(!matchesPriority(undefined, 'missing') && matchesPriority(undefined, 'all'));
 });
+
+test('the reason says "Vence hoy" only on the day itself and shows DD/MM/AAAA', () => {
+  const reason = (date: string, c = config, at = now) => computeLevel(row(1), snap(date), c, at).reason;
+  assert.match(reason('2027-01-11'), /: 11\/01\/2027 · Vence hoy$/);
+  // A weekend deadline seen on Friday has no business days left, but it is not due today.
+  const business: PriorityConfig = { ...config, dayKind: 'business' };
+  assert.match(reason('2027-01-16', business, new Date('2027-01-15T15:00:00Z')), /: 16\/01\/2027 \(sin días hábiles restantes\)$/);
+});

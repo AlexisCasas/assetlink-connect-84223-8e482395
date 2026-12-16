@@ -73,9 +73,11 @@ export function computeLevel(o: Opportunity, s: Snapshot | undefined, config: Pr
   const what = config.deadlineMeaning ? 'Plazo de ' + deadlineMeaningLabels[config.deadlineMeaning] : 'Plazo';
   const when = shortDate(s.deadline_date, s.deadline_time);
   if (status === 'overdue') return { level: 'overdue', reason: what + ' vencido el ' + when };
-  const days = daysUntil(dateInLima(now.toISOString())!, s.deadline_date, config.dayKind ?? 'calendar');
+  const today = dateInLima(now.toISOString())!;
+  const days = daysUntil(today, s.deadline_date, config.dayKind ?? 'calendar');
   const unit = config.dayKind === 'business' ? (days === 1 ? 'día hábil' : 'días hábiles') : (days === 1 ? 'día' : 'días');
-  const text = what + ': ' + when + (days === 0 ? ' (sin días restantes)' : ' (' + (days === 1 ? 'falta ' : 'faltan ') + days + ' ' + unit + ')');
+  const left = s.deadline_date === today ? ' · Vence hoy' : days === 0 ? ' (sin días hábiles restantes)' : ' (' + (days === 1 ? 'falta ' : 'faltan ') + days + ' ' + unit + ')';
+  const text = what + ': ' + when + left;
   return { level: config.attentionDays !== null && days <= config.attentionDays ? 'attention' : 'scheduled', reason: text };
 }
 
