@@ -93,7 +93,7 @@ SELECT is(pri_t.status_of(1),'quoted','the request leaves the queue');
 SELECT is(pri_t.sent(0,1,'sent','',21),'unchanged','send retry is idempotent');
 SELECT is(pri_t.sent(1,2,'sent','Synthetic again'),'status_locked','already sent');
 SELECT is(pri_t.adjust(4,10,'attention'),'status_locked','a closed request is not reprioritized');
-SELECT is((SELECT previous_status||'/'||actor_name FROM public.romax_quote_sent_current),'new/pri-owner@example.test','who and from which state');
+SELECT is((SELECT previous_status||'/'||actor_name FROM public.romax_quote_sent_current),'new/pri-owner','who and from which state');
 SELECT is(pri_t.sent(1,3,'reopened','Synthetic readjustment'),'saved','a person reopens it');
 SELECT is(pri_t.status_of(1),'new','previous state restored');
 SELECT is(pri_t.sent(2,4,'reopened','Synthetic twice'),'status_locked','nothing left to reopen');
