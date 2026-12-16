@@ -25,7 +25,7 @@ import AiConfirmation from './AiConfirmation';
 import {deadlineStatus,specialties,type Review} from './romaxEnrichment';
 import PriorityPanel from './PriorityPanel';
 import {loadPriority,type PriorityData} from './priorityData';
-import {LEVELS,levelLabels,parsePriorityConfig,evaluate,sortByPriority,matchesPriority,type Evaluation,type PriorityFilter} from './romaxPriority';
+import {LEVELS,levelLabels,criticalityLabels,parsePriorityConfig,evaluate,sortByPriority,matchesPriority,type Evaluation,type PriorityFilter} from './romaxPriority';
 import { collectPages, canViewRequests, createListMemory, dateLabel, emptyFilters, filterRows, isOpportunityId, linkedLabel, metrics, paginate, statusLabels, classificationLabels, matchLabels, confirmedBy, confirmationLabels, type Opportunity, type Client, type Site, type Contact, type Attachment, type Filters, type ListMemory } from './romaxRequestList';
 
 const emptyForm={subject:'',sender_email:'',received_at:'',snippet:'',classification:'quote_request',commercial_client_id:'',commercial_site_id:'',commercial_contact_id:''};
@@ -48,7 +48,7 @@ const priorityConfig=priorityEnabled?parsePriorityConfig(import.meta.env.VITE_RO
 const priorityFilters:[PriorityFilter,string][]=[['all','Todas'],...LEVELS.map(l=>[l,levelLabels[l]] as [PriorityFilter,string]),['closed',levelLabels.closed],['manual','Ajustadas a mano'],['review','Ajuste por revisar']];
 function PriorityLine({e}:{e?:Evaluation}){
   if(!e)return null;
-  return <div className="mt-1 space-y-0.5 text-xs font-normal"><div className="flex flex-wrap items-center gap-1"><Badge variant={e.level==='closed'?'outline':'secondary'}>{levelLabels[e.level]}</Badge>{e.manual&&<Badge variant="outline">Ajustada a mano</Badge>}{e.review&&<Badge variant="destructive">Revisar ajuste</Badge>}</div><p className="break-words">{e.reason}</p>{e.warnings.map(w=><p key={w.code} className="break-words text-muted-foreground">Aviso: {w.text}</p>)}</div>;
+  return <div className="mt-1 space-y-0.5 text-xs font-normal"><div className="flex flex-wrap items-center gap-1"><Badge variant={e.level==='closed'?'outline':'secondary'}>{e.level==='overdue'&&<span aria-hidden="true" className="mr-1">⚠</span>}{levelLabels[e.level]}</Badge>{e.criticality&&<Badge variant="outline">Criticidad {criticalityLabels[e.criticality].toLowerCase()}</Badge>}{e.manual&&<Badge variant="outline">Ajustada a mano</Badge>}{e.review&&<Badge variant="destructive">Revisar ajuste</Badge>}</div><p className="break-words">{e.reason}</p>{e.warnings.map(w=><p key={w.code} className="break-words text-muted-foreground">Aviso: {w.text}</p>)}</div>;
 }
 const selectClass='h-10 min-w-0 max-w-full rounded-md border bg-background px-2 text-sm';
 const statusName=(v:string)=>statusLabels[v]??'Estado desconocido';

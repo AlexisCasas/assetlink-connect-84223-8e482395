@@ -5,7 +5,7 @@ import { computeLevel, contextFor, daysUntil, evaluate, matchesPriority, parsePr
 import { initialSnapshot, type Snapshot } from '../src/components/provider/romaxEnrichment.ts';
 import { paginate, type Opportunity } from '../src/components/provider/romaxRequestList.ts';
 
-const config: PriorityConfig = { version: 'fixture-1', attentionDays: 3, dayKind: 'calendar', deadlineMeaning: 'quote_submission', order: ['attention', 'overdue', 'missing', 'scheduled'], tieBreak: 'oldest' };
+const config: PriorityConfig = { version: 'fixture-1', attentionDays: 3, dayKind: 'calendar', deadlineMeaning: 'quote_submission', order: ['attention', 'overdue', 'missing', 'scheduled'], tieBreak: 'oldest', adjustments: 'notice' };
 const row = (n: number, patch: Partial<Opportunity> = {}): Opportunity => ({ id: 'id-' + String(n).padStart(3, '0'), status: 'new', classification: 'quote_request', classification_confidence: null, classification_reason: null, commercial_client_id: null, commercial_site_id: null, commercial_contact_id: null, match_status: 'unmatched', subject: 'Solicitud ' + n, sender_email: 'a@example.test', received_at: '2027-01-04T15:00:00Z', snippet: null, source_system: 'gmail', created_at: '2027-01-04T15:01:00Z', updated_at: '2027-01-04T15:01:00Z', ...patch });
 const snap = (date: string | null, patch: Partial<Snapshot> = {}): Snapshot => ({ ...initialSnapshot(row(1)), deadline_date: date, ...patch });
 // Monday 2027-01-11, 10:00 in Lima.
@@ -18,7 +18,7 @@ test('configuration is all or nothing', () => {
   for (const bad of [undefined, '', '{', 'null', '[]', JSON.stringify({ ...config, attentionDays: undefined }),
     JSON.stringify({ ...config, attentionDays: -1 }), JSON.stringify({ ...config, attentionDays: '3' }),
     JSON.stringify({ ...config, order: ['attention', 'overdue', 'missing'] }), JSON.stringify({ ...config, order: ['attention', 'attention', 'missing', 'scheduled'] }),
-    JSON.stringify({ ...config, dayKind: 'hours' }), JSON.stringify({ ...config, deadlineMeaning: '' }), JSON.stringify({ ...config, extra: 1 })]) {
+    JSON.stringify({ ...config, dayKind: 'hours' }), JSON.stringify({ ...config, deadlineMeaning: '' }), JSON.stringify({ ...config, extra: 1 }), JSON.stringify({ ...config, adjustments: undefined }), JSON.stringify({ ...config, adjustments: 'always' })]) {
     assert.equal(parsePriorityConfig(bad), null, String(bad));
   }
 });
@@ -113,6 +113,24 @@ test('total stable order, applied before pagination', () => {
   const sameDay = [row(1), row(2)];
   const sameDayEval = new Map([[sameDay[0].id, evaluate({ opportunity: sameDay[0], snapshot: snap('2027-01-12'), signalsReady: true, config, now })], [sameDay[1].id, evaluate({ opportunity: sameDay[1], snapshot: snap('2027-01-12', { deadline_time: '23:59' }), signalsReady: true, config, now })]]);
   assert.deepEqual(ids(sortByPriority(sameDay, sameDayEval, config)), ['id-002', 'id-001']);
+});
+
+test('criticality orders only requests without a deadline', () => {
+  const rows = [row(1), row(2), row(3), row(4)];
+  const rank = (criticality: 'critical' | 'low' | null) => adjustment({ level: null, criticality });
+  const evals = new Map(rows.map((o, i) => [o.id, evaluate({ opportunity: o, snapshot: i === 3 ? snap('2027-02-20') : undefined, adjustment: [rank(null), rank('low'), rank('critical'), rank('critical')][i], signalsReady: true, config, now })]));
+  assert.deepEqual(sortByPriority(rows, evals, config).map((o) => o.id), ['id-003', 'id-002', 'id-001', 'id-004']);
+  assert.deepEqual([evals.get('id-003')!.level, evals.get('id-003')!.manual, evals.get('id-003')!.review], ['missing', false, false]);
+  assert.equal(evals.get('id-004')!.criticality, null);
+});
+
+test('a readjustment raises the level only when the configuration says so', () => {
+  const input = { opportunity: row(1), snapshot: snap('2027-01-29'), signals: { adjustment: '2027-01-10T00:00:00Z', followUp: null }, signalsReady: true, now };
+  assert.equal(evaluate({ ...input, config }).level, 'scheduled');
+  const raised = evaluate({ ...input, config: { ...config, adjustments: 'attention' } });
+  assert.equal(raised.level, 'attention');
+  assert.match(raised.reason, /sin confirmar/);
+  assert.equal(evaluate({ ...input, opportunity: row(1, { status: 'quoted' }), config: { ...config, adjustments: 'attention' } }).level, 'closed');
 });
 
 test('filters, and old requests without any review', () => {

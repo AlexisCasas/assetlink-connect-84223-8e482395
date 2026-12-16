@@ -1,6 +1,6 @@
 // PRI-01A.2: reads and the two writes of the priority feature. Nothing here calls Gmail or an AI.
 import { collectPages } from './romaxRequestList';
-import type { Adjustment, Level, Signals } from './romaxPriority';
+import type { Adjustment, Criticality, Level, Signals } from './romaxPriority';
 
 export type SentEvent = {
   opportunity_id: string; revision: number; action: 'sent' | 'reopened'; sent_at: string | null;
@@ -13,7 +13,7 @@ export type PriorityData = {
   signals: Map<string, Signals> | null;
 };
 
-export const adjustmentColumns = 'opportunity_id,revision,level,reason,computed_level,computed_reason,config_version,context,actor_name,created_at';
+export const adjustmentColumns = 'opportunity_id,revision,level,criticality,reason,computed_level,computed_reason,config_version,context,actor_name,created_at';
 export const sentColumns = 'opportunity_id,revision,action,sent_at,quote_version_id,note,previous_status,actor_name,created_at';
 
 type Row = { id: string };
@@ -80,7 +80,7 @@ export async function loadPriority(db: Db, org: string, own: { id: string; sourc
 }
 
 export type AdjustInput = {
-  organizationId: string; opportunityId: string; expected: number; requestId: string; level: Level | null; reason: string;
+  organizationId: string; opportunityId: string; expected: number; requestId: string; level: Level | null; criticality: Criticality | null; reason: string;
   computedLevel: Level; computedReason: string; configVersion: string; context: object;
 };
 export type WriteResult = { ok: true; outcome: 'saved' | 'unchanged' | 'status_locked' } | { ok: false; message: string };
@@ -98,7 +98,7 @@ export async function adjustPriority(db: Db, i: AdjustInput): Promise<WriteResul
   return result(await db.rpc('romax_priority_adjust', {
     p_org: i.organizationId, p_opportunity: i.opportunityId, p_expected: i.expected, p_request: i.requestId, p_level: i.level,
     p_reason: i.reason, p_computed_level: i.computedLevel, p_computed_reason: i.computedReason.slice(0, 300),
-    p_config_version: i.configVersion, p_context: i.context,
+    p_config_version: i.configVersion, p_context: i.context, p_criticality: i.criticality,
   }));
 }
 

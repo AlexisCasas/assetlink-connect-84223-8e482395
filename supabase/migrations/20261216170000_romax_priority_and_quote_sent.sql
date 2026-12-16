@@ -9,6 +9,8 @@ create table public.romax_priority_adjustments (
   revision integer not null check (revision > 0),
   -- null means "back to the calculated level".
   level text check (level in ('attention','overdue','missing','scheduled')),
+  -- Manual ranking of requests without a deadline.
+  criticality text check (criticality in ('critical','high','medium','low')),
   reason text not null check (length(reason) between 3 and 500),
   -- What the browser showed when deciding. Audit context, never an authority.
   computed_level text not null check (computed_level in ('attention','overdue','missing','scheduled')),
@@ -72,7 +74,7 @@ grant select on public.romax_priority_current, public.romax_quote_sent_current t
 -- all checked here. Same roles as the request inbox.
 create function public.romax_priority_adjust(
   p_org uuid, p_opportunity uuid, p_expected integer, p_request uuid, p_level text, p_reason text,
-  p_computed_level text, p_computed_reason text, p_config_version text, p_context jsonb)
+  p_computed_level text, p_computed_reason text, p_config_version text, p_context jsonb, p_criticality text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_actor uuid := auth.uid();
@@ -97,7 +99,7 @@ begin
   select * into v_prior from public.romax_priority_adjustments a
     where a.organization_id = p_org and a.opportunity_id = p_opportunity and a.actor_id = v_actor and a.request_id = p_request;
   if found then
-    if v_prior.level is distinct from p_level or v_prior.reason <> v_reason then
+    if v_prior.level is distinct from p_level or v_prior.criticality is distinct from p_criticality or v_prior.reason <> v_reason then
       raise exception 'Idempotency key reused' using errcode = '22023';
     end if;
     return jsonb_build_object('outcome', 'unchanged', 'revision', v_prior.revision);
@@ -107,9 +109,9 @@ begin
   if v_current <> p_expected then raise exception 'Priority revision conflict' using errcode = '40001'; end if;
   if v_row.status in ('quoted','discarded') then return jsonb_build_object('outcome', 'status_locked'); end if;
 
-  insert into public.romax_priority_adjustments(organization_id, opportunity_id, revision, level, reason,
+  insert into public.romax_priority_adjustments(organization_id, opportunity_id, revision, level, criticality, reason,
     computed_level, computed_reason, config_version, context, actor_id, actor_name, request_id)
-  values (p_org, p_opportunity, v_current + 1, p_level, v_reason, p_computed_level, coalesce(p_computed_reason, ''),
+  values (p_org, p_opportunity, v_current + 1, p_level, p_criticality, v_reason, p_computed_level, coalesce(p_computed_reason, ''),
     p_config_version, p_context, v_actor,
     coalesce((select coalesce(nullif(btrim(p.name), ''), p.email) from public.profiles p where p.id = v_actor), 'Usuario sin nombre'),
     p_request);
@@ -181,8 +183,8 @@ begin
   return jsonb_build_object('outcome', 'saved', 'revision', p_expected + 1);
 end $$;
 
-revoke all on function public.romax_priority_adjust(uuid,uuid,integer,uuid,text,text,text,text,text,jsonb),
+revoke all on function public.romax_priority_adjust(uuid,uuid,integer,uuid,text,text,text,text,text,jsonb,text),
   public.romax_quote_sent_record(uuid,uuid,integer,uuid,text,timestamptz,uuid,text)
   from public,anon,authenticated,service_role;
-grant execute on function public.romax_priority_adjust(uuid,uuid,integer,uuid,text,text,text,text,text,jsonb),
+grant execute on function public.romax_priority_adjust(uuid,uuid,integer,uuid,text,text,text,text,text,jsonb,text),
   public.romax_quote_sent_record(uuid,uuid,integer,uuid,text,timestamptz,uuid,text) to authenticated;

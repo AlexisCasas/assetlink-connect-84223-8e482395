@@ -2,7 +2,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = public, extensions;
-SELECT plan(40);
+SELECT plan(43);
 
 INSERT INTO auth.users(id,email) VALUES
  ('f1a00000-0000-4000-8000-0000000000a1','pri-owner@example.test'),
@@ -50,6 +50,9 @@ RETURNS text LANGUAGE sql AS $f$
 CREATE FUNCTION pri_t.status_of(p int) RETURNS text LANGUAGE sql AS
 $f$ SELECT status FROM public.romax_opportunities WHERE id=('f1a00000-0000-4000-8000-00000000000'||p)::uuid $f$;
 
+CREATE FUNCTION pri_t.critical(p_expected int,p_request int,p_value text) RETURNS text LANGUAGE sql AS $f$
+ SELECT public.romax_priority_adjust('f1a00000-0000-4000-8000-00000000000a','f1a00000-0000-4000-8000-000000000001',p_expected,
+  ('f1a00000-0000-4000-8000-0000000003'||lpad(p_request::text,2,'0'))::uuid,NULL,'Synthetic criticality','missing','Synthetic','fixture-1','{}',p_value)->>'outcome' $f$;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA pri_t TO authenticated;
 SET LOCAL ROLE authenticated;
 SELECT pri_t.act_as('f1a00000-0000-4000-8000-0000000000a1');
@@ -73,14 +76,18 @@ SELECT throws_ok($q$INSERT INTO public.romax_priority_adjustments SELECT * FROM 
 SELECT throws_ok($q$UPDATE public.romax_priority_adjustments SET reason='changed'$q$,'42501',NULL,'no direct update');
 SELECT throws_ok($q$DELETE FROM public.romax_quote_sent_events$q$,'42501',NULL,'no direct delete');
 
+SELECT throws_ok($q$SELECT pri_t.critical(4,1,'urgent')$q$,'23514',NULL,'unknown criticality rejected');
+SELECT is(pri_t.critical(4,2,'high'),'saved','criticality without changing the level');
+SELECT results_eq($q$SELECT level,criticality FROM public.romax_priority_current$q$,$q$VALUES (NULL::text,'high')$q$,'the current decision carries it');
+
 SELECT pri_t.act_as('f1a00000-0000-4000-8000-0000000000a5');
-SELECT throws_ok($q$SELECT pri_t.adjust(4,7,'attention')$q$,'42501',NULL,'viewer cannot adjust');
+SELECT throws_ok($q$SELECT pri_t.adjust(5,7,'attention')$q$,'42501',NULL,'viewer cannot adjust');
 SELECT throws_ok($q$SELECT pri_t.sent(0,1,'sent','Synthetic')$q$,'42501',NULL,'viewer cannot record a send');
 SELECT is((SELECT count(*) FROM public.romax_priority_adjustments),0::bigint,'viewer reads nothing');
 SELECT pri_t.act_as('f1a00000-0000-4000-8000-0000000000a6');
-SELECT throws_ok($q$SELECT pri_t.adjust(4,8,'attention')$q$,'42501',NULL,'inactive member denied');
+SELECT throws_ok($q$SELECT pri_t.adjust(5,8,'attention')$q$,'42501',NULL,'inactive member denied');
 SELECT pri_t.act_as('f1a00000-0000-4000-8000-0000000000b1');
-SELECT throws_ok($q$SELECT pri_t.adjust(4,9,'attention')$q$,'42501',NULL,'other organization denied');
+SELECT throws_ok($q$SELECT pri_t.adjust(5,9,'attention')$q$,'42501',NULL,'other organization denied');
 SELECT throws_ok($q$SELECT pri_t.adjust(0,9,'attention','Synthetic reason',1,'b')$q$,'42501',NULL,'a request of another organization is not reachable');
 SELECT is((SELECT count(*) FROM public.romax_priority_current),0::bigint,'other organization reads nothing');
 
@@ -92,7 +99,7 @@ SELECT is(pri_t.sent(0,1,'sent','',21),'saved','approved version recorded as sen
 SELECT is(pri_t.status_of(1),'quoted','the request leaves the queue');
 SELECT is(pri_t.sent(0,1,'sent','',21),'unchanged','send retry is idempotent');
 SELECT is(pri_t.sent(1,2,'sent','Synthetic again'),'status_locked','already sent');
-SELECT is(pri_t.adjust(4,10,'attention'),'status_locked','a closed request is not reprioritized');
+SELECT is(pri_t.adjust(5,10,'attention'),'status_locked','a closed request is not reprioritized');
 SELECT is((SELECT previous_status||'/'||actor_name FROM public.romax_quote_sent_current),'new/pri-owner','who and from which state');
 SELECT is(pri_t.sent(1,3,'reopened','Synthetic readjustment'),'saved','a person reopens it');
 SELECT is(pri_t.status_of(1),'new','previous state restored');
@@ -104,7 +111,7 @@ RESET ROLE;
 SELECT throws_ok($q$UPDATE public.romax_quote_sent_events SET note='changed'$q$,'42501',NULL,'records are immutable even for the owner of the table');
 UPDATE public.organizations SET status='suspended' WHERE id='f1a00000-0000-4000-8000-00000000000a';
 SET LOCAL ROLE authenticated;
-SELECT throws_ok($q$SELECT pri_t.adjust(4,11,'attention')$q$,'42501',NULL,'suspended provider denied');
+SELECT throws_ok($q$SELECT pri_t.adjust(5,11,'attention')$q$,'42501',NULL,'suspended provider denied');
 RESET ROLE;
 SELECT ok(NOT has_table_privilege('anon','public.romax_priority_adjustments','SELECT')
   AND NOT has_function_privilege('anon','public.romax_quote_sent_record(uuid,uuid,integer,uuid,text,timestamptz,uuid,text)','EXECUTE'),'nothing for anonymous');

@@ -10,6 +10,11 @@ export const levelLabels: Record<AnyLevel, string> = {
   attention: 'Atender primero', overdue: 'Vencida por resolver', missing: 'Falta plazo', scheduled: 'En plazo', closed: 'Cerrada',
 };
 
+// Manual only, for requests without a deadline: it orders them among themselves and changes no level.
+export const CRITICALITIES = ['critical', 'high', 'medium', 'low'] as const;
+export type Criticality = typeof CRITICALITIES[number];
+export const criticalityLabels: Record<Criticality, string> = { critical: 'Crítica', high: 'Alta', medium: 'Media', low: 'Baja' };
+
 export type PriorityConfig = {
   version: string;
   attentionDays: number;
@@ -17,6 +22,8 @@ export type PriorityConfig = {
   deadlineMeaning: 'quote_submission' | 'client_response' | 'other';
   order: Level[];
   tieBreak: 'oldest' | 'newest';
+  /** Whether a readjustment detected in the mail is only announced or also raises the level. */
+  adjustments: 'notice' | 'attention';
 };
 export const deadlineMeaningLabels: Record<PriorityConfig['deadlineMeaning'], string> = {
   quote_submission: 'envío de la cotización', client_response: 'respuesta al cliente', other: 'compromiso acordado',
@@ -27,7 +34,7 @@ export function parsePriorityConfig(raw: unknown): PriorityConfig | null {
   if (typeof raw !== 'string' || !raw.trim()) return null;
   try {
     const c = JSON.parse(raw) as Record<string, unknown>;
-    const keys = ['attentionDays', 'dayKind', 'deadlineMeaning', 'order', 'tieBreak', 'version'];
+    const keys = ['adjustments', 'attentionDays', 'dayKind', 'deadlineMeaning', 'order', 'tieBreak', 'version'];
     if (!c || typeof c !== 'object' || Object.keys(c).sort().join() !== keys.join()) return null;
     const order = c.order as unknown[];
     if (typeof c.version !== 'string' || !/^[\w.-]{1,40}$/.test(c.version)) return null;
@@ -35,6 +42,7 @@ export function parsePriorityConfig(raw: unknown): PriorityConfig | null {
     if (c.dayKind !== 'calendar' && c.dayKind !== 'business') return null;
     if (!['quote_submission', 'client_response', 'other'].includes(c.deadlineMeaning as string)) return null;
     if (c.tieBreak !== 'oldest' && c.tieBreak !== 'newest') return null;
+    if (c.adjustments !== 'notice' && c.adjustments !== 'attention') return null;
     if (!Array.isArray(order) || order.length !== LEVELS.length || !LEVELS.every((l) => order.includes(l))) return null;
     return c as unknown as PriorityConfig;
   } catch { return null; }
@@ -61,7 +69,7 @@ export function computeLevel(o: Opportunity, s: Snapshot | undefined, config: Pr
   // Closed, missing and overdue are the rules the inbox already applies to reviewed deadlines.
   const status = deadlineStatus(o, s, now);
   if (status === 'closed') return { level: 'closed', reason: o.status === 'quoted' ? 'Cotización enviada o marcada como cotizada' : 'Solicitud descartada' };
-  if (status === 'none' || !s?.deadline_date) return { level: 'missing', reason: 'Sin plazo revisado' };
+  if (status === 'none' || !s?.deadline_date) return { level: 'missing', reason: 'Sin plazo revisado: complétalo en Enriquecimiento o pregunta al cliente' };
   const what = 'Plazo de ' + deadlineMeaningLabels[config.deadlineMeaning];
   const when = shortDate(s.deadline_date, s.deadline_time);
   if (status === 'overdue') return { level: 'overdue', reason: what + ' vencido el ' + when };
@@ -83,7 +91,7 @@ export function warningsFor(o: Opportunity, s: Snapshot | undefined, reviewedAt:
   }
   const received = dateInLima(o.received_at);
   if (s?.deadline_date && received && s.deadline_date < received) out.push({ code: 'before_receipt', text: 'El plazo es anterior a la recepción: verificar' });
-  // A price or scope change is only announced. It never changes the level.
+  // A price or scope change is announced. Only the configuration can make it raise the level.
   if (signals?.adjustment) out.push({ code: 'adjustment', text: 'Posible reajuste o descuento (detectado en el correo, sin confirmar)' });
   if (signals?.followUp && (!reviewedAt || Date.parse(signals.followUp) > Date.parse(reviewedAt))) {
     out.push({ code: 'follow_up', text: 'Hay un seguimiento posterior a la revisión (detectado en el correo)' });
@@ -104,7 +112,7 @@ export function contextFor(o: Opportunity, s: Snapshot | undefined, signals: Sig
 }
 
 export type Adjustment = {
-  opportunity_id: string; revision: number; level: Level | null; reason: string; computed_level: Level;
+  opportunity_id: string; revision: number; level: Level | null; criticality?: Criticality | null; reason: string; computed_level: Level;
   computed_reason: string; config_version: string; context: AdjustmentContext; actor_name: string; created_at: string;
 };
 
@@ -118,19 +126,23 @@ export function needsReview(adjustment: Adjustment, computed: Computed, context:
 
 export type Evaluation = {
   level: AnyLevel; computed: Computed; reason: string; manual: boolean; review: boolean;
-  warnings: Warning[]; adjustment: Adjustment | undefined; context: AdjustmentContext;
+  warnings: Warning[]; adjustment: Adjustment | undefined; context: AdjustmentContext; criticality: Criticality | null;
 };
 export function evaluate(input: {
   opportunity: Opportunity; snapshot?: Snapshot; reviewedAt?: string; adjustment?: Adjustment;
   signals?: Signals; signalsReady: boolean; config: PriorityConfig; now: Date;
 }): Evaluation {
   const { opportunity: o, snapshot: s, adjustment, signals } = input;
-  const computed = computeLevel(o, s, input.config, input.now);
+  let computed = computeLevel(o, s, input.config, input.now);
+  if (input.config.adjustments === 'attention' && signals?.adjustment && computed.level !== 'closed') {
+    computed = { level: 'attention', reason: 'Posible reajuste detectado en el correo, sin confirmar. ' + computed.reason };
+  }
   const context = contextFor(o, s, signals, input.signalsReady);
   const manual = !!adjustment?.level && computed.level !== 'closed';
   return {
     level: manual ? adjustment!.level! : computed.level,
     computed, manual, context, adjustment,
+    criticality: computed.level !== 'closed' && !context.deadline ? adjustment?.criticality ?? null : null,
     reason: manual ? adjustment!.reason : computed.reason,
     review: !!adjustment && needsReview(adjustment, computed, context),
     warnings: computed.level === 'closed' ? [] : warningsFor(o, s, input.reviewedAt, signals),
@@ -148,6 +160,10 @@ export function sortByPriority(rows: Opportunity[], evaluations: Map<string, Eva
     // A date without time lasts the whole day; no date goes last.
     return !d ? '~' : d.includes('T') ? d : d + 'T24:00';
   };
+  const criticality = (o: Opportunity) => {
+    const c = evaluations.get(o.id)?.criticality;
+    return c ? CRITICALITIES.indexOf(c) : CRITICALITIES.length;
+  };
   const text = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   const time = (v: string | null) => (v ? Date.parse(v) : NaN);
   const receipt = (a: Opportunity, b: Opportunity) => {
@@ -155,7 +171,7 @@ export function sortByPriority(rows: Opportunity[], evaluations: Map<string, Eva
     if (Number.isNaN(x) || Number.isNaN(y)) return Number(Number.isNaN(x)) - Number(Number.isNaN(y));
     return config.tieBreak === 'oldest' ? x - y : y - x;
   };
-  return [...rows].sort((a, b) => rank(a) - rank(b) || text(deadline(a), deadline(b)) || receipt(a, b)
+  return [...rows].sort((a, b) => rank(a) - rank(b) || criticality(a) - criticality(b) || text(deadline(a), deadline(b)) || receipt(a, b)
     || text(a.created_at, b.created_at) || text(a.id, b.id));
 }
 

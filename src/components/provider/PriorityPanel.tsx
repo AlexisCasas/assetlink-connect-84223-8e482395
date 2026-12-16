@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { collectPages, dateLabel, type Opportunity } from './romaxRequestList';
-import { LEVELS, levelLabels, type Adjustment, type Evaluation, type Level, type PriorityConfig } from './romaxPriority';
+import { CRITICALITIES, criticalityLabels, LEVELS, levelLabels, type Adjustment, type Criticality, type Evaluation, type Level, type PriorityConfig } from './romaxPriority';
 import { adjustPriority, adjustmentColumns, recordSent, sentColumns, type SentEvent, type WriteResult } from './priorityData';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -20,6 +20,7 @@ type Props = {
 
 export default function PriorityPanel({ organizationId, opportunity: o, config, evaluation, adjustment, sent, onSaved }: Props) {
   const [level, setLevel] = useState<Level | ''>(''), [reason, setReason] = useState('');
+  const [criticality, setCriticality] = useState<Criticality | ''>('');
   const [sentAt, setSentAt] = useState(''), [version, setVersion] = useState(''), [note, setNote] = useState('');
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
   const [history, setHistory] = useState<{ adjustments: Adjustment[]; sent: SentEvent[] } | null>(null), [historyError, setHistoryError] = useState(false);
@@ -73,14 +74,15 @@ export default function PriorityPanel({ organizationId, opportunity: o, config, 
     finally { guard.current = false; if (alive.current) setBusy(false); }
   };
 
-  const adjust = (next: Level | null) => {
+  // Each record is the whole decision: what is not changed now is carried over.
+  const adjust = (next: Level | null, nextCriticality: Criticality | null) => {
     if (!config || !evaluation || evaluation.computed.level === 'closed') return;
     const expected = adjustment?.revision ?? 0;
-    void run(JSON.stringify(['adjust', expected, next, reason.trim()]), (requestId) => adjustPriority(db, {
-      organizationId, opportunityId: o.id, expected, requestId, level: next, reason: reason.trim(),
+    void run(JSON.stringify(['adjust', expected, next, nextCriticality, reason.trim()]), (requestId) => adjustPriority(db, {
+      organizationId, opportunityId: o.id, expected, requestId, level: next, criticality: nextCriticality, reason: reason.trim(),
       computedLevel: evaluation.computed.level as Level, computedReason: evaluation.computed.reason,
       configVersion: config.version, context: evaluation.context,
-    }), () => { setReason(''); setLevel(''); });
+    }), () => { setReason(''); setLevel(''); setCriticality(''); });
   };
   const record = (action: 'sent' | 'reopened') => {
     const expected = sent?.revision ?? 0;
@@ -100,6 +102,7 @@ export default function PriorityPanel({ organizationId, opportunity: o, config, 
       : <section className="space-y-2 rounded-md border p-3 text-sm">
         <h3 className="font-medium">{levelLabels[evaluation.level]}{evaluation.manual && ' · Ajustada a mano'}</h3>
         <p className="break-words">{evaluation.reason}</p>
+        {evaluation.criticality && <p>Criticidad: {criticalityLabels[evaluation.criticality]}</p>}
         {evaluation.manual && <p className="text-muted-foreground">Cálculo actual: {levelLabels[evaluation.computed.level]} · {evaluation.computed.reason}</p>}
         {evaluation.review && <p role="alert" className="font-medium">Revisar el ajuste: los datos cambiaron desde que se registró.</p>}
         {evaluation.warnings.map((w) => <p key={w.code} className="break-words">Aviso: {w.text}</p>)}
@@ -110,10 +113,11 @@ export default function PriorityPanel({ organizationId, opportunity: o, config, 
       : <fieldset disabled={busy} className="space-y-2">
         <legend className="font-medium">Ajustar prioridad</legend>
         <label className="grid gap-1 text-sm">Nivel<select className={sel} value={level} onChange={(e) => setLevel(e.target.value as Level | '')}><option value="">Seleccionar nivel</option>{LEVELS.map((l) => <option key={l} value={l}>{levelLabels[l]}</option>)}</select></label>
+        {evaluation.computed.level === 'missing' && <label className="grid gap-1 text-sm">Criticidad (solo sin plazo)<select className={sel} value={criticality} onChange={(e) => setCriticality(e.target.value as Criticality | '')}><option value="">{adjustment?.criticality ? 'Mantener ' + criticalityLabels[adjustment.criticality] : 'Sin indicar'}</option>{CRITICALITIES.map((x) => <option key={x} value={x}>{criticalityLabels[x]}</option>)}</select></label>}
         <label className="grid gap-1 text-sm">Motivo del ajuste<Textarea value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} /></label>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" disabled={!level || shortReason} onClick={() => adjust(level || null)}>Guardar ajuste</Button>
-          {adjustment?.level && <Button size="sm" variant="outline" disabled={shortReason} onClick={() => adjust(null)}>Volver al cálculo</Button>}
+          <Button size="sm" disabled={(!level && !criticality) || shortReason} onClick={() => adjust(level || (adjustment?.level ?? null), criticality || (adjustment?.criticality ?? null))}>Guardar ajuste</Button>
+          {(adjustment?.level || adjustment?.criticality) && <Button size="sm" variant="outline" disabled={shortReason} onClick={() => adjust(null, null)}>Volver al cálculo</Button>}
         </div>
       </fieldset>)}
 
@@ -143,7 +147,7 @@ export default function PriorityPanel({ organizationId, opportunity: o, config, 
         : !history.adjustments.length && !history.sent.length ? <p className="text-sm text-muted-foreground">Sin registros.</p>
         : <ul className="space-y-2 text-sm">
           {history.sent.map((e) => <li key={'s' + e.revision} className="rounded border p-2"><p>{e.action === 'sent' ? 'Cotización enviada el ' + dateLabel(e.sent_at) : 'Solicitud reabierta'}</p>{e.note && <p className="break-words">{e.note}</p>}<p className="text-xs text-muted-foreground">{e.actor_name} · {dateLabel(e.created_at)}</p></li>)}
-          {history.adjustments.map((a) => <li key={'a' + a.revision} className="rounded border p-2"><p>{a.level ? 'Ajuste a «' + levelLabels[a.level] + '»' : 'Vuelta al cálculo'} · calculado: {levelLabels[a.computed_level]}</p><p className="break-words">{a.reason}</p><p className="text-xs text-muted-foreground">{a.actor_name} · {dateLabel(a.created_at)}</p></li>)}
+          {history.adjustments.map((a) => <li key={'a' + a.revision} className="rounded border p-2"><p>{a.level ? 'Ajuste a «' + levelLabels[a.level] + '»' : a.criticality ? 'Sin cambio de nivel' : 'Vuelta al cálculo'}{a.criticality && ' · criticidad ' + criticalityLabels[a.criticality]} · calculado: {levelLabels[a.computed_level]}</p><p className="break-words">{a.reason}</p><p className="text-xs text-muted-foreground">{a.actor_name} · {dateLabel(a.created_at)}</p></li>)}
         </ul>}
     </section>
   </div>;

@@ -26,7 +26,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: (t: string)
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u' }, currentOrganization: { id: ORG, status: 'active', organizationType: 'provider_company' }, currentMembership: { organizationId: ORG, role: 'owner', isActive: true } }) }));
 vi.mock('@/lib/entityNavigation', () => ({ navigateToEntity: vi.fn() }));
 
-const config = JSON.stringify({ version: 'fixture', attentionDays: 3, dayKind: 'calendar', deadlineMeaning: 'quote_submission', order: ['attention', 'overdue', 'missing', 'scheduled'], tieBreak: 'oldest' });
+const config = JSON.stringify({ version: 'fixture', attentionDays: 3, dayKind: 'calendar', deadlineMeaning: 'quote_submission', order: ['attention', 'overdue', 'missing', 'scheduled'], tieBreak: 'oldest', adjustments: 'notice' });
 beforeEach(() => { vi.resetModules(); read.length = 0; rpc.mockClear(); });
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 async function open(env: Record<string, string>, focus?: string) {
@@ -64,6 +64,15 @@ test('levels with reasons, optional order and filter, manual value kept and flag
   expect(order()).toEqual(['Sin plazo revisado']);
   fireEvent.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
   expect(order()).toHaveLength(4);
+});
+
+test('a request without deadline can be given a criticality, keeping its level', async () => {
+  await open({ VITE_ROMAX_PRIORITY_ENABLED: 'true', VITE_ROMAX_PRIORITY_CONFIG: config }, id(1));
+  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Prioridad' }), { button: 0 });
+  fireEvent.change(screen.getByLabelText('Criticidad (solo sin plazo)'), { target: { value: 'critical' } });
+  fireEvent.change(screen.getByLabelText('Motivo del ajuste'), { target: { value: 'Servicio detenido' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar ajuste' }));
+  await waitFor(() => expect(rpc).toHaveBeenCalledWith('romax_priority_adjust', expect.objectContaining({ p_level: null, p_criticality: 'critical', p_computed_level: 'missing' })));
 });
 
 test('adjustment and "quote sent" need what the database requires', async () => {
