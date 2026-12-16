@@ -1,0 +1,70 @@
+name: ROMAX PRI-01A commercial priority QA
+on:
+  pull_request:
+    paths:
+      - 'src/components/provider/**'
+      - 'tests/romax-priority.test.ts'
+      - 'tests/ui/**'
+      - 'supabase/migrations/**'
+      - 'supabase/tests/romax_priority_quote_sent.test.sql'
+      - 'supabase/qa/pri-01a/**'
+      - '.github/workflows/romax-pri-01a.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: romax-pri-01a-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Priority rules and existing source contracts
+        run: node --experimental-strip-types --test tests/romax-priority.test.ts tests/romax-r3-sol-1.test.ts
+      - name: Inbox, both tabs, Gmail tray and priority screens
+        run: |
+          npm i --no-save vitest@3.2.4 jsdom@26.1.0 @testing-library/react@16.3.0 @testing-library/dom@10.4.0
+          npx vitest run tests/ui
+      - name: Type check and lint of the files of this change
+        run: |
+          npx tsc --noEmit -p tsconfig.app.json >/tmp/tsc.log 2>&1 || true
+          cat /tmp/tsc.log
+          if grep -E 'romaxPriority|priorityData|PriorityPanel|OpportunitiesView|RequestDetail|romaxRequestList' /tmp/tsc.log; then exit 1; fi
+          npx eslint src/components/provider/{romaxPriority.ts,priorityData.ts,PriorityPanel.tsx,OpportunitiesView.tsx,RequestDetail.tsx,romaxRequestList.ts}
+      - name: Production build, with the feature off and on
+        run: |
+          npm run build
+          VITE_ROMAX_PRIORITY_ENABLED=true npm run build
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      DB: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: "2.79.0"
+      - name: Local disposable database only
+        run: |
+          test ! -f supabase/.temp/project-ref
+          supabase start
+      - name: History, send record, permissions and isolation
+        run: supabase test db supabase/tests/romax_priority_quote_sent.test.sql
+      - name: Two people deciding at once
+        run: bash supabase/qa/pri-01a/concurrency.sh
+      - name: Read access by role, informational evidence
+        run: psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/pri-01a/permissions_matrix.sql
+      - if: always()
+        run: supabase stop --no-backup
