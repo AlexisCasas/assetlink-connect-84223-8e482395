@@ -18,11 +18,13 @@ insert into public.organization_members(organization_id,user_id,role,is_active) 
 insert into public.romax_opportunities(id,organization_id,source_system,subject,status) values ('f2a00000-0000-4000-8000-000000000001','f2a00000-0000-4000-8000-00000000000a','manual','Synthetic before upgrade','quoted');"
 
 snapshot(){
-  q "select 'function|'||p.oid::regprocedure::text||'|'||md5(p.prosrc)||'|'||coalesce(p.proacl::text,'') from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'
+  # One line per object: policy and trigger definitions span several lines.
+  q "select regexp_replace(line, '[[:space:]]+', ' ', 'g') from (
+     select 'function|'||p.oid::regprocedure::text||'|'||md5(p.prosrc)||'|'||coalesce(p.proacl::text,'') from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'
      union all select 'relation|'||c.relname||'|'||c.relkind::text||'|'||c.relrowsecurity||'|'||coalesce(c.relacl::text,'') from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','v','m','S')
      union all select 'policy|'||tablename||'|'||policyname||'|'||cmd||'|'||coalesce(qual,'')||'|'||coalesce(with_check,'') from pg_policies where schemaname='public'
      union all select 'trigger|'||pg_get_triggerdef(t.oid) from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and not t.tgisinternal
-     union all select 'row|'||md5(o::text) from public.romax_opportunities o" | LC_ALL=C sort
+     union all select 'row|'||md5(o::text) from public.romax_opportunities o) s(line)" | LC_ALL=C sort
 }
 snapshot >"$tmp/before"
 for f in 20261216170000_romax_priority_and_quote_sent.sql 20261216180000_romax_responsible_and_not_quoted.sql; do
