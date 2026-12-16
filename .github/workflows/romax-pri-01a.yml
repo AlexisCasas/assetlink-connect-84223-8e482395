@@ -6,6 +6,7 @@ on:
       - 'tests/romax-priority.test.ts'
       - 'tests/romax-responsibility.test.ts'
       - 'supabase/tests/romax_responsible.test.sql'
+      - 'supabase/tests/romax_responsible_access.test.sql'
       - 'supabase/qa/resp-01a/**'
       - 'tests/ui/**'
       - 'supabase/migrations/**'
@@ -59,16 +60,24 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: "2.79.0"
-      - name: Local disposable database only
+      - name: Local disposable database only, at the previous schema
         run: |
           test ! -f supabase/.temp/project-ref
+          mkdir -p /tmp/new-migrations
+          mv supabase/migrations/20261216170000_romax_priority_and_quote_sent.sql supabase/migrations/20261216180000_romax_responsible_and_not_quoted.sql /tmp/new-migrations/
           supabase start
+      - name: Upgrade with both migrations, previous objects and data unchanged
+        run: |
+          bash supabase/qa/resp-01a/upgrade.sh /tmp/new-migrations
+          cp /tmp/new-migrations/*.sql supabase/migrations/
       - name: History, send record, permissions and isolation
         run: supabase test db supabase/tests/romax_priority_quote_sent.test.sql
       - name: Two people deciding at once
         run: bash supabase/qa/pri-01a/concurrency.sh
       - name: Commercial responsible and reason of an expired request
         run: supabase test db supabase/tests/romax_responsible.test.sql
+      - name: Read and write access of responsibles and reasons
+        run: supabase test db supabase/tests/romax_responsible_access.test.sql
       - name: Two people assigning at once
         run: bash supabase/qa/resp-01a/concurrency.sh
       - name: Read access by role, informational evidence

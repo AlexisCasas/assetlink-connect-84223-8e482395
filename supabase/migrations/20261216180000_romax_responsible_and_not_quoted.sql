@@ -43,12 +43,15 @@ do $$
 declare t text;
 begin
   foreach t in array array['romax_responsible_events','romax_not_quoted_events'] loop
+    execute format('create trigger %I before update or delete or truncate on public.%I for each statement execute function public.romax_guard_gmail_import_audit()', t || '_immutable', t);
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from public, anon, authenticated, service_role', t);
     execute format('grant select on public.%I to authenticated, service_role', t);
-    execute format($p$create policy %I on public.%I for select to authenticated using (
-      public.has_organization_role(organization_id, array['owner','admin','manager','quote_manager']::public.organization_member_role[]))$p$,
-      t || '_read', t);
+    -- Same read rule as the priority records and the request inbox.
+    execute format($p$create policy %I on public.%I for select to authenticated
+      using (public.has_organization_role(organization_id, array['owner','admin','manager','quote_manager']::public.organization_member_role[])
+        and exists(select 1 from public.organizations o where o.id = %I.organization_id
+          and o.organization_type = 'provider_company' and o.status = 'active'))$p$, t || '_read', t, t);
   end loop;
 end $$;
 
