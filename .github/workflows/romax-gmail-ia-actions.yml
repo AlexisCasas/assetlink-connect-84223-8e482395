@@ -58,6 +58,7 @@ env:
   PERMANENT_MIGRATION: supabase/migrations/20261214200000_romax_gmail_ai_permanent_automation.sql
   RECONCILIATION_MIGRATION: supabase/migrations/20261214162208_romax_held_mail_reconciliation.sql
   PRIORITY_MIGRATION: supabase/migrations/20261216170000_romax_priority_and_quote_sent.sql
+  RESPONSIBILITY_MIGRATION: supabase/migrations/20261216180000_romax_responsible_and_not_quoted.sql
 jobs:
   engine:
     runs-on: ubuntu-latest
@@ -258,6 +259,7 @@ jobs:
           mv "$FILTER_MIGRATION" /tmp/gmail-ia-filter.sql
           mv "$ID_MIGRATION" /tmp/id-01.sql
           mv "$PRIORITY_MIGRATION" /tmp/pri-01a.sql
+          mv "$RESPONSIBILITY_MIGRATION" /tmp/resp-01a.sql
           git fetch --depth=1 origin "$HIST01_SHA"
           git show "$HIST01_SHA:$HIST01" >"$HIST01"
           grep -q 'CREATE TABLE public.commercial_quote_line_reviews' "$HIST01"
@@ -286,6 +288,7 @@ jobs:
           cp /tmp/act-04a-pilot.sql "$PILOT_MIGRATION"
           cp /tmp/act-05-permanent.sql "$PERMANENT_MIGRATION"
           cp /tmp/pri-01a.sql "$PRIORITY_MIGRATION"
+          cp /tmp/resp-01a.sql "$RESPONSIBILITY_MIGRATION"
           supabase migration up --local
           psql "$DB" -Atc "select to_jsonb(o) from public.romax_opportunities o order by id" | diff /tmp/before.txt -
           test "$(psql "$DB" -Atc "select count(*) from public.romax_gmail_ai_settings")" = 0

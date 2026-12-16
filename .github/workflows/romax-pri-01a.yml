@@ -4,6 +4,9 @@ on:
     paths:
       - 'src/components/provider/**'
       - 'tests/romax-priority.test.ts'
+      - 'tests/romax-responsibility.test.ts'
+      - 'supabase/tests/romax_responsible.test.sql'
+      - 'supabase/qa/resp-01a/**'
       - 'tests/ui/**'
       - 'supabase/migrations/**'
       - 'supabase/tests/romax_priority_quote_sent.test.sql'
@@ -29,7 +32,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Priority rules and existing source contracts
-        run: node --experimental-strip-types --test tests/romax-priority.test.ts tests/romax-r3-sol-1.test.ts
+        run: node --experimental-strip-types --test tests/romax-priority.test.ts tests/romax-responsibility.test.ts tests/romax-r3-sol-1.test.ts
       - name: Inbox, both tabs, Gmail tray and priority screens
         run: |
           npm i --no-save vitest@3.2.4 jsdom@26.1.0 @testing-library/react@16.3.0 @testing-library/dom@10.4.0
@@ -38,12 +41,12 @@ jobs:
         run: |
           npx tsc --noEmit -p tsconfig.app.json >/tmp/tsc.log 2>&1 || true
           cat /tmp/tsc.log
-          if grep -E 'romaxPriority|priorityData|PriorityPanel|OpportunitiesView|RequestDetail|romaxRequestList' /tmp/tsc.log; then exit 1; fi
-          npx eslint src/components/provider/{romaxPriority.ts,priorityData.ts,PriorityPanel.tsx,OpportunitiesView.tsx,RequestDetail.tsx,romaxRequestList.ts}
+          if grep -E 'romaxResponsibility|ResponsibilityPanel|romaxPriority|priorityData|PriorityPanel|OpportunitiesView|RequestDetail|romaxRequestList' /tmp/tsc.log; then exit 1; fi
+          npx eslint src/components/provider/{romaxPriority.ts,priorityData.ts,PriorityPanel.tsx,OpportunitiesView.tsx,RequestDetail.tsx,romaxRequestList.ts,romaxResponsibility.ts,ResponsibilityPanel.tsx}
       - name: Production build, with the feature off and on
         run: |
           npm run build
-          VITE_ROMAX_PRIORITY_ENABLED=true npm run build
+          VITE_ROMAX_PRIORITY_ENABLED=true VITE_ROMAX_ASSIGNMENT_ENABLED=true npm run build
   database:
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -64,6 +67,10 @@ jobs:
         run: supabase test db supabase/tests/romax_priority_quote_sent.test.sql
       - name: Two people deciding at once
         run: bash supabase/qa/pri-01a/concurrency.sh
+      - name: Commercial responsible and reason of an expired request
+        run: supabase test db supabase/tests/romax_responsible.test.sql
+      - name: Two people assigning at once
+        run: bash supabase/qa/resp-01a/concurrency.sh
       - name: Read access by role, informational evidence
         run: psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/pri-01a/permissions_matrix.sql
       - if: always()
