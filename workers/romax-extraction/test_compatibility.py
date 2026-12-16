@@ -200,6 +200,25 @@ class PdfTests(Base):
             with self.subTest(name=name):
                 self.assert_refused(self.read(fx.tdr_pdf(root_extra=b"/OpenAction " + value, image=False)))
 
+    def tagged(self, attributes):
+        element = b"<< /Type /StructElem /S /P /P 6 0 R /A " + attributes + b" >>"
+        return fx.tdr_pdf(image=False, root_extra=b"/StructTreeRoot 6 0 R", extra_objects=(
+            b"<< /Type /StructTreeRoot /K 7 0 R >>", element))
+
+    def test_tagged_layout_attributes(self):
+        r = self.read(self.tagged(b"<< /O /Layout /Placement /Block /BBox [1 1 2 2] >>"))
+        self.assertIn(r["status"], ("succeeded", "partial"), r)
+
+    def test_hostile_tag_attributes(self):
+        for name, attributes in {
+            "action": b"<< /Type /Action /S /Launch /F (calc.exe) >>",
+            "disguised": b"<< /O /Layout /S /JavaScript /JS (x) >>",
+            "nested": b"<< /O /Layout /Placement << /S /Launch >> >>",
+            "unknown_owner": b"<< /O /JavaScript >>",
+        }.items():
+            with self.subTest(name=name):
+                self.assert_refused(self.read(self.tagged(attributes)))
+
     def test_hostile_links(self):
         link = fx.link_annotation
         for name, annotation in {
