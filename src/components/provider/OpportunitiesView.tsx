@@ -24,7 +24,7 @@ import RequestConversation from './RequestConversation';
 import AiConfirmation from './AiConfirmation';
 import {deadlineStatus,specialties,type Review} from './romaxEnrichment';
 import ResponsibilityPanel from './ResponsibilityPanel';
-import {loadResponsibility,matchesResponsibility,expiredUnquoted,hasReason,type Responsibility,type ReasonFilter} from './romaxResponsibility';
+import {loadResponsibility,matchesResponsibility,expiredUnquoted,inUnquotedQueue,hasReason,type Responsibility,type ReasonFilter} from './romaxResponsibility';
 import PriorityPanel from './PriorityPanel';
 import {loadPriority,type PriorityData} from './priorityData';
 import {LEVELS,levelLabels,criticalityLabels,parsePriorityConfig,evaluate,sortByPriority,matchesPriority,type Evaluation,type PriorityFilter} from './romaxPriority';
@@ -196,7 +196,7 @@ function ScopedView({focusOpportunityId,memory,organizationId,gmailAllowed,extra
   const ownerLine=(o:Opportunity)=>{
     const r=data?.responsibility;if(!r)return null;
     const a=r.assignments?.get(o.id),s=reviews.get(o.id)?.snapshot;
-    return <div className="mt-1 text-xs font-normal text-muted-foreground">{r.assignments&&<p className="break-words">{a?.member_id?'Responsable: '+a.member_name:'Sin responsable'}</p>}{r.notQuoted&&data?.reviews!==null&&expiredUnquoted(o,s,now)&&<p className="break-words">{hasReason(r.notQuoted.get(o.id),s)?'No cotizada: '+r.notQuoted.get(o.id)!.reason:'Vencida sin motivo registrado'}</p>}</div>;
+    return <div className="mt-1 text-xs font-normal text-muted-foreground">{r.assignments&&<p className="break-words">{a?.member_id?'Responsable: '+a.member_name:'Sin responsable'}</p>}{r.notQuoted&&data?.reviews!==null&&expiredUnquoted(o,s,now)&&(hasReason(r.notQuoted.get(o.id),s)||inUnquotedQueue(o,s,now))&&<p className="break-words">{hasReason(r.notQuoted.get(o.id),s)?'No cotizada: '+r.notQuoted.get(o.id)!.reason:'Vencida sin motivo registrado'}</p>}</div>;
   };
   const activeFilters=(assignmentEnabled&&(responsibleFilter!=='all'||reasonFilter!=='all'))||(prioritized&&priorityFilter!=='all')||confirmation!=='all'||specialtyFilter!=='all'||deadlineFilter!=='all'||!!referenceFilter||Object.entries(filters).some(([k,v])=>['search','from','to'].includes(k)?!!v:v!=='all');
   const hasReview=alertsEnabled||(gmailAllowed&&reconciliationEnabled);

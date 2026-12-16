@@ -38,9 +38,14 @@ export async function loadResponsibility(db: Db, org: string, signal: AbortSigna
   return { candidates, assignments, notQuoted };
 }
 
-/** The reviewed deadline passed and no quote was sent. A discarded request can still be explained. */
+/** The reviewed deadline passed and no quote was sent. A discarded request can still be explained in its detail. */
 export function expiredUnquoted(o: Opportunity, s: Snapshot | undefined, now: Date): boolean {
   return o.status !== 'quoted' && deadlineStatus({ ...o, status: 'new' }, s, now) === 'overdue';
+}
+
+/** Follow-up owed: a discarded request can be explained, but it is never listed or flagged as pending (approved by ROMAX). */
+export function inUnquotedQueue(o: Opportunity, s: Snapshot | undefined, now: Date): boolean {
+  return o.status !== 'discarded' && expiredUnquoted(o, s, now);
 }
 
 /** A reason recorded for an earlier deadline does not explain the current one. */
@@ -59,7 +64,7 @@ export function matchesResponsibility(
     if (filter.responsible === 'none' ? member !== null : member !== filter.responsible) return false;
   }
   if (filter.reason !== 'all' && data.notQuoted) {
-    if (!expiredUnquoted(o, s, now)) return false;
+    if (!inUnquotedQueue(o, s, now)) return false;
     if (hasReason(data.notQuoted.get(o.id), s) !== (filter.reason === 'recorded')) return false;
   }
   return true;

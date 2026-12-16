@@ -64,3 +64,22 @@ test('assigning and explaining send what the person chose', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Registrar motivo' }));
   await waitFor(() => expect(rpc).toHaveBeenCalledWith('romax_not_quoted_record', expect.objectContaining({ p_action: 'recorded', p_reason: 'Motivo ficticio' })));
 });
+
+test('a discarded request keeps its state but is not flagged nor listed as unquoted', async () => {
+  const past = { deadline_date: '2020-01-02', deadline_time: null, specialty: null, additional_contacts: [], deadline_observations: [], provenance: {} };
+  const saved = { rows: tables.romax_opportunities, reviews: tables.romax_request_current };
+  tables.romax_opportunities = [...saved.rows, { ...opportunity(3, 'Descartada ficticia'), status: 'discarded' }];
+  tables.romax_request_current = [...saved.reviews, { id: id(3), organization_id: ORG, opportunity_id: id(3), revision: 1, reviewed_at: '2026-01-02T00:00:00Z', snapshot: past }];
+  try {
+    await open(on);
+    expect(screen.getAllByText('Descartada ficticia').length).toBeGreaterThan(0);
+    // Only the open one is flagged: one line in the table and one in the card.
+    expect(screen.getAllByText('Vencida sin motivo registrado')).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText('Vencidas sin cotizar'), { target: { value: 'missing' } });
+    expect(screen.queryByText('Descartada ficticia')).toBeNull();
+    expect(screen.getAllByText('Vencida ficticia').length).toBeGreaterThan(0);
+  } finally {
+    tables.romax_opportunities = saved.rows; tables.romax_request_current = saved.reviews;
+  }
+});
+

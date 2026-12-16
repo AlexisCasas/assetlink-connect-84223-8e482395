@@ -30,3 +30,15 @@ test('filters by responsible and by missing reason, and ignores what could not b
   assert.deepEqual([match('m1', 'all'), match('m2', 'all'), match('none', 'all'), match('all', 'missing'), match('all', 'recorded')], [true, false, false, true, false]);
   assert.equal(match('none', 'recorded', { candidates: null, assignments: null, notQuoted: null }), true);
 });
+
+test('discarded requests never enter the unquoted filters; quoted ones neither; open states do', () => {
+  const past = snap('2027-01-10'), record = { action: 'recorded', deadline_date: '2027-01-10' } as never;
+  const listed = (status: string, reason: 'missing' | 'recorded', explained: boolean) => matchesResponsibility(
+    row({ status }), past, { candidates: [], assignments: new Map(), notQuoted: new Map(explained ? [['a', record]] : []) }, { responsible: 'all', reason }, now);
+  for (const status of ['new', 'reviewing', 'ready_for_analysis', 'in_analysis']) {
+    assert.deepEqual([listed(status, 'missing', false), listed(status, 'recorded', true), listed(status, 'missing', true), listed(status, 'recorded', false)], [true, true, false, false], status);
+  }
+  for (const status of ['discarded', 'quoted']) {
+    for (const explained of [false, true]) assert.deepEqual([listed(status, 'missing', explained), listed(status, 'recorded', explained)], [false, false], status);
+  }
+});
