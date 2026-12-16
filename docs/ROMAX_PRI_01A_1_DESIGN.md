@@ -222,5 +222,5 @@ Fuera de PRI-01A.2: asignación de responsable (R3-SOL.3), continuidad de hilos 
 
 - Revisión estática de código y documentos. No se consultó Cloud, no se ejecutó la aplicación ni pruebas, no se inspeccionó la función desplegada.
 - Las cifras de datos disponibles provienen de PR #205 y pueden haber cambiado.
-- La lectura de `romax_opportunities` está abierta por RLS a cualquier miembro de la organización, más amplia que la pantalla (cuatro roles). Es anterior a este trabajo; conviene revisarla aparte.
+- Corrección (PRI-01A.2): la lectura de `romax_opportunities`, sus adjuntos y análisis **sí** está restringida por RLS a los cuatro roles de la pantalla (migración `20261118103000`). La versión anterior de este documento decía lo contrario por error. Los datos legibles por cualquier miembro activo son otros (clientes, contactos, histórico de cotizaciones); ver la revisión de permisos en el PR #208.
 - Releer el hilo para proponer plazos está limitado al propietario y depende de su bandera; los demás roles escriben el plazo a mano.
