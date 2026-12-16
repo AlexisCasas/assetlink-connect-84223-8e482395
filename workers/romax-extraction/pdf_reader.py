@@ -83,6 +83,21 @@ def is_view(value):
     if not isinstance(value[0],IndirectObject) or str(value[1]) not in VIEWS: return False
     return all(isinstance(direct(v),(int,float,NullObject)) for v in list(value)[2:])
 
+# In the accessibility tree of a tagged PDF, /A holds layout attributes, not an action.
+ATTRIBUTE_OWNERS={"/Layout","/List","/Table"}
+ATTRIBUTE_KEYS={"/O","/Placement","/WritingMode","/BBox","/Width","/Height","/TextAlign","/BlockAlign","/InlineAlign","/SpaceBefore","/SpaceAfter","/StartIndent","/EndIndent","/TextIndent","/LineHeight","/TextDecorationType","/ListNumbering","/RowSpan","/ColSpan","/Headers","/Scope","/Summary"}
+
+def is_layout(value):
+    value=direct(value)
+    items=value if isinstance(value,ArrayObject) else [value]
+    if len(items)>16: return False
+    for item in items:
+        item=direct(item)
+        if not isinstance(item,DictionaryObject) or isinstance(item,StreamObject): return False
+        if str(item.get("/O")) not in ATTRIBUTE_OWNERS or not set(map(str,item.keys()))<=ATTRIBUTE_KEYS: return False
+        if not all(plain(item.raw_get(k)) for k in item.keys()): return False
+    return True
+
 def safe_graph(reader):
     """Bound inspection of all classic xref entries and direct descendants before extraction."""
     seen=set(); nodes=0; decoded=0; object_count=0
@@ -106,6 +121,8 @@ def safe_graph(reader):
                 keys.discard("/Annots")
             if "/OpenAction" in keys and obj.get("/Type")=="/Catalog" and is_view(obj.raw_get("/OpenAction")):
                 keys.discard("/OpenAction")
+            if "/A" in keys and obj.get("/Type")=="/StructElem" and is_layout(obj.raw_get("/A")):
+                keys.discard("/A")
             if "/Metadata" in keys:
                 # XMP is bounded like any stream and never parsed.
                 meta=direct(obj.raw_get("/Metadata"))
