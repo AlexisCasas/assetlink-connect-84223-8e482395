@@ -3,11 +3,15 @@
 Measurement only: inputs are generated here, never real documents. Exit status is
 non-zero only if the converter itself fails or a reader raises.
 """
+import io
 import pathlib
 import subprocess
 import sys
 import tempfile
 import zipfile
+
+import pypdf
+from pypdf.generic import DictionaryObject, IndirectObject
 
 import pdf_reader
 import romax_fixtures as fx
@@ -27,6 +31,18 @@ def convert(source, target, folder):
     return (folder / (source.stem + "." + target)).read_bytes()
 
 
+def pdf_keys(data):
+    """Dictionary keys only, to explain a rejection of a synthetic file."""
+    reader = pypdf.PdfReader(io.BytesIO(data))
+    found = set()
+    for generation, entries in reader.xref.items():
+        for number in entries if generation != 65535 else ():
+            value = IndirectObject(number, generation, reader).get_object() if number else None
+            if isinstance(value, DictionaryObject):
+                found.update(map(str, value.keys()))
+    return found
+
+
 def main():
     sources = {"visita.xlsx": fx.visit_workbook(), "cotizacion.xlsx": fx.quote_workbook(),
                "tdr.docx": fx.tdr_document()}
@@ -43,6 +59,8 @@ def main():
                 result = READERS[target](output)
                 print("| %s | %s | %s | %s | %d |" % (
                     name, target, result["status"], result.get("reason") or "-", len(result["candidates"])))
+                if result["status"] == "unsupported" and target == "pdf":
+                    print("| | claves PDF | %s | | |" % " ".join(sorted(pdf_keys(output))))
                 if result["status"] == "unsupported" and target != "pdf":
                     with zipfile.ZipFile(folder / (source.stem + "." + target)) as package:
                         print("| | partes | %s | | |" % " ".join(sorted(package.namelist())))

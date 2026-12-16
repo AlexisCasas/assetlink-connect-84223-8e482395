@@ -217,7 +217,7 @@ def extract(data):
         wb=xml(parts["xl/workbook.xml"])
         if wb.tag!=T("workbook") or wb.find(T("externalReferences")) is not None: fail()
         for defined in wb.iter(T("definedName")):
-            if len(defined) or not DEFINED.match(defined.text or "") or defined.get("function") or defined.get("vbProcedure") or defined.get("xlm"): fail()
+            if len(defined) or not DEFINED.match(defined.text or "") or any(defined.get(k) not in (None,"0","false") for k in ("function","vbProcedure","xlm")): fail()
         sheets=wb.find(T("sheets"))
         if sheets is None or not len(sheets): fail("no_text")
         if len(sheets)>20: fail("limit")

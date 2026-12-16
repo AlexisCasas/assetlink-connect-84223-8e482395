@@ -12,7 +12,8 @@ import xlsx_fixtures
 from xlsx_fixtures import cell, row, sheet
 from xlsx_reader import CT, PKG, REL
 
-PNG = b"\x89PNG\r\n\x1a\nsynthetic-logo"
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010800000000"
+                    "3a7e9b550000000a49444154789c63680000008200816ad4a2c20000000049454e44ae426082")
 SHEETDR = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture"
@@ -93,9 +94,18 @@ def merge(*ranges):
         len(ranges), "".join('<mergeCell ref="%s"/>' % r for r in ranges))
 
 
+def anchor(tag, column, line):
+    return ("<xdr:%s><xdr:col>%d</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>%d</xdr:row>"
+            "<xdr:rowOff>0</xdr:rowOff></xdr:%s>") % (tag, column, line, tag)
+
+
 def picture(body_tag="pic", extra=""):
     return ('<xdr:wsDr xmlns:xdr="' + SHEETDR + '" xmlns:a="' + A + '" xmlns:r="' + REL + '">'
-            '<xdr:twoCellAnchor><xdr:' + body_tag + '><xdr:blipFill><a:blip r:embed="rId1"/></xdr:blipFill>'
+            '<xdr:twoCellAnchor>' + anchor("from", 0, 0) + anchor("to", 2, 3) +
+            '<xdr:' + body_tag + '><xdr:nvPicPr><xdr:cNvPr id="2" name="Logo"/><xdr:cNvPicPr/></xdr:nvPicPr>'
+            '<xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>'
+            '<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100000" cy="100000"/></a:xfrm>'
+            '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>'
             + extra + '</xdr:' + body_tag + '><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>')
 
 

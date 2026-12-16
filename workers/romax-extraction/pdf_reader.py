@@ -74,6 +74,15 @@ def is_link(obj):
         elif not plain(value): return False
     return True
 
+VIEWS={"/XYZ","/Fit","/FitH","/FitV","/FitB","/FitBH","/FitBV","/FitR"}
+
+def is_view(value):
+    """An opening view is a page reference plus zoom numbers. It is not an action."""
+    value=direct(value)
+    if not isinstance(value,ArrayObject) or not 2<=len(value)<=6: return False
+    if not isinstance(value[0],IndirectObject) or str(value[1]) not in VIEWS: return False
+    return all(isinstance(direct(v),(int,float,NullObject)) for v in list(value)[2:])
+
 def safe_graph(reader):
     """Bound inspection of all classic xref entries and direct descendants before extraction."""
     seen=set(); nodes=0; decoded=0; object_count=0
@@ -95,6 +104,8 @@ def safe_graph(reader):
                 annots=direct(obj.raw_get("/Annots"))
                 if not isinstance(annots,ArrayObject) or len(annots)>500 or not all(is_link(direct(a)) for a in annots): reject()
                 keys.discard("/Annots")
+            if "/OpenAction" in keys and obj.get("/Type")=="/Catalog" and is_view(obj.raw_get("/OpenAction")):
+                keys.discard("/OpenAction")
             if "/Metadata" in keys:
                 # XMP is bounded like any stream and never parsed.
                 meta=direct(obj.raw_get("/Metadata"))
@@ -144,9 +155,14 @@ def safe_graph(reader):
         for num in list(entries)[:5001]:
             if num==0: continue
             candidate=IndirectObject(num,generation,reader).get_object()
-            if is_link(candidate) and "/A" in candidate:
-                action=candidate.raw_get("/A")
-                if isinstance(action,IndirectObject): seen.add((action.idnum,action.generation))
+            links=[candidate]
+            if isinstance(candidate,DictionaryObject) and "/Annots" in candidate:
+                annots=direct(candidate.raw_get("/Annots"))
+                if isinstance(annots,ArrayObject) and len(annots)<=500: links+=[direct(a) for a in annots]
+            for link in links:
+                if is_link(link) and "/A" in link:
+                    action=link.raw_get("/A")
+                    if isinstance(action,IndirectObject): seen.add((action.idnum,action.generation))
     visit(reader.trailer)
     for generation,entries in reader.xref.items():
         if generation==65535: continue

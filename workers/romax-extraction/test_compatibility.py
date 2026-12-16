@@ -127,12 +127,17 @@ class ExcelTests(Base):
 
     def test_hostile_defined_names(self):
         for name, value, attribute in (("dde", "cmd|'/c calc'!A1", ""), ("external", "[1]Hoja!$A$1", ""),
-                                       ("function", "EXEC(\"calc\")", ""), ("macro", "Hoja!$A$1", ' xlm="1"')):
+                                       ("function", "EXEC(\"calc\")", ""), ("vba", "Hoja!$A$1", ' function="true"'), ("macro", "Hoja!$A$1", ' xlm="1"')):
             data = fx.rezip(fx.visit_workbook(), replace={"xl/workbook.xml": (
                 "<definedNames>", '<definedNames><definedName name="x"%s>%s</definedName>'
                 % (attribute, value.replace('"', "&quot;")))})
             with self.subTest(name=name):
                 self.assert_refused(xlsx_reader.extract(data))
+
+    def test_defined_name_flags_written_as_false(self):
+        data = fx.rezip(fx.visit_workbook(), replace={"xl/workbook.xml": (
+            'name="_xlnm.Print_Area"', 'function="false" hidden="false" vbProcedure="false" name="_xlnm.Print_Area"')})
+        self.assertIn(xlsx_reader.extract(data)["status"], ("succeeded", "partial"))
 
     def test_hostile_drawings_and_relationships(self):
         base = fx.visit_workbook()
@@ -186,6 +191,14 @@ class PdfTests(Base):
     def test_xmp_metadata(self):
         data = fx.tdr_pdf(image=False, root_extra=b"/Metadata 6 0 R", extra_objects=(self.XMP,))
         self.assertEqual(self.read(data)["status"], "succeeded", self.read(data))
+
+    def test_opening_view_only(self):
+        data = fx.tdr_pdf(root_extra=b"/OpenAction [4 0 R /XYZ null null 0]", image=False)
+        self.assertIn(self.read(data)["status"], ("succeeded", "partial"), self.read(data))
+        for name, value in {"action": b"<< /S /JavaScript /JS (x) >>", "launch": b"[4 0 R /Launch]",
+                            "nested": b"[4 0 R /XYZ << /S /Launch >>]", "no_page": b"[(x) /Fit]"}.items():
+            with self.subTest(name=name):
+                self.assert_refused(self.read(fx.tdr_pdf(root_extra=b"/OpenAction " + value, image=False)))
 
     def test_hostile_links(self):
         link = fx.link_annotation
