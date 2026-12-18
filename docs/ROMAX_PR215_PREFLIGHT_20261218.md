@@ -12,10 +12,10 @@ La relectura de Gmail y el piloto de creación automática no se tocan.
 
 | Dato | Valor |
 |---|---|
-| Head | `e31fbee3e1fb8646c0c3dd1e029b4fc4c35657d8` |
+| Head | `14f52b02e8b426b187bef5152d0b2740f35c6ef1` (sobre `e31fbee` solo añade la prueba integral) |
 | Base `productization/mvp` | `38ba0d64e07db5be8ee4931fe49703caa85631c7` |
 | Estado | abierto, borrador, sin conflictos |
-| Checks del head | 19 de 19 correctos |
+| Checks del head | 20 de 20 correctos |
 | Migración | `20261218140344_romax_site_explicit_evidence.sql` |
 
 ## Compatibilidad con Cloud
@@ -111,10 +111,40 @@ Si el origen no coincide con ninguna, la huella no sirve para identificar el val
 - No hay hora de recepción guardada: las 15:10 no se pueden confirmar. Es compatible (la sincronización anterior fue a las 15:00).
 - No hay consumo de IA asociado: falló antes de llamar al proveedor. No se leyó Gmail ni se reprocesó.
 
-## Pruebas hechas y pendientes
+## Prueba integral (PASS, 15 comprobaciones)
 
-- Hechas: CI completo (instalación limpia y upgrade), 34 pruebas de interfaz, 235 de funciones, unitarias y compilación; revisión visual local de los componentes con datos sintéticos, en escritorio y móvil.
-- Pendientes: la aplicación completa contra un backend aislado; la comprobación posterior al despliegue.
+Job `site-e2e` (workflow ROMAX ID-01): base Supabase local nueva en GitHub Actions con todas las migraciones, Auth, API, RPC y la aplicación en Chromium. Solo datos inventados; las direcciones se validan como locales y no hubo peticiones a Cloud.
+
+1. La reversión restaura la función instalada hoy en producción.
+2. Con la regla anterior se reproduce el fallo: pedido de Piura propuesto con Lima Norte.
+3. La migración cambia solo la función, con los mismos permisos y sin tocar registros.
+4. Sin sede explícita no se propone Lima Norte (contacto por sedes y contacto heredado).
+5. Nombre o código explícito propone la sede correcta.
+6. owner, admin, manager y quote_manager permitidos; technician, anónimo y otra organización denegados.
+7. La asociación confirmada no cambia.
+8. Propuesta antigua: aviso, Confirmar deshabilitado y abrirla no escribe.
+9. Volver a identificar guarda solo la nueva propuesta de esa solicitud, sin vínculos.
+10. Corregir no precarga sede ni contacto y la corrección persiste al recargar.
+11. Confirmar exige la casilla y persiste al recargar.
+12. La confirmada no ofrece volver a identificar.
+13. 403 simulados (desactivada, sin acceso, desconocido): mensajes claros, sin texto del servidor ni escrituras.
+14. Sin peticiones a Cloud ni errores de página.
+15. Reversión y reaplicación sobre datos usados: función restaurada y ningún registro modificado.
+
+No se encontraron fallos en el producto.
+
+## Limitaciones
+
+- La función Edge de Gmail se simula; la relectura real sigue sin resolverse.
+- Interfaz con el servidor de desarrollo de Vite y solo la bandera de identificación; la compilación de producción la cubre otro job.
+- La base de prueba aplica además las migraciones de prioridad y responsable, que Cloud no tiene.
+- Una sede nombrada en la firma incluida en el extracto cuenta como evidencia de texto.
+- Las capturas quedan como artefacto del job (requiere sesión de GitHub); no se revisaron.
+- Falta la comprobación en producción posterior al despliegue.
+
+## Comprobación de Cloud (18/12, solo lectura)
+
+Función con huella `70d1bd16…`, mismos permisos, última migración `20261214190158`.
 
 ## Riesgos
 
