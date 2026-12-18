@@ -8,6 +8,17 @@ Solo lectura en producción. Sin datos de clientes ni de correos.
 Quedan abiertos, sin bloquearlo: la causa del 403 (no confirmada) y la hora de recepción del correo con error.
 La relectura de Gmail y el piloto de creación automática no se tocan.
 
+## Publicación ejecutada (18/12, autorizada)
+
+- Migración aplicada en Cloud como `20261218150519 romax_site_explicit_evidence`, con comprobación de huella antes y después en la misma transacción. Huella instalada `6e2b7ed6…`, permisos sin cambios.
+- Solicitudes, revisiones, clientes, sedes, contactos y contactos por sede: recuento y huella idénticos antes y después.
+- Fusión con commit de merge por git `4303058f954cb266deac470c32a8f7f305eb4695` (GitHub marca el PR como fusionado; quedó etiquetado como borrador).
+- Producción: `dpl_7yK4Lg7mAwxkavSg4VV9kPBKvr8L`, READY, `one-facility.vercel.app`. Anterior: `dpl_9p6dxHwVYNxtAQp8ajXr955Mc29z`.
+- Humo sin sesión: correcto. **Pendiente:** revisión con sesión iniciada y la sincronización posterior a la migración.
+- Sin rollback.
+
+Las secciones siguientes describen el estado previo a publicar.
+
 ## Estado
 
 | Dato | Valor |
