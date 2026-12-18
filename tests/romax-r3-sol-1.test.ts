@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {collectPages,canViewRequests,createListMemory,dateInLima,dateLabel,emptyFilters,filterRows,isOpportunityId,linkedLabel,metrics,paginate,type Opportunity,type Client,type Site} from '../src/components/provider/romaxRequestList.ts';
+import {collectPages,canViewRequests,createListMemory,dateInLima,dateLabel,dayLabel,emptyFilters,filterRows,isOpportunityId,linkedLabel,metrics,paginate,type Opportunity,type Client,type Site} from '../src/components/provider/romaxRequestList.ts';
 const row=(n:number,patch:Partial<Opportunity>={}):Opportunity=>({id:'id-'+n,status:'new',classification:'quote_request',classification_confidence:null,classification_reason:null,commercial_client_id:null,commercial_site_id:null,commercial_contact_id:null,match_status:'unmatched',subject:'Solicitud '+n,sender_email:'sender@example.test',received_at:'2026-11-28T05:00:00Z',snippet:null,source_system:'gmail',created_at:'2026-11-28T05:01:00Z',updated_at:'2026-11-28T05:01:00Z',...patch});
 const clients:Client[]=[{id:'c',business_name:'Compañía Ejemplo',is_active:true},{id:'inactive',business_name:'Inactivo',is_active:false}];
 const sites:Site[]=[{id:'s',commercial_client_id:'c',site_name:'Sede Norte',is_active:true}];
@@ -57,4 +57,8 @@ test('S08/S10/S15/S16/S19/S20/S23: source contract guards (browser QA remains se
   assert.match(detail,/Extracto almacenado/);assert.match(detail,/No hay documentos registrados/);assert.doesNotMatch(detail,/source_thread_id|confirmation_token|storage_path|service_role/);
   assert.match(gmail,/onOpenOpportunity\(c.existing_opportunity_id!/);assert.match(gmail,/confirmed:true,confirmation_token:/);
   assert.match(dash,/focusOpportunityId=\{focus.opportunityId\}/);assert.match(analysis,/navigateToEntity\(\{ view: 'opportunities', opportunityId \}\)/);
+});
+test('dates are shown as DD/MM/AAAA in Lima',()=>{
+  assert.match(dateLabel('2026-12-07T15:32:00Z'),/^07\/12\/2026, 10:32/);
+  assert.equal(dayLabel('2027-01-05'),'05/01/2027');assert.equal(dayLabel('Sin plazo'),'Sin plazo');
 });
