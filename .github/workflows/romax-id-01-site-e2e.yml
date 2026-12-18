@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   site-e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -30,9 +30,13 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
-      - run: |
-          npm i --no-save playwright@1.55.0
-          npx playwright install --with-deps chromium
+      - name: Browser for the end-to-end test
+        run: |
+          set -o pipefail
+          { npm i --no-save playwright@1.55.0 && npx playwright install --with-deps chromium; } 2>&1 | tee /tmp/browser.log || {
+            echo "::error title=browser install::$(tail -15 /tmp/browser.log | sed 's/%/%25/g' | awk '{printf "%s%%0A",$0}')"
+            exit 1
+          }
       - name: Disposable local database with every migration
         run: supabase start
       - name: Database, roles, browser and rollback with synthetic data
