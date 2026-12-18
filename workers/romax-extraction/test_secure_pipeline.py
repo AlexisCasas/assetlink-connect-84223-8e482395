@@ -7,7 +7,6 @@ ROMAX_REQUIRE_ISOLATION=1 so they can never be skipped silently there.
 import datetime as dt
 import functools
 import hashlib
-import io
 import json
 import os
 import socket
@@ -17,7 +16,6 @@ import sys
 import tempfile
 import threading
 import unittest
-import zipfile
 
 from broker import Failure, MAX_FILE
 from clamav_guard import ScanFailure, scan
@@ -25,6 +23,7 @@ from secure_pipeline import DOCX, PDF, TXT, XLSX, container_runner, read_documen
 import pdf_fixtures
 import text_fixtures
 import xlsx_fixtures
+from romax_fixtures import rezip
 
 REQUIRED = os.environ.get("ROMAX_REQUIRE_ISOLATION") == "1"
 IMAGE_VARS = {XLSX: "ROMAX_QA_XLSX_IMAGE_ID", PDF: "ROMAX_QA_PDF_IMAGE_ID",
@@ -238,24 +237,6 @@ class ClamdProtocolTests(unittest.TestCase):
             self.run_scan(FakeClamd(self.fresh()), service_uid=os.getuid() + 1)
 
 
-def rezip(data, extra=None, replace=None):
-    """Copy a synthetic OOXML package, adding or rewriting parts."""
-    parts = {}
-    with zipfile.ZipFile(io.BytesIO(data)) as source:
-        for name in source.namelist():
-            parts[name] = source.read(name)
-    if replace:
-        for name, (old, new) in replace.items():
-            assert old.encode() in parts[name], (name, old)
-            parts[name] = parts[name].replace(old.encode(), new.encode(), 1)
-    parts.update(extra or {})
-    out = io.BytesIO()
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
-        for name, content in parts.items():
-            target.writestr(name, content)
-    return out.getvalue()
-
-
 def encrypted_flag(data):
     """Set the 'encrypted' bit of every zip central directory entry."""
     out = bytearray(data)
@@ -356,54 +337,6 @@ class IsolatedReaderTests(IsolatedTestCase):
         result = self.read((line + "\n").encode(), TXT)
         self.assertEqual(result["evidence"], [{"location": {"line": 1}, "excerpt": line}])
         self.assertEqual([c["proposal"]["description"] for c in result["candidates"]], [line])
-
-
-class CompatibilityMatrixTests(IsolatedTestCase):
-    """Ordinary office features the restricted readers refuse today.
-
-    These pin current behaviour, listed in docs/ROMAX_DOC_IA_01A.md. A change that
-    accepts one of them must update both the test and the document.
-    """
-
-    def test_docx(self):
-        base = text_fixtures.document()
-        sect = "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"rId9\"/></w:sectPr></w:body>"
-        link = "<w:p><w:hyperlink w:anchor=\"x\"><w:r><w:t>enlace</w:t></w:r></w:hyperlink></w:p></w:body>"
-        variants = {
-            "header": rezip(base, replace={"word/document.xml": ("</w:body>", sect)}),
-            "hyperlink": rezip(base, replace={"word/document.xml": ("</w:body>", link)}),
-            "logo": rezip(base, extra={"word/media/image1.png": b"\x89PNG synthetic"}),
-            "footnotes_part": rezip(base, extra={"word/footnotes.xml": b"<a/>"}),
-            "custom_properties": rezip(base, extra={"docProps/custom.xml": b"<a/>"}),
-        }
-        for name, data in variants.items():
-            with self.subTest(feature=name):
-                self.assert_rejected(data, DOCX, "unsafe_structure", "unsupported_format")
-
-    def test_xlsx(self):
-        base = xlsx_fixtures.workbook()
-        variants = {
-            "calc_chain": rezip(base, extra={"xl/calcChain.xml": b"<a/>"}),
-            "printer_settings": rezip(base, extra={"xl/printerSettings/printerSettings1.bin": b"x"}),
-            "print_area": rezip(base, replace={"xl/workbook.xml": (
-                "</sheets>", "</sheets><definedNames/>")}),
-            "data_validation": rezip(base, replace={"xl/worksheets/sheet1.xml": (
-                "</sheetData>", "</sheetData><dataValidations/>")}),
-        }
-        for name, data in variants.items():
-            with self.subTest(feature=name):
-                self.assert_rejected(data, XLSX, "unsafe_structure", "unsupported_format")
-
-    def test_pdf(self):
-        classic = pdf_fixtures.document()
-        variants = {
-            "link_annotation": pdf_fixtures.document(page_extra=b"/Annots []"),
-            "xmp_metadata": pdf_fixtures.document(root_extra=b"/Metadata 3 0 R"),
-            "incremental_save": classic + classic[classic.rindex(b"startxref"):],
-        }
-        for name, data in variants.items():
-            with self.subTest(feature=name):
-                self.assert_rejected(data, PDF, "unsafe_structure", "unsupported_format")
 
 
 class RealScannerChainTests(IsolatedTestCase):

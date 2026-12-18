@@ -83,7 +83,7 @@ class PdfTests(unittest.TestCase):
         for data in (document(root_extra=b"/OpenAction << /S /JavaScript /JS (synthetic) >>"),
                      document(extra_objects=(b"<< /Type /Action /S /Launch >>",)),
                      document(root_extra=b"/Names << /EmbeddedFiles << /Names [] >> >>"),
-                     document(page_extra=b"/Annots []"),
+                     document(page_extra=b"/Annots [<< /Type /Annot /Subtype /Text /Rect [1 1 2 2] >>]"),
                      document(root_extra=b"/AcroForm << /Fields [] >>")):
             with self.subTest(): self.assertEqual(self.run_pdf(data)["reason"],"unsafe_structure")
     def test_stream_expansion(self):
