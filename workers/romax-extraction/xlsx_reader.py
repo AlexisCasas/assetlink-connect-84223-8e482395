@@ -19,8 +19,17 @@ MIME="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 T=lambda name: "{"+NS+"}"+name
 CELL=re.compile(r"([A-Z]{1,3})([1-9][0-9]{0,6})\Z")
 DECIMAL=re.compile(r"[0-9]{1,12}(?:\.[0-9]{1,8})?\Z")
-PART=re.compile(r"(?:\[Content_Types\]\.xml|_rels/\.rels|docProps/(?:core|app)\.xml|xl/(?:workbook|styles|sharedStrings)\.xml|xl/_rels/workbook\.xml\.rels|xl/theme/theme[1-9][0-9]*\.xml|xl/worksheets/sheet[1-9][0-9]*\.xml)\Z")
-REL_TYPES={REL+"/"+k for k in ("officeDocument","worksheet","styles","sharedStrings","theme","extended-properties")} | {PKG+"/metadata/core-properties"}
+PART=re.compile(r"(?:\[Content_Types\]\.xml|_rels/\.rels|docProps/(?:core|app|custom)\.xml|docProps/thumbnail\.(?:jpeg|jpg|png)|xl/(?:workbook|styles|sharedStrings|calcChain)\.xml|xl/_rels/workbook\.xml\.rels|xl/theme/theme[1-9][0-9]*\.xml|xl/worksheets/sheet[1-9][0-9]*\.xml|xl/worksheets/_rels/sheet[1-9][0-9]*\.xml\.rels|xl/drawings/drawing[1-9][0-9]*\.xml|xl/drawings/_rels/drawing[1-9][0-9]*\.xml\.rels|xl/tables/table[1-9][0-9]*\.xml|xl/media/image[1-9][0-9]*\.(?:png|jpeg|jpg|gif)|xl/printerSettings/printerSettings[1-9][0-9]*\.bin|customXml/(?:item|itemProps)[1-9][0-9]*\.xml|customXml/_rels/item[1-9][0-9]*\.xml\.rels)\Z")
+SHEET=re.compile(r"xl/worksheets/sheet[1-9][0-9]*\.xml\Z")
+REL_TYPES={REL+"/"+k for k in ("officeDocument","worksheet","styles","sharedStrings","theme","extended-properties","calcChain","custom-properties","drawing","image","hyperlink","printerSettings","table","customXml","customXmlProps")} | {PKG+"/metadata/core-properties",PKG+"/metadata/thumbnail"}
+# Parts that are bounded and integrity-checked but never interpreted.
+IMAGE_MAGIC={"png":(b"\x89PNG\r\n\x1a\n",),"jpeg":(b"\xff\xd8\xff",),"jpg":(b"\xff\xd8\xff",),"gif":(b"GIF87a",b"GIF89a")}
+LINK=re.compile(r"(?:https?://|mailto:)[^\x00-\x20\x7f]{1,2000}\Z",re.I)
+# Only static pictures: no charts, shapes, controls or clickable objects.
+DRAWING_DENY={"graphicFrame","contentPart","sp","grpSp","cxnSp","hlinkClick","hlinkHover","txbx","txbxContent","chart","relIds","OLEObject","wsp","wgp"}
+# Names such as a print area: plain ranges only, never a function, file or command.
+RANGE_NAME=r"(?:(?:'(?:[^'\[\]|!]|'')+'|\w[\w .]*)!)?(?:\$?[A-Z]{1,3}\$?[0-9]{1,7}(?::\$?[A-Z]{1,3}\$?[0-9]{1,7})?|\$?[A-Z]{1,3}:\$?[A-Z]{1,3}|\$?[0-9]{1,7}:\$?[0-9]{1,7}|#REF!)"
+DEFINED=re.compile(r"(?:"+RANGE_NAME+r"|#REF!)(?:,(?:"+RANGE_NAME+r"|#REF!))*\Z")
 class Reject(Exception):
     def __init__(self, reason):
         self.reason=reason
@@ -51,6 +60,18 @@ def xml(data):
         return ET.fromstring(data)
     except (expat.ExpatError,ET.ParseError,ValueError,LookupError):
         fail()
+
+def inert(name,payload):
+    """True for binary parts that are never parsed; a false image signature fails."""
+    ext=name.rsplit(".",1)[-1]
+    if ext in IMAGE_MAGIC:
+        if not payload.startswith(IMAGE_MAGIC[ext]): fail()
+        return True
+    return ext=="bin" and name.startswith("xl/printerSettings/")
+
+def external_link(rel):
+    """An outgoing web or mail link is tolerated as text metadata. It is never followed."""
+    return rel.get("TargetMode")=="External" and rel.get("Type")==REL+"/hyperlink" and bool(LINK.match(rel.get("Target","")))
 
 def read_parts(data, allowed=PART):
     if not isinstance(data,bytes) or len(data)>MAX_FILE: fail("limit")
@@ -101,8 +122,10 @@ def range_coord(ref):
     return a,b
 
 def resolve(base,target):
-    if not target or any(c in target for c in "\\%?#:") or ".." in target.split("/"): fail()
+    if not target or any(c in target for c in "\\%?#:"): fail()
     path=target[1:] if target.startswith("/") else posixpath.join(base,target)
+    if ".." in path.split("/"): path=posixpath.normpath(path)
+    # The allowlist is the guard: nothing outside the package can match it.
     if not PART.fullmatch(path): fail()
     return path
 
@@ -111,9 +134,14 @@ def relationships(parts,name,base):
     if node.tag!="{"+PKG+"}Relationships": fail()
     out={}
     for r in node:
-        if r.tag!="{"+PKG+"}Relationship" or r.get("TargetMode","Internal")!="Internal" or r.get("Type") not in REL_TYPES: fail()
-        rid=r.get("Id"); path=resolve(base,r.get("Target"))
-        if not rid or rid in out or path not in parts: fail()
+        if r.tag!="{"+PKG+"}Relationship" or r.get("Type") not in REL_TYPES: fail()
+        rid=r.get("Id")
+        if not rid or rid in out: fail()
+        if external_link(r):
+            out[rid]=("external",""); continue
+        if r.get("TargetMode","Internal")!="Internal": fail()
+        path=resolve(base,r.get("Target"))
+        if path not in parts: fail()
         out[rid]=(r.get("Type"),path)
     return out
 
@@ -133,9 +161,9 @@ def normalize(s):
 
 HEADERS={
  "code":{"codigo","item","nro","n°","nº","partida","cod."},
- "description":{"descripcion","descripcion de partida","descripcion del trabajo","actividad","trabajo","servicio","concepto"},
- "quantity":{"cantidad","metrado","cant.","cant","qty"},
- "unit":{"unidad","und","u.m.","um","unid."},
+ "description":{"descripcion","listado de material o requerimiento","descripcion del material o requerimiento","descripcion del requerimiento","descripcion del producto","detallar cantidades, metrados, actividades concretas:","descripcion de partida","descripcion del trabajo","descripcion del material","descripcion de equipos de apoyo","actividad","trabajo","servicio","concepto"},
+ "quantity":{"cantidad","cant. y/o metraje","metrado","cant.","cant","qty"},
+ "unit":{"unidad","und","u.m.","u.m","um","unid.","unid"},
  "spec":{"especificacion","especificaciones","detalle tecnico","observaciones tecnicas"},
 }
 def headers(cells):
@@ -158,8 +186,9 @@ def extract(data):
         parts=read_parts(data)
         required={"[Content_Types].xml","_rels/.rels","xl/workbook.xml","xl/_rels/workbook.xml.rels"}
         if not required<=parts.keys(): fail("unsupported_format")
-        # Validate every allowed XML part before using any data. No embedded binaries.
+        # Validate every allowed XML part before using any data. No executable binaries.
         for name,payload in parts.items():
+            if inert(name,payload): continue
             root=xml(payload)
             if name=="[Content_Types].xml":
                 if root.tag!="{"+CT+"}Types": fail()
@@ -172,15 +201,23 @@ def extract(data):
                         if part not in parts or part in overrides: fail()
                         overrides[part]=content
                 if overrides.get("xl/workbook.xml")!="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml": fail("unsupported_format")
-            if name.startswith("xl/worksheets/"):
+            if SHEET.match(name):
+                # Links, pictures, tables and formatting rules are ignored, never evaluated.
                 for e in root.iter():
-                    if e.tag in {T(k) for k in ("hyperlinks","drawing","legacyDrawing","oleObjects","controls","extLst","externalReferences","tableParts","picture","conditionalFormatting","dataValidations")}:
+                    if e.tag in {T(k) for k in ("legacyDrawing","oleObjects","controls","externalReferences","picture")}:
                         fail()
+            elif name.startswith("xl/drawings/") and not name.endswith(".rels"):
+                if any(e.tag.rsplit("}",1)[-1] in DRAWING_DENY for e in root.iter()): fail()
+            if name.endswith(".rels") and name not in ("_rels/.rels","xl/_rels/workbook.xml.rels"):
+                folder=name.split("/_rels/")[0]
+                relationships(parts,name,folder)
         roots=relationships(parts,"_rels/.rels","")
         if [p for t,p in roots.values() if t==REL+"/officeDocument"]!=["xl/workbook.xml"]: fail()
         rels=relationships(parts,"xl/_rels/workbook.xml.rels","xl")
         wb=xml(parts["xl/workbook.xml"])
-        if wb.tag!=T("workbook") or any(wb.find(T(x)) is not None for x in ("externalReferences","definedNames","extLst")): fail()
+        if wb.tag!=T("workbook") or wb.find(T("externalReferences")) is not None: fail()
+        for defined in wb.iter(T("definedName")):
+            if len(defined) or not DEFINED.match(defined.text or "") or any(defined.get(k) not in (None,"0","false") for k in ("function","vbProcedure","xlm")): fail()
         sheets=wb.find(T("sheets"))
         if sheets is None or not len(sheets): fail("no_text")
         if len(sheets)>20: fail("limit")
@@ -286,7 +323,12 @@ def extract(data):
                 if hidden_sheet:
                     partial=True;continue  # preserve evidence; no hidden sheet candidates
                 if row.get("hidden") in ("1","true"): flags.append("hidden_row")
-                if any(a[1]<=row_num<=b[1] and any(a[0]<=c<=b[0] for c in head.values()) for a,b in merged): flags.append("merged_cell")
+                # A title or description merged sideways over empty columns is unambiguous.
+                # Merges spanning rows, or two mapped columns, still need review.
+                for a,b in merged:
+                    covered=sum(a[0]<=c<=b[0] for c in head.values())
+                    if a[1]<=row_num<=b[1] and covered and (covered>1 or a[1]!=b[1]):
+                        flags.append("merged_cell"); break
                 label=normalize(desc["value"])
                 if re.match(r"^(?:sub\s*total|total|igv|importe)(?:\b|$)",label):
                     flags.append("subtotal")
@@ -315,7 +357,7 @@ def extract(data):
                 proposal={"description":desc["value"],"quantity_raw":raw or None,"quantity":value,"unit_raw":unit.get("value") or None,"code_raw":code_raw or None,"specification":spec.get("value") or None,"flags":flags}
                 candidates.append({"kind":"conflict" if "subtotal" in flags else "item","evidence_ordinal":ordinal,"proposal":proposal})
             if not found_header: partial=True
-        if set(p for t,p in rels.values() if t==REL+"/worksheet")!=used or set(p for p in parts if p.startswith("xl/worksheets/"))!=used: fail()
+        if set(p for t,p in rels.values() if t==REL+"/worksheet")!=used or set(p for p in parts if SHEET.match(p))!=used: fail()
         if not evidence: return result("unsupported","no_text")
         if not candidates: partial=True
         return result("partial" if partial else "succeeded",reason if partial else None,evidence,candidates)
