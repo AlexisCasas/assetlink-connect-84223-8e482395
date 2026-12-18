@@ -42,9 +42,18 @@ type Preview = { window_start:string; window_end:string; candidates:Candidate[];
 const labels:Record<string,string>={quote_request:'Nueva solicitud candidata',follow_up:'Actualización / seguimiento',adjustment:'Reajuste',quoted:'Posiblemente cotizada',operational:'Operativa',other:'Otros',review:'Requiere revisión'};
 type SyncNow = { result:'done'|'already_running'|'disabled'|'unavailable'|'failed'; enqueued?:number; processed?:number };
 const syncMessages:Record<SyncNow['result'],string>={done:'Sincronización completada.',already_running:'Ya hay una sincronización en curso. Espera a que termine.',disabled:'La sincronización automática está apagada; solo se actualizó la vista.',unavailable:'La sincronización manual no está disponible; solo se actualizó la vista.',failed:'No se pudo completar la sincronización. Revisa el estado antes de repetir.'};
+// Fixed server messages of a 403. Anything else stays generic; server text is never shown.
+const rereadForbidden:Record<string,string>={'Enriquecimiento Gmail no habilitado':'GMAIL_REREAD_DISABLED','Acceso restringido':'GMAIL_REREAD_NO_ACCESS'};
+async function rereadCode(response:Response){
+  try { const body=await response.clone().json(); return rereadForbidden[body?.error] ?? 'GMAIL_REREAD_FORBIDDEN'; }
+  catch { return 'GMAIL_REREAD_FORBIDDEN'; }
+}
 type Result = { audit?:AuditPage; sync?:SyncState; sync_now?:SyncNow; discovery?:{detected:number;registered:number;unchanged:number;partial:boolean}; quarantine?:{results:{id:string;status:string}[];skipped:number}; enrichment?: Proposal; status?: string; mailbox?: string; authorization_url?: string; state?: string; verified?: boolean; error?: string; outcome?: 'imported'|'already_exists'; opportunity_id?:string; opportunity_status?:string } & Partial<Preview>;
 export async function gmailConnection(organizationId: string, action: string, extra: Record<string,unknown> = {}): Promise<Result> {
   const { data, error } = await supabase.functions.invoke(GMAIL_FUNCTION_NAME, { body: { ...extra, organization_id:organizationId, action } });
+  if (error && action === 'enrichment_preview' && error.context instanceof Response && error.context.status === 403) {
+    throw new Error(await rereadCode(error.context));
+  }
   if (error || !data || data.error) throw new Error('No se pudo completar la operación. Comprueba la configuración o vuelve a conectar.');
   return data as Result;
 }

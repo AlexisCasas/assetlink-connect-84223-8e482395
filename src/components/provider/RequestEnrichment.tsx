@@ -12,6 +12,12 @@ const db=supabase as any;
 type Props={organizationId:string;opportunity:Opportunity;review?:Review;clients:Client[];sites:Site[];contacts:Contact[];gmailAllowed:boolean;canManageMaster:boolean;onSaved:()=>Promise<void>};
 const sel='h-10 w-full min-w-0 rounded-md border bg-background px-2 text-sm';
 const display=(s:string|null)=>s||'No informado';
+const rereadMessages:Record<string,string>={
+ GMAIL_REREAD_DISABLED:'La relectura de Gmail está desactivada en el servidor. Pide al administrador que la habilite; puedes continuar la revisión manual.',
+ GMAIL_REREAD_NO_ACCESS:'Tu cuenta no tiene acceso a la relectura de Gmail: solo puede usarla el propietario de la organización. Puedes continuar la revisión manual.',
+ GMAIL_REREAD_FORBIDDEN:'El servidor rechazó la relectura. Consulta al administrador; puedes continuar la revisión manual.',
+};
+
 export default function RequestEnrichment({organizationId,opportunity:o,review,clients,sites,contacts,gmailAllowed,canManageMaster,onSaved}:Props){
  const [editing,setEditing]=useState(false),[draft,setDraft]=useState(()=>initialSnapshot(o,review)),[proposal,setProposal]=useState<Proposal|null>(null);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[history,setHistory]=useState<Review[]|null>(null),[historyError,setHistoryError]=useState(false);
@@ -29,7 +35,7 @@ export default function RequestEnrichment({organizationId,opportunity:o,review,c
  const suggest=async()=>{if(guard.current)return;guard.current=true;setBusy(true);setMessage('');try{
   const r=await gmailConnection(organizationId,'enrichment_preview',{opportunity_id:o.id});
   if(!r.enrichment)throw new Error('missing');if(alive.current)setProposal(r.enrichment);
- }catch{if(alive.current)setMessage('No se pudo releer Gmail. Puedes continuar con la revisión manual sin perder datos.');}
+ }catch(error){if(alive.current)setMessage((error instanceof Error && rereadMessages[error.message]) || 'No se pudo releer Gmail. Puedes continuar con la revisión manual sin perder datos.');}
  finally{guard.current=false;if(alive.current)setBusy(false);}};
  const save=async()=>{if(guard.current||!confirm)return;guard.current=true;setBusy(true);setMessage('');key.current??=crypto.randomUUID();try{
   const result=proposal?.proof?{data:await gmailConnection(organizationId,'save_enrichment',{confirmed:true,opportunity_id:o.id,expected_revision:expected,request_id:key.current,snapshot:draft,proof:proposal.proof}),error:null}:await db.rpc('romax_save_request_review',{p_org:organizationId,p_opportunity:o.id,p_expected:expected,p_request:key.current,p_snapshot:draft});
