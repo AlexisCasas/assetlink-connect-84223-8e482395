@@ -79,3 +79,13 @@ test('correction does not preselect an unconfirmed site or contact', () => {
   expect((screen.getByLabelText('Contacto') as HTMLSelectElement).value).toBe('');
   expect(rpc).not.toHaveBeenCalled();
 });
+
+test('changing the proposed site requires a new review', () => {
+  const opportunity = { id: 'o1', status: 'new', match_status: 'suggested', suggested_match: proposal, commercial_client_id: null, commercial_site_id: null, commercial_contact_id: null };
+  const props = { organizationId: 'org', canManageMaster: false, clients, sites, contacts, onSaved: async () => {} };
+  const view = render(<IdentificationPanel {...props} opportunity={opportunity as never} />);
+  fireEvent.click(screen.getByRole('checkbox', { name: /Verifiqué que la sede propuesta/ }));
+  expect((screen.getByRole('button', { name: 'Confirmar' }) as HTMLButtonElement).disabled).toBe(false);
+  view.rerender(<IdentificationPanel {...props} opportunity={{ ...opportunity, suggested_match: { ...proposal, site_id: 's2' } } as never} />);
+  expect((screen.getByRole('button', { name: 'Confirmar' }) as HTMLButtonElement).disabled).toBe(true);
+});
