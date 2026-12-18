@@ -1,6 +1,6 @@
 # Constancia de escaneo obligatoria antes de procesar un adjunto
 
-Estado: candidato solo en repositorio. **La migración no está aplicada en Cloud.** No hay escáner ni worker conectado.
+Estado: candidato solo en repositorio. Plan relacionado: `ROMAX_ADJUNTOS_ENTORNO_Y_PLAN.md`. **La migración no está aplicada en Cloud.** No hay escáner ni worker conectado.
 
 ## Regla
 
