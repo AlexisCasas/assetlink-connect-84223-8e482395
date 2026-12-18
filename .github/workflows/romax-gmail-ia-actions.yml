@@ -51,12 +51,15 @@ env:
   SYNC_MIGRATION: supabase/migrations/20261212180000_romax_gmail_ia_sync_control.sql
   FILTER_MIGRATION: supabase/migrations/20261212200000_romax_gmail_ia_commercial_filter.sql
   ID_MIGRATION: supabase/migrations/20261213000000_romax_opportunity_identification.sql
+  SITE_FIX_MIGRATION: supabase/migrations/20261218140344_romax_site_explicit_evidence.sql
   SCHEDULE_V2_MIGRATION: supabase/migrations/20261214180000_romax_gmail_v2_sync_schedule.sql
   CONVERSATIONS_MIGRATION: supabase/migrations/20261214181000_romax_gmail_v2_conversations.sql
   CORRECTIONS_MIGRATION: supabase/migrations/20261214182000_romax_gmail_v2_corrections.sql
   PILOT_MIGRATION: supabase/migrations/20261214190000_romax_gmail_ai_pilot.sql
   PERMANENT_MIGRATION: supabase/migrations/20261214200000_romax_gmail_ai_permanent_automation.sql
   RECONCILIATION_MIGRATION: supabase/migrations/20261214162208_romax_held_mail_reconciliation.sql
+  PRIORITY_MIGRATION: supabase/migrations/20261216170000_romax_priority_and_quote_sent.sql
+  RESPONSIBILITY_MIGRATION: supabase/migrations/20261216180000_romax_responsible_and_not_quoted.sql
 jobs:
   engine:
     runs-on: ubuntu-latest
@@ -140,6 +143,9 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/id-01/test.sql
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/id-01/rollback.sql
           psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$ID_MIGRATION"
+          psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$SITE_FIX_MIGRATION"
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/id-01/rollback-site-evidence.sql
+          psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$SITE_FIX_MIGRATION"
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/id-01/test.sql
       - name: Shadow evaluation permissions, blind labelling, budget and retention
         run: psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03a/test.sql
@@ -256,6 +262,9 @@ jobs:
           mv "$RECONCILIATION_MIGRATION" /tmp/gmail-ia-reconciliation.sql
           mv "$FILTER_MIGRATION" /tmp/gmail-ia-filter.sql
           mv "$ID_MIGRATION" /tmp/id-01.sql
+          mv "$SITE_FIX_MIGRATION" /tmp/site-fix.sql
+          mv "$PRIORITY_MIGRATION" /tmp/pri-01a.sql
+          mv "$RESPONSIBILITY_MIGRATION" /tmp/resp-01a.sql
           git fetch --depth=1 origin "$HIST01_SHA"
           git show "$HIST01_SHA:$HIST01" >"$HIST01"
           grep -q 'CREATE TABLE public.commercial_quote_line_reviews' "$HIST01"
@@ -277,12 +286,15 @@ jobs:
           cp /tmp/gmail-ia-sync.sql "$SYNC_MIGRATION"
           cp /tmp/gmail-ia-filter.sql "$FILTER_MIGRATION"
           cp /tmp/id-01.sql "$ID_MIGRATION"
+          cp /tmp/site-fix.sql "$SITE_FIX_MIGRATION"
           cp /tmp/gmail-ia-reconciliation.sql "$RECONCILIATION_MIGRATION"
           cp /tmp/gmail-v2-schedule.sql "$SCHEDULE_V2_MIGRATION"
           cp /tmp/gmail-v2-conversations.sql "$CONVERSATIONS_MIGRATION"
           cp /tmp/gmail-v2-corrections.sql "$CORRECTIONS_MIGRATION"
           cp /tmp/act-04a-pilot.sql "$PILOT_MIGRATION"
           cp /tmp/act-05-permanent.sql "$PERMANENT_MIGRATION"
+          cp /tmp/pri-01a.sql "$PRIORITY_MIGRATION"
+          cp /tmp/resp-01a.sql "$RESPONSIBILITY_MIGRATION"
           supabase migration up --local
           psql "$DB" -Atc "select to_jsonb(o) from public.romax_opportunities o order by id" | diff /tmp/before.txt -
           test "$(psql "$DB" -Atc "select count(*) from public.romax_gmail_ai_settings")" = 0

@@ -6,7 +6,7 @@ export type SyncState = {
   /** Absent when the server does not report it yet. */
   auto_actions?: boolean;
 };
-const lima = (value: string | null) => value ? new Date(value).toLocaleString('es-PE', { timeZone: 'America/Lima', dateStyle: 'short', timeStyle: 'short' }) : null;
+const lima = (value: string | null) => value ? new Date(value).toLocaleString('es-PE', { timeZone: 'America/Lima', day: '2-digit', month: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
 const results: Record<string, string> = { ok: 'Correcta', partial: 'Incompleta', failed: 'Con error', abandoned: 'Interrumpida', running: 'En curso' };
 const codes: Record<string, string> = {
   google_authorization: 'Google pide volver a autorizar el buzón.', not_connected: 'El buzón no está conectado.',
