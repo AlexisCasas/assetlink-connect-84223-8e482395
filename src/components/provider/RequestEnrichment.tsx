@@ -29,7 +29,7 @@ export default function RequestEnrichment({organizationId,opportunity:o,review,c
  const suggest=async()=>{if(guard.current)return;guard.current=true;setBusy(true);setMessage('');try{
   const r=await gmailConnection(organizationId,'enrichment_preview',{opportunity_id:o.id});
   if(!r.enrichment)throw new Error('missing');if(alive.current)setProposal(r.enrichment);
- }catch{if(alive.current)setMessage('No se pudo releer Gmail. Puedes continuar con la revisión manual sin perder datos.');}
+ }catch(error){if(alive.current)setMessage(error instanceof Error && error.message==='GMAIL_REREAD_FORBIDDEN' ? 'La relectura no está habilitada o tu cuenta no tiene acceso. Consulta al administrador; puedes continuar la revisión manual.' : 'No se pudo releer Gmail. Puedes continuar con la revisión manual sin perder datos.');}
  finally{guard.current=false;if(alive.current)setBusy(false);}};
  const save=async()=>{if(guard.current||!confirm)return;guard.current=true;setBusy(true);setMessage('');key.current??=crypto.randomUUID();try{
   const result=proposal?.proof?{data:await gmailConnection(organizationId,'save_enrichment',{confirmed:true,opportunity_id:o.id,expected_revision:expected,request_id:key.current,snapshot:draft,proof:proposal.proof}),error:null}:await db.rpc('romax_save_request_review',{p_org:organizationId,p_opportunity:o.id,p_expected:expected,p_request:key.current,p_snapshot:draft});
