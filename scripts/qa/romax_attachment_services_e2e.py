@@ -501,6 +501,11 @@ def permissions(processes):
                      "JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.prosecdef "
                      "AND has_function_privilege(p.oid,'EXECUTE');", db=url)
         print("REPORT definer functions in public open to %s: %s" % (user, extra))
+        readable = psql("SELECT coalesce(string_agg(n.nspname||'.'||c.relname,' | ' ORDER BY 1),'none') FROM pg_class c "
+                        "JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind IN ('r','v','m') "
+                        "AND n.nspname NOT IN ('pg_catalog','information_schema') "
+                        "AND has_schema_privilege(n.oid,'USAGE') AND has_table_privilege(c.oid,'SELECT');", db=url)
+        print("REPORT tables %s may select: %s" % (user, readable))
 
     scanner, box = processes
 
