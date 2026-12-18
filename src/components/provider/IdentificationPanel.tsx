@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,6 +24,7 @@ export default function IdentificationPanel({ organizationId, opportunity: o, re
   const confirmed = o.match_status === 'confirmed';
   const [editing, setEditing] = useState(false);
   const [siteReviewed, setSiteReviewed] = useState(false);
+  useEffect(() => { setSiteReviewed(false); }, [o.id, match?.site_id, match?.client_id, match?.contact_id]);
   const [links, setLinks] = useState<Links>({ client: '', site: '', contact: '' });
   const [alias, setAlias] = useState('');
   const [busy, setBusy] = useState(false);
