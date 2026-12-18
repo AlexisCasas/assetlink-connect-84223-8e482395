@@ -32,6 +32,10 @@ export default function IdentificationPanel({ organizationId, opportunity: o, re
   const guard = useRef(false);
   const key = useRef<{ payload: string; id: string } | null>(null);
 
+  // Proposals saved before explicit site evidence may carry the sender contact's site.
+  const siteFromContact = !!match?.site_id && !match.candidates?.some(c => c.client_id === match.client_id
+    && c.evidence.some(e => e.method === 'site_name' || e.method === 'site_code'));
+
   const clientName = (id?: string | null) => clients.find(c => c.id === id)?.business_name ?? 'Sin identificar';
   const siteName = (id?: string | null) => sites.find(s => s.id === id)?.site_name ?? 'Sin identificar';
   const contactName = (id?: string | null) => contacts.find(c => c.id === id)?.full_name ?? 'Sin identificar';
@@ -98,6 +102,7 @@ export default function IdentificationPanel({ organizationId, opportunity: o, re
       {!confirmed && match?.status === 'proposed' && <div className="space-y-1">
         <p className="break-words">Propuesta: <strong>{clientName(match.client_id)}</strong> · Sede: {siteName(match.site_id)} · Contacto: {contactName(match.contact_id)}</p>
         <p className="text-muted-foreground">Por {methods[match.method ?? ''] ?? 'reglas'}. {match.sender_verified ? 'Remitente autenticado.' : 'Remitente no verificado.'}</p>
+        {siteFromContact && <p role="alert">Esta sede no aparece en el asunto ni en el extracto del pedido: se propuso a partir del contacto. Usa «Corregir» si no la puedes comprobar.</p>}
         {match.site_id && <label className="flex items-start gap-2"><input type="checkbox" checked={siteReviewed} onChange={e => setSiteReviewed(e.target.checked)} /><span>Verifiqué que la sede propuesta corresponde a este pedido. La sede del contacto puede ser diferente.</span></label>}
       </div>}
       {!confirmed && match?.status === 'ambiguous' && <p>Hay varios clientes posibles. Elige el correcto.</p>}

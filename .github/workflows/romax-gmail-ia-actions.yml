@@ -144,6 +144,8 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/id-01/rollback.sql
           psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$ID_MIGRATION"
           psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$SITE_FIX_MIGRATION"
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/id-01/rollback-site-evidence.sql
+          psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$SITE_FIX_MIGRATION"
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/id-01/test.sql
       - name: Shadow evaluation permissions, blind labelling, budget and retention
         run: psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/gmail-ia-03a/test.sql

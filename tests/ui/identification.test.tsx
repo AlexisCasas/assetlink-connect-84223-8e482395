@@ -80,6 +80,16 @@ test('correction does not preselect an unconfirmed site or contact', () => {
   expect(rpc).not.toHaveBeenCalled();
 });
 
+test('a saved proposal whose site came only from the contact is flagged', () => {
+  show();
+  expect(screen.getByRole('alert').textContent).toMatch(/se propuso a partir del contacto/);
+});
+
+test('a site named in the request is not flagged', () => {
+  show({ suggested_match: { ...proposal, candidates: [{ client_id: 'c1', evidence: [{ method: 'site_code', value: 'ar-014' }] }] } });
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 test('changing the proposed site requires a new review', () => {
   const opportunity = { id: 'o1', status: 'new', match_status: 'suggested', suggested_match: proposal, commercial_client_id: null, commercial_site_id: null, commercial_contact_id: null };
   const props = { organizationId: 'org', canManageMaster: false, clients, sites, contacts, onSaved: async () => {} };

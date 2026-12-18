@@ -50,6 +50,15 @@ test('reread 403 is distinguishable without exposing server response', async () 
   await expect(gmailConnection('org-1', 'enrichment_preview', { opportunity_id: 'synthetic' })).rejects.toThrow('GMAIL_REREAD_FORBIDDEN');
 });
 
+test.each([
+  ['Enriquecimiento Gmail no habilitado', 'GMAIL_REREAD_DISABLED'],
+  ['Acceso restringido', 'GMAIL_REREAD_NO_ACCESS'],
+  ['unexpected upstream detail', 'GMAIL_REREAD_FORBIDDEN'],
+])('reread 403 «%s» maps to a fixed code', async (serverError, code) => {
+  invoke.mockResolvedValueOnce({ data: null, error: { context: new Response(JSON.stringify({ error: serverError }), { status: 403 }) } });
+  await expect(gmailConnection('org-1', 'enrichment_preview', { opportunity_id: 'synthetic' })).rejects.toThrow(new RegExp('^' + code + '$'));
+});
+
 test('other Gmail errors remain generic', async () => {
   invoke.mockResolvedValueOnce({ data: null, error: { context: new Response('detail', { status: 503 }) } });
   await expect(gmailConnection('org-1', 'enrichment_preview')).rejects.toThrow('No se pudo completar la operación');
