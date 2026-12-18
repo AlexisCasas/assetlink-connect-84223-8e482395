@@ -139,9 +139,9 @@ class Issuer:
 
     def record(self, s, source, verdict, d):
         return self._call(
-            "SELECT public.romax_scan_record(:'org',:'op',:'doc',:'hash',:size,:'verdict',:'engine',:'db',:'published');",
+            "SELECT public.romax_scan_record(:'org',:'op',:'doc',:'hash',:size,:'verdict',:'engine',:'signatures',:'published');",
             org=s.org, op=s.opportunity, doc=s.document, hash=source["hash"], size=source["size"], verdict=verdict,
-            engine=d["engine_version"], db=d["database_version"], published=d["database_published_at"])
+            engine=d["engine_version"], signatures=d["database_version"], published=d["database_published_at"])
 
     def revoke(self, receipt):
         return psql("SELECT public.romax_scan_revoke(:'r','synthetic withdrawal');", db=ISSUER_DB, r=receipt)
