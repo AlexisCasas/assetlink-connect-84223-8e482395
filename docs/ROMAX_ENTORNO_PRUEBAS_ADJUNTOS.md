@@ -93,7 +93,7 @@ Un trabajo que levante la base desechable, el ClamAV real y el contenedor lector
 1. Desarrollar: adaptadores, despachador, separación del emisor, script de carga sintética y guarda del Preview.
 2. Crear el proyecto de pruebas en `us-west-2` (igual que producción).
 3. Instalar migraciones desde la rama candidata, **solo en pruebas**: enlazar con el identificador de pruebas, abortar si coincide con producción, revisar `supabase db push --dry-run` y aplicar. La regla de no usar `db push` en producción no cambia. Las migraciones crean tareas programadas internas; no se hallaron llamadas a producción.
-4. Crear datos inventados: organización ROMAX de prueba (con el mismo identificador que espera la pantalla), organización ajena, y usuarios con correos `.invalid`. Las contraseñas las pone una persona.
+4. Crear datos inventados: organización ROMAX de prueba, organización ajena, y usuarios con correos `.invalid`. Las contraseñas las pone una persona.
 5. Crear el usuario de base del emisor y guardar las credenciales en el servidor.
 6. Crear el servidor, instalar Docker, ClamAV y firmas; fijar imágenes por digest.
 7. Encender `reading_switch` y las banderas Preview, solo en pruebas.
