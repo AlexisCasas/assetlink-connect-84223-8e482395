@@ -69,8 +69,9 @@ export default function RequestExtraction({organizationId,opportunityId,attachme
   // The same identifier is reused until it succeeds, so a repeated click cannot queue twice.
   const key=doc+':'+retry,id=requests.current.get(key)??crypto.randomUUID();requests.current.set(key,id);
   try{
-   await requestRead(organizationId,opportunityId,doc,id,retry);
-   requests.current.delete(key);setAsking(null);setNotice('Lectura solicitada. Queda pendiente de escaneo.');setOffset(0);setReload(n=>n+1);
+   const answer=await requestRead(organizationId,opportunityId,doc,id,retry) as {status?:string}|null;
+   // The database returns the existing job when this file was already read with this reader.
+   requests.current.delete(key);setAsking(null);setNotice(answer?.status==='queued'?'Lectura solicitada. Queda pendiente de escaneo.':'Este archivo ya tenía una lectura. Se actualizaron los estados; no se pidió otra.');setOffset(0);setReload(n=>n+1);
   }catch{setNotice('No se pudo solicitar la lectura. Puede estar desactivada, faltar permisos o el archivo no ser elegible.');}
   finally{busy.current=false;setSending(false);}
  };

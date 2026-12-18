@@ -74,6 +74,15 @@ test('only a new or technically failed file is offered; the request carries no s
   expect(asked()[0][1]).toMatchObject({ p_org: ORG, p_doc: id(8), p_retry: false });
 });
 
+test('an earlier reading is reported as such, not as a new request', async () => {
+  await panel('true');
+  rpc.mockImplementationOnce(() => { const r = Promise.resolve({ data: { status: 'succeeded' }, error: null }); return Object.assign(r, { abortSignal: () => r }); });
+  fireEvent.click(screen.getByRole('button', { name: 'Solicitar lectura de nuevo.txt' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar solicitud' }));
+  await waitFor(() => expect(screen.getByText(/ya tenía una lectura/)).toBeTruthy());
+  expect(screen.queryByText(/Queda pendiente de escaneo/)).toBeNull();
+});
+
 test('detected data enters the draft only when marked, keeps its origin and never a price', async () => {
   const { default: Import } = await import('@/components/provider/DocumentDataImport');
   const draft = { requestedService: '', scope: '', missingInformation: '', technicalConsiderations: '', risks: '', items: [] };
