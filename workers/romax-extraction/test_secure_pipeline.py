@@ -36,8 +36,12 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def signed(hours_ago=0):
+    return (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours_ago)).isoformat()
+
+
 def clean(data, digest):
-    return {"verdict": "clean", "sha256": digest}
+    return {"verdict": "clean", "sha256": digest, "database_published_at": signed()}
 
 
 def raising(reason):
@@ -115,7 +119,11 @@ class GateTests(unittest.TestCase):
             self.assert_blocked(intake(TEXT, TXT, run, scanner=raising(reason)),
                                 "retry", "worker_error", run)
         for verdict in (None, {}, {"verdict": "clean", "sha256": "0" * 64},
-                        {"verdict": "unknown", "sha256": sha(TEXT)}):
+                        {"verdict": "unknown", "sha256": sha(TEXT), "database_published_at": signed()},
+                        {"verdict": "clean", "sha256": sha(TEXT)},
+                        {"verdict": "clean", "sha256": sha(TEXT), "database_published_at": signed(49)},
+                        {"verdict": "clean", "sha256": sha(TEXT), "database_published_at": signed(-1)},
+                        {"verdict": "clean", "sha256": sha(TEXT), "database_published_at": "2026-12-18T00:00:00"}):
             self.assert_blocked(intake(TEXT, TXT, run, scanner=lambda d, h, v=verdict: v),
                                 "retry", "worker_error", run)
 

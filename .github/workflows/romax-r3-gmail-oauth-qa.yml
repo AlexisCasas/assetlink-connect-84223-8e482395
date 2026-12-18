@@ -34,6 +34,7 @@ on:
       - "scripts/qa/romax_gmail4a_concurrency.sh"
       - "scripts/qa/romax_gmail4c1_concurrency.sh"
       - "scripts/qa/romax_gmail4e1_concurrency.sh"
+      - "scripts/qa/romax_scan_gate_e2e.py"
       - "src/pages/GmailCallback.tsx"
       - "src/App.tsx"
       - ".github/workflows/romax-r3-gmail-oauth-qa.yml"
@@ -95,6 +96,8 @@ jobs:
         run: bash scripts/qa/romax_gmail4e1_concurrency.sh
       - name: Human review concurrent transactions (local only)
         run: bash scripts/qa/romax_gmail4e4c_concurrency.sh
+      - name: Scan receipt gate end to end (local only)
+        run: python3 scripts/qa/romax_scan_gate_e2e.py
       - name: Install CLI with security advisors
         uses: supabase/setup-cli@v1
         with:

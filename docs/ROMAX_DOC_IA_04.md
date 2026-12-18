@@ -45,6 +45,8 @@ La interfaz y la función permiten al propietario descargar un adjunto conservad
 Propuesta: (a) confirmar ambos valores; (b) si está activa, apagarla hasta que exista escaneo, o aceptarla por escrito como excepción temporal solo para el propietario, con fecha de fin.
 
 ### 4.2 La cola no exige constancia de escaneo
+
+> Actualización 2026-12-18: resuelto en el repositorio por #217 (sin aplicar en Cloud). Ver `ROMAX_ADJUNTOS_ESTADO.md`. El texto siguiente describe la situación anterior.
 `romax_extract_private.source()` admite `scan_status='pending'` y nada comprueba que un antivirus haya revisado esos bytes. Encolar, reclamar y cerrar son solo de `service_role`, así que hoy depende de que ningún worker exista.
 Propuesta: migración posterior a `20261216170000` con una constancia inmutable ligada a organización, adjunto, SHA-256, tamaño, motor y fecha de firmas; `claim` y `finish` la exigen y caduca a las 48 horas. El emisor tiene identidad propia y no puede leer resultados.
 

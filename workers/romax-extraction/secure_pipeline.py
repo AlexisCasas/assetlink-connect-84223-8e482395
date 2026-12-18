@@ -8,10 +8,11 @@ No storage, database, network, credential, AI or scheduler adapter lives here,
 and nothing in the product imports this module. Adapted from
 qa_secure_pipeline.py of PR #152.
 """
+import datetime as dt
 import hashlib
 
 from broker import Failure, HASH, MAX_FILE, _run_container
-from clamav_guard import ScanFailure
+from clamav_guard import MAX_DB_AGE, MAX_FUTURE, ScanFailure
 from xlsx_contract import checked as checked_xlsx
 from pdf_contract import checked as checked_pdf
 from text_contract import checked as checked_text
@@ -45,6 +46,15 @@ def signature_matches(data, mime):
     if mime == TXT:
         return not data.startswith(_NOT_TEXT)
     return False
+
+
+def _current(published):
+    """True only for a timezone-aware signature date inside the accepted window."""
+    try:
+        age = dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(published)
+    except (TypeError, ValueError):
+        return False
+    return -MAX_FUTURE <= age <= MAX_DB_AGE
 
 
 def _outcome(status, reason):
@@ -101,7 +111,8 @@ def read_document(data, expected_sha256, *, mime, enabled=False,
     except Exception:
         return _outcome("retry", "worker_error")
     if (not isinstance(verdict, dict) or verdict.get("verdict") != "clean"
-            or verdict.get("sha256") != expected_sha256):
+            or verdict.get("sha256") != expected_sha256
+            or not _current(verdict.get("database_published_at"))):
         return _outcome("retry", "worker_error")
 
     if not signature_matches(data, mime):
