@@ -15,8 +15,12 @@ MAX_BLOCKS=1000
 MAX_CHARS=200000
 MAX_CANDIDATES=500
 # Deliberately deny forms, scripts, annotations, links, file references and active content.
-DENY={"/OpenAction","/AA","/A","/JS","/JavaScript","/Launch","/URI","/GoToR","/GoToE","/SubmitForm","/ImportData","/RichMedia","/EmbeddedFiles","/EmbeddedFile","/Filespec","/EF","/AF","/AcroForm","/XFA","/Annots","/Collection","/3D","/Movie","/Sound","/Rendition","/Action","/F","/FFilter","/FDecodeParms","/AlternatePresentations","/ObjStm","/XRefStm","/Prev","/Encrypt","/Metadata","/PieceInfo"}
+DENY={"/OpenAction","/AA","/A","/JS","/JavaScript","/Launch","/URI","/GoToR","/GoToE","/SubmitForm","/ImportData","/RichMedia","/EmbeddedFiles","/EmbeddedFile","/Filespec","/EF","/AF","/AcroForm","/XFA","/Annots","/Collection","/3D","/Movie","/Sound","/Rendition","/Action","/F","/FFilter","/FDecodeParms","/AlternatePresentations","/ObjStm","/XRefStm","/Prev","/Encrypt","/PieceInfo"}
 ACTIVE_NAMES={"/JavaScript","/Launch","/URI","/GoToR","/GoToE","/SubmitForm","/ImportData","/RichMedia","/EmbeddedFile","/Filespec","/Action","/Rendition","/Movie","/Sound","/3D","/XFA","/ObjStm","/XRef","/PS"}
+# A plain clickable link is tolerated and never followed. Nothing else in an annotation is.
+LINK=re.compile(r"(?:https?://|mailto:)[^\x00-\x20\x7f]{1,2000}\Z",re.I)
+LINK_KEYS={"/Type","/Subtype","/Rect","/Border","/BS","/C","/H","/F","/A","/Dest","/QuadPoints","/StructParent","/P","/NM","/M","/Contents"}
+ACTION_KEYS={"/Type","/S","/URI","/D","/IsMap"}
 # Pypdf diagnostic strings can include source data. Never emit them.
 logging.disable(logging.CRITICAL)
 class Reject(Exception):
@@ -40,6 +44,60 @@ def preflight(data):
     if off>=len(data) or not re.match(rb"xref(?:\r\n|\n|\r)",data[off:]): reject("unsupported_format")
     if len(re.findall(rb"(?m)^startxref[ \t\r]*$",data))!=1: reject("unsupported_format")
 
+def direct(value):
+    return value.get_object() if isinstance(value,IndirectObject) else value
+
+def plain(value,depth=0):
+    """Only numbers, names, strings and short arrays of them: no nested dictionaries."""
+    value=direct(value)
+    if depth>3 or isinstance(value,DictionaryObject): return False
+    if isinstance(value,ArrayObject): return len(value)<=64 and all(plain(v,depth+1) for v in value)
+    return True
+
+def is_link(obj):
+    """Validate one /Link annotation completely. False means: inspect it as hostile."""
+    if not isinstance(obj,DictionaryObject) or isinstance(obj,StreamObject): return False
+    if obj.get("/Subtype")!="/Link" or not set(map(str,obj.keys()))<=LINK_KEYS: return False
+    for key in obj.keys():
+        value=obj.raw_get(key)
+        if key=="/A":
+            action=direct(value)
+            if not isinstance(action,DictionaryObject) or isinstance(action,StreamObject): return False
+            if not set(map(str,action.keys()))<=ACTION_KEYS or action.get("/Type","/Action")!="/Action": return False
+            kind=action.get("/S")
+            if kind=="/URI":
+                target=direct(action.get("/URI"))
+                if not isinstance(target,(str,bytes)): return False
+                if not LINK.match(target.decode("latin-1") if isinstance(target,bytes) else str(target)): return False
+            elif kind!="/GoTo" or "/URI" in action or not plain(action.get("/D")): return False
+        elif key=="/P": continue
+        elif not plain(value): return False
+    return True
+
+VIEWS={"/XYZ","/Fit","/FitH","/FitV","/FitB","/FitBH","/FitBV","/FitR"}
+
+def is_view(value):
+    """An opening view is a page reference plus zoom numbers. It is not an action."""
+    value=direct(value)
+    if not isinstance(value,ArrayObject) or not 2<=len(value)<=6: return False
+    if not isinstance(value[0],IndirectObject) or str(value[1]) not in VIEWS: return False
+    return all(isinstance(direct(v),(int,float,NullObject)) for v in list(value)[2:])
+
+# In the accessibility tree of a tagged PDF, /A holds layout attributes, not an action.
+ATTRIBUTE_OWNERS={"/Layout","/List","/Table"}
+ATTRIBUTE_KEYS={"/O","/Placement","/WritingMode","/BBox","/Width","/Height","/TextAlign","/BlockAlign","/InlineAlign","/SpaceBefore","/SpaceAfter","/StartIndent","/EndIndent","/TextIndent","/LineHeight","/TextDecorationType","/ListNumbering","/RowSpan","/ColSpan","/Headers","/Scope","/Summary"}
+
+def is_layout(value):
+    value=direct(value)
+    items=value if isinstance(value,ArrayObject) else [value]
+    if len(items)>16: return False
+    for item in items:
+        item=direct(item)
+        if not isinstance(item,DictionaryObject) or isinstance(item,StreamObject): return False
+        if str(item.get("/O")) not in ATTRIBUTE_OWNERS or not set(map(str,item.keys()))<=ATTRIBUTE_KEYS: return False
+        if not all(plain(item.raw_get(k)) for k in item.keys()): return False
+    return True
+
 def safe_graph(reader):
     """Bound inspection of all classic xref entries and direct descendants before extraction."""
     seen=set(); nodes=0; decoded=0; object_count=0
@@ -55,7 +113,21 @@ def safe_graph(reader):
         if nodes>120000: reject("limit")
         if isinstance(obj,NameObject) and str(obj) in ACTIVE_NAMES: reject()
         if isinstance(obj,DictionaryObject):
-            if set(map(str,obj.keys())) & DENY: reject()
+            if is_link(obj): return
+            keys=set(map(str,obj.keys()))
+            if "/Annots" in keys:
+                annots=direct(obj.raw_get("/Annots"))
+                if not isinstance(annots,ArrayObject) or len(annots)>500 or not all(is_link(direct(a)) for a in annots): reject()
+                keys.discard("/Annots")
+            if "/OpenAction" in keys and obj.get("/Type")=="/Catalog" and is_view(obj.raw_get("/OpenAction")):
+                keys.discard("/OpenAction")
+            if "/A" in keys and obj.get("/Type")=="/StructElem" and is_layout(obj.raw_get("/A")):
+                keys.discard("/A")
+            if "/Metadata" in keys:
+                # XMP is bounded like any stream and never parsed.
+                meta=direct(obj.raw_get("/Metadata"))
+                if not isinstance(meta,StreamObject) or meta.get("/Type")!="/Metadata" or meta.get("/Subtype")!="/XML": reject()
+            if keys & DENY: reject()
             if isinstance(obj,StreamObject):
                 # Only plain or single Flate for non-image data. Bounded independent
                 # inflation before pypdf's own decoding; no external stream reference.
@@ -89,10 +161,25 @@ def safe_graph(reader):
                         if not d.eof or d.unused_data: reject()
                     decoded+=n
                     if decoded>MAX_EXPANDED: reject("limit")
-            for v in obj.values(): visit(v,depth+1)
+            for k,v in obj.items():
+                if k!="/Annots": visit(v,depth+1)
         elif isinstance(obj,ArrayObject):
             for v in obj: visit(v,depth+1)
     if getattr(reader,"xref_objStm",{}): reject("unsupported_format")
+    # Actions stored as separate objects are cleared only when a valid link owns them.
+    for generation,entries in reader.xref.items():
+        if generation==65535: continue
+        for num in list(entries)[:5001]:
+            if num==0: continue
+            candidate=IndirectObject(num,generation,reader).get_object()
+            links=[candidate]
+            if isinstance(candidate,DictionaryObject) and "/Annots" in candidate:
+                annots=direct(candidate.raw_get("/Annots"))
+                if isinstance(annots,ArrayObject) and len(annots)<=500: links+=[direct(a) for a in annots]
+            for link in links:
+                if is_link(link) and "/A" in link:
+                    action=link.raw_get("/A")
+                    if isinstance(action,IndirectObject): seen.add((action.idnum,action.generation))
     visit(reader.trailer)
     for generation,entries in reader.xref.items():
         if generation==65535: continue

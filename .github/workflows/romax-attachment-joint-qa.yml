@@ -1,0 +1,77 @@
+name: ROMAX attachments joint QA
+# Database, Storage, ClamAV and reader containers together. Synthetic files, no secrets, no Cloud.
+on:
+  pull_request:
+    branches: ["productization/mvp"]
+    paths:
+      - "workers/romax-extraction/**"
+      - "supabase/migrations/**"
+      - "scripts/qa/romax_attachment_joint_e2e.py"
+      - ".github/workflows/romax-attachment-joint-qa.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: romax-joint-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  joint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: "2.79.0"
+      - name: Start a disposable database and Storage
+        run: |
+          set -euo pipefail
+          test ! -f supabase/.temp/project-ref
+          supabase start
+      - name: Install ClamAV and official signatures
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y clamav-daemon clamav-freshclam
+          sudo systemctl stop clamav-freshclam clamav-daemon clamav-daemon.socket 2>/dev/null || true
+          sudo install -d -o clamav -g clamav -m 750 /run/clamav
+          sudo freshclam --stdout
+          sudo chmod -R a+rX /var/lib/clamav
+      - name: Build the four reader images
+        run: |
+          set -euo pipefail
+          docker pull python:3.12-slim-bookworm
+          base=$(docker image inspect python:3.12-slim-bookworm --format '{{index .RepoDigests 0}}')
+          root=workers/romax-extraction
+          python3 -m pip download --require-hashes --only-binary=:all: --no-deps -r "$root/requirements.pdf.lock" -d "$root/.qa-pdf-wheels"
+          for kind in txt docx pdf xlsx; do
+            docker build --network=none --build-arg BASE_IMAGE="$base" -f "$root/Dockerfile.$kind" --iidfile "$RUNNER_TEMP/romax-$kind-iid" "$root"
+          done
+      - name: One route with every component real
+        run: |
+          set -euo pipefail
+          export ROMAX_CLAMD_SOCKET=/run/clamav/clamd.ctl
+          export ROMAX_CLAMD_PIDFILE=/run/clamav/clamd.pid
+          export ROMAX_CLAMD_UID=$(id -u clamav)
+          printf 'DatabaseDirectory /var/lib/clamav\nLocalSocket %s\nLocalSocketMode 600\nPidFile %s\nForeground yes\nUser clamav\nStreamMaxLength 12M\nMaxScanSize 40M\nMaxFileSize 10M\nMaxRecursion 10\nMaxFiles 1000\nAlertExceedsMax yes\nAlertEncrypted yes\n' "$ROMAX_CLAMD_SOCKET" "$ROMAX_CLAMD_PIDFILE" > "$RUNNER_TEMP/romax-clamd.conf"
+          sudo clamd --config-file="$RUNNER_TEMP/romax-clamd.conf" &
+          daemon=$!
+          trap 'sudo pkill -KILL -x clamd || true' EXIT
+          for i in $(seq 1 180); do
+            sudo test -S "$ROMAX_CLAMD_SOCKET" && break
+            kill -0 "$daemon" || exit 1
+            sleep 1
+          done
+          sudo test -S "$ROMAX_CLAMD_SOCKET"
+          eval "$(supabase status -o env | grep -E '^(API_URL|ANON_KEY|SERVICE_ROLE_KEY)=')"
+          export API_URL ANON_KEY SERVICE_ROLE_KEY
+          for kind in txt docx pdf xlsx; do
+            export "ROMAX_QA_${kind^^}_IMAGE_ID=$(cat "$RUNNER_TEMP/romax-$kind-iid")"
+          done
+          sudo --preserve-env=API_URL,ANON_KEY,SERVICE_ROLE_KEY,ROMAX_CLAMD_SOCKET,ROMAX_CLAMD_UID,ROMAX_CLAMD_PIDFILE,ROMAX_QA_TXT_IMAGE_ID,ROMAX_QA_DOCX_IMAGE_ID,ROMAX_QA_PDF_IMAGE_ID,ROMAX_QA_XLSX_IMAGE_ID \
+            env PYTHONDONTWRITEBYTECODE=1 python3 scripts/qa/romax_attachment_joint_e2e.py
+          test -z "$(docker ps -aq --filter name=romax-qa-)"
+      - if: always()
+        run: supabase stop --no-backup

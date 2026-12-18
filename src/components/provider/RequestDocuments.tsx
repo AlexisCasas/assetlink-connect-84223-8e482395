@@ -1,12 +1,13 @@
 import {useEffect,useRef,useState} from 'react';
 import RequestExtraction from './RequestExtraction';
+import type {FichaDeadline} from './romaxDocumentProposals';
 import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
 import {gmailConnection,downloadUnscannedDocument} from './GmailConnectionPanel';
 import {dateLabel,type Attachment,type Opportunity} from './romaxRequestList';
 import {canRetain,canDownloadUnscanned,documentStatus,documentFilename,selectionWithinLimit} from './romaxDocuments';
-type Props={organizationId:string;opportunity:Opportunity;attachments:Attachment[];gmailAllowed:boolean;extractionAllowed?:boolean;onChanged:()=>Promise<void>};
-export default function RequestDocuments({organizationId,opportunity,attachments,gmailAllowed,extractionAllowed=false,onChanged}:Props){
+type Props={organizationId:string;opportunity:Opportunity;attachments:Attachment[];gmailAllowed:boolean;extractionAllowed?:boolean;ficha?:FichaDeadline|null;onChanged:()=>Promise<void>};
+export default function RequestDocuments({organizationId,opportunity,attachments,gmailAllowed,extractionAllowed=false,ficha,onChanged}:Props){
  const [selected,setSelected]=useState<string[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[ack,setAck]=useState<string|null>(null);
  const alive=useRef(true),guard=useRef(false);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
@@ -45,7 +46,7 @@ export default function RequestDocuments({organizationId,opportunity,attachments
      {owner&&unscannedQaOnly&&canDownloadUnscanned(a)&&<>{ack===a.id?<div className="space-y-2 rounded bg-muted p-2"><p>Confirmo que deseo descargar este archivo sin escaneo ni validación estructural profunda. Puede contener contenido peligroso. En Office, usa la vista protegida y no habilites contenido activo ni vínculos externos.</p><div className="flex flex-wrap gap-2"><Button size="sm" disabled={busy} onClick={()=>void run('download',a)}>Aceptar riesgo y descargar</Button><Button size="sm" variant="outline" disabled={busy} onClick={()=>setAck(null)}>Cancelar</Button></div></div>:<Button size="sm" variant="outline" disabled={busy} onClick={()=>setAck(a.id)}>Descargar sin escaneo</Button>}</>}
      {a.availability_status==='quarantined'&&!canDownloadUnscanned(a)&&<p className="text-xs text-muted-foreground">En cuarentena. Documento no elegible para descarga en el piloto.</p>}
    </div>)}
-   {extractionAllowed&&<RequestExtraction key={organizationId+':'+opportunity.id} organizationId={organizationId} opportunityId={opportunity.id} attachments={rows} owner={owner}/>}
+   {extractionAllowed&&<RequestExtraction key={organizationId+':'+opportunity.id} organizationId={organizationId} opportunityId={opportunity.id} attachments={rows} owner={owner} ficha={ficha}/>}
    <p role="status" className="text-sm">{busy?'Procesando documentos…':message}</p>
  </section>;
 }
