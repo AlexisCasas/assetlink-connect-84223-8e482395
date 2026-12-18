@@ -28,6 +28,8 @@ test('shows the proposal with its evidence and saves it only when confirmed', as
   expect(screen.getByText('Andina Retail', { selector: 'strong' })).toBeTruthy();
   expect(screen.getByText(/Remitente no verificado/)).toBeTruthy();
   expect(rpc).not.toHaveBeenCalled();
+  expect((screen.getByRole('button', { name: 'Confirmar' }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox', { name: /Verifiqué que la sede propuesta/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
   await waitFor(() => expect(rpc).toHaveBeenCalledTimes(1));
   const [name, args] = rpc.mock.calls[0];
@@ -67,5 +69,13 @@ test('verified automatic association requires no confirmation or write', () => {
     suggested_match: { ...proposal, sender_verified: true, assignment: 'automatic' } });
   expect(screen.getByText('Vinculación automática verificada.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull();
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+test('correction does not preselect an unconfirmed site or contact', () => {
+  show();
+  fireEvent.click(screen.getByRole('button', { name: 'Corregir' }));
+  expect((screen.getByLabelText('Sede') as HTMLSelectElement).value).toBe('');
+  expect((screen.getByLabelText('Contacto') as HTMLSelectElement).value).toBe('');
   expect(rpc).not.toHaveBeenCalled();
 });
