@@ -28,6 +28,8 @@ test('shows the proposal with its evidence and saves it only when confirmed', as
   expect(screen.getByText('Andina Retail', { selector: 'strong' })).toBeTruthy();
   expect(screen.getByText(/Remitente no verificado/)).toBeTruthy();
   expect(rpc).not.toHaveBeenCalled();
+  expect((screen.getByRole('button', { name: 'Confirmar' }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox', { name: /Verifiqué que la sede propuesta/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
   await waitFor(() => expect(rpc).toHaveBeenCalledTimes(1));
   const [name, args] = rpc.mock.calls[0];
@@ -68,4 +70,32 @@ test('verified automatic association requires no confirmation or write', () => {
   expect(screen.getByText('Vinculación automática verificada.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull();
   expect(rpc).not.toHaveBeenCalled();
+});
+
+test('correction does not preselect an unconfirmed site or contact', () => {
+  show();
+  fireEvent.click(screen.getByRole('button', { name: 'Corregir' }));
+  expect((screen.getByLabelText('Sede') as HTMLSelectElement).value).toBe('');
+  expect((screen.getByLabelText('Contacto') as HTMLSelectElement).value).toBe('');
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+test('a saved proposal whose site came only from the contact is flagged', () => {
+  show();
+  expect(screen.getByRole('alert').textContent).toMatch(/se propuso a partir del contacto/);
+});
+
+test('a site named in the request is not flagged', () => {
+  show({ suggested_match: { ...proposal, candidates: [{ client_id: 'c1', evidence: [{ method: 'site_code', value: 'ar-014' }] }] } });
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('changing the proposed site requires a new review', () => {
+  const opportunity = { id: 'o1', status: 'new', match_status: 'suggested', suggested_match: proposal, commercial_client_id: null, commercial_site_id: null, commercial_contact_id: null };
+  const props = { organizationId: 'org', canManageMaster: false, clients, sites, contacts, onSaved: async () => {} };
+  const view = render(<IdentificationPanel {...props} opportunity={opportunity as never} />);
+  fireEvent.click(screen.getByRole('checkbox', { name: /Verifiqué que la sede propuesta/ }));
+  expect((screen.getByRole('button', { name: 'Confirmar' }) as HTMLButtonElement).disabled).toBe(false);
+  view.rerender(<IdentificationPanel {...props} opportunity={{ ...opportunity, suggested_match: { ...proposal, site_id: 's2' } } as never} />);
+  expect((screen.getByRole('button', { name: 'Confirmar' }) as HTMLButtonElement).disabled).toBe(true);
 });

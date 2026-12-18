@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,12 +23,18 @@ export default function IdentificationPanel({ organizationId, opportunity: o, re
   const match = o.suggested_match ?? null;
   const confirmed = o.match_status === 'confirmed';
   const [editing, setEditing] = useState(false);
+  const [siteReviewed, setSiteReviewed] = useState(false);
+  useEffect(() => { setSiteReviewed(false); }, [o.id, match?.site_id, match?.client_id, match?.contact_id]);
   const [links, setLinks] = useState<Links>({ client: '', site: '', contact: '' });
   const [alias, setAlias] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const guard = useRef(false);
   const key = useRef<{ payload: string; id: string } | null>(null);
+
+  // Proposals saved before explicit site evidence may carry the sender contact's site.
+  const siteFromContact = !!match?.site_id && !match.candidates?.some(c => c.client_id === match.client_id
+    && c.evidence.some(e => e.method === 'site_name' || e.method === 'site_code'));
 
   const clientName = (id?: string | null) => clients.find(c => c.id === id)?.business_name ?? 'Sin identificar';
   const siteName = (id?: string | null) => sites.find(s => s.id === id)?.site_name ?? 'Sin identificar';
@@ -78,8 +84,8 @@ export default function IdentificationPanel({ organizationId, opportunity: o, re
   const startCorrection = () => {
     setLinks({
       client: o.commercial_client_id ?? match?.client_id ?? '',
-      site: o.commercial_site_id ?? match?.site_id ?? '',
-      contact: o.commercial_contact_id ?? match?.contact_id ?? '',
+      site: o.commercial_site_id ?? '',
+      contact: o.commercial_contact_id ?? '',
     });
     setMessage(''); setEditing(true);
   };
@@ -96,6 +102,8 @@ export default function IdentificationPanel({ organizationId, opportunity: o, re
       {!confirmed && match?.status === 'proposed' && <div className="space-y-1">
         <p className="break-words">Propuesta: <strong>{clientName(match.client_id)}</strong> · Sede: {siteName(match.site_id)} · Contacto: {contactName(match.contact_id)}</p>
         <p className="text-muted-foreground">Por {methods[match.method ?? ''] ?? 'reglas'}. {match.sender_verified ? 'Remitente autenticado.' : 'Remitente no verificado.'}</p>
+        {siteFromContact && <p role="alert">Esta sede no aparece en el asunto ni en el extracto del pedido: se propuso a partir del contacto. Usa «Corregir» si no la puedes comprobar.</p>}
+        {match.site_id && <label className="flex items-start gap-2"><input type="checkbox" checked={siteReviewed} onChange={e => setSiteReviewed(e.target.checked)} /><span>Verifiqué que la sede propuesta corresponde a este pedido. La sede del contacto puede ser diferente.</span></label>}
       </div>}
       {!confirmed && match?.status === 'ambiguous' && <p>Hay varios clientes posibles. Elige el correcto.</p>}
       {!confirmed && match?.status === 'rejected' && <p>Propuesta rechazada.</p>}
@@ -104,7 +112,7 @@ export default function IdentificationPanel({ organizationId, opportunity: o, re
         {match.candidates.map(c => <li key={c.client_id} className="break-words">{clientName(c.client_id)}: {c.evidence.map(e => `${methods[e.method] ?? e.method} «${e.value}»`).join(', ')}</li>)}
       </ul>}
       <div className="flex flex-wrap gap-2">
-        {!confirmed && match?.status === 'proposed' && <Button size="sm" disabled={busy}
+        {!confirmed && match?.status === 'proposed' && <Button size="sm" disabled={busy || (!!match.site_id && !siteReviewed)}
           onClick={() => void save({ client: match.client_id ?? '', site: match.site_id ?? '', contact: match.contact_id ?? '' })}>Confirmar</Button>}
         <Button size="sm" variant="outline" disabled={busy} onClick={startCorrection}>Corregir</Button>
         {!confirmed && (match?.status === 'proposed' || match?.status === 'ambiguous') && <Button size="sm" variant="outline" disabled={busy}
