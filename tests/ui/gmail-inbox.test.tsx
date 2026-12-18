@@ -6,7 +6,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 const invoke = vi.fn();
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { functions: { invoke: (...args: unknown[]) => invoke(...args) } } }));
 
-import GmailConnectionPanel from '@/components/provider/GmailConnectionPanel';
+import GmailConnectionPanel, { gmailConnection } from '@/components/provider/GmailConnectionPanel';
 
 const candidate = (n: number, category: string, subject: string) => ({
   thread_id: 't-' + n, subject, sender: `remitente${n}@cliente.example`, received_at: '2026-12-10T15:00:00Z', snippet: 'Texto inventado.',
@@ -43,4 +43,14 @@ test('the inbox search and filter stay usable on a phone and dates read DD/MM/AA
   fireEvent.change(search, { target: { value: 'seguimiento' } });
   expect(screen.getByText('Seguimiento inventado')).toBeTruthy();
   expect(screen.queryByText('Pedido inventado')).toBeNull();
+});
+
+test('reread 403 is distinguishable without exposing server response', async () => {
+  invoke.mockResolvedValueOnce({ data: null, error: { context: new Response('sensitive upstream detail', { status: 403 }) } });
+  await expect(gmailConnection('org-1', 'enrichment_preview', { opportunity_id: 'synthetic' })).rejects.toThrow('GMAIL_REREAD_FORBIDDEN');
+});
+
+test('other Gmail errors remain generic', async () => {
+  invoke.mockResolvedValueOnce({ data: null, error: { context: new Response('detail', { status: 503 }) } });
+  await expect(gmailConnection('org-1', 'enrichment_preview')).rejects.toThrow('No se pudo completar la operación');
 });
