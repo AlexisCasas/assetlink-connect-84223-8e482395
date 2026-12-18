@@ -14,7 +14,9 @@ La relectura de Gmail y el piloto de creación automática no se tocan.
 - Solicitudes, revisiones, clientes, sedes, contactos y contactos por sede: recuento y huella idénticos antes y después.
 - Fusión con commit de merge por git `4303058f954cb266deac470c32a8f7f305eb4695` (GitHub marca el PR como fusionado; quedó etiquetado como borrador).
 - Producción: `dpl_7yK4Lg7mAwxkavSg4VV9kPBKvr8L`, READY, `one-facility.vercel.app`. Anterior: `dpl_9p6dxHwVYNxtAQp8ajXr955Mc29z`.
-- Humo sin sesión: correcto. **Pendiente:** revisión con sesión iniciada y la sincronización posterior a la migración.
+- Humo sin sesión: correcto.
+- Con sesión de owner (solo lectura): la propuesta antigua con sede heredada muestra el aviso, Confirmar deshabilitado y sin errores de consola; solicitudes y revisiones sin cambios.
+- **Pendiente:** la sincronización posterior a la migración (15:30 UTC).
 - Sin rollback.
 
 Las secciones siguientes describen el estado previo a publicar.
