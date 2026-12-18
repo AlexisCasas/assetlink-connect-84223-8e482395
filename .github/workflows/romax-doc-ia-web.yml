@@ -1,0 +1,35 @@
+name: ROMAX DOC-IA web QA
+# Synthetic tests only. No Cloud, secrets or deployment.
+on:
+  pull_request:
+    paths:
+      - "src/components/provider/**"
+      - "tests/romax-document-*.test.ts"
+      - ".github/workflows/romax-doc-ia-web.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: TypeScript no new diagnostics
+        run: |
+          set -uo pipefail
+          npx tsc --noEmit -p tsconfig.app.json --pretty false > /tmp/tsc.log 2>&1 || true
+          cat /tmp/tsc.log
+          # The only tolerated errors are the three that already exist in Index.tsx.
+          ! grep "error TS" /tmp/tsc.log | grep -v "^src/pages/Index.tsx("
+          test "$(grep -c 'error TS' /tmp/tsc.log)" -le 3
+      - run: node --experimental-strip-types --test tests/romax-document-*.test.ts
+      - run: npx eslint src/components/provider/romaxDocument*.ts src/components/provider/Document*.tsx src/components/provider/RequestExtraction.tsx src/components/provider/RequestDocuments.tsx
+      - run: VITE_ROMAX_EXTRACTION_REVIEW_ENABLED=true npm run build
