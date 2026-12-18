@@ -133,7 +133,7 @@ def normalize(s):
 
 HEADERS={
  "code":{"codigo","item","nro","n°","nº","partida","cod."},
- "description":{"descripcion","descripcion de partida","descripcion del trabajo","actividad","trabajo","servicio","concepto"},
+ "description":{"descripcion","descripcion de partida","descripcion del trabajo","descripcion del material","descripcion de equipos de apoyo","actividad","trabajo","servicio","concepto"},
  "quantity":{"cantidad","metrado","cant.","cant","qty"},
  "unit":{"unidad","und","u.m.","um","unid."},
  "spec":{"especificacion","especificaciones","detalle tecnico","observaciones tecnicas"},
