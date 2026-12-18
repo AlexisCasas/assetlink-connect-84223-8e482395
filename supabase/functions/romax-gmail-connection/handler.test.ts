@@ -235,6 +235,8 @@ Deno.test('enrichment: directed old thread, owner only, no write or technical ID
  assert(f.threadReads===reads+1&&f.rpcCalls===0&&JSON.stringify(f.row)===before);
  assert(!JSON.stringify(response.body).includes('thread1')&&!JSON.stringify(response.body).includes('msgthread1'));
  assert((await f.call('save_enrichment',{confirmed:true,opportunity_id:id,request_id:id,expected_revision:0,snapshot:{},proof:response.body.enrichment.proof},'owner2')).code===409);
+ assert((await f.call('status')).body.enrichment_enabled===true);
+ assert((await fixture().call('status')).body.enrichment_enabled===false);
  const disabled=await fixture().call('enrichment_preview',{opportunity_id:id});
  assert(disabled.code===403&&disabled.body.error==='Enriquecimiento Gmail no habilitado');
 });
