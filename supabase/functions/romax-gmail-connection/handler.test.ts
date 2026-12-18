@@ -225,7 +225,9 @@ Deno.test('enrichment: directed old thread, owner only, no write or technical ID
  assert((await f.call('enrichment_preview',{opportunity_id:id})).code===409);
  const start=await f.call('start');assert((await f.call('complete',{state:start.body.state,code:'code'})).code===200);
  const before=JSON.stringify(f.row),reads=f.threadReads;
- assert((await f.call('enrichment_preview',{opportunity_id:id},'outsider')).code===403);
+ const outsider=await f.call('enrichment_preview',{opportunity_id:id},'outsider');
+ // The browser tells the two 403 causes apart by these fixed messages.
+ assert(outsider.code===403&&outsider.body.error==='Acceso restringido');
  assert((await f.call('enrichment_preview',{opportunity_id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'})).code===404);
  assert(f.threadReads===reads);
  const response=await f.call('enrichment_preview',{opportunity_id:id,thread_id:'attacker'});
@@ -233,7 +235,8 @@ Deno.test('enrichment: directed old thread, owner only, no write or technical ID
  assert(f.threadReads===reads+1&&f.rpcCalls===0&&JSON.stringify(f.row)===before);
  assert(!JSON.stringify(response.body).includes('thread1')&&!JSON.stringify(response.body).includes('msgthread1'));
  assert((await f.call('save_enrichment',{confirmed:true,opportunity_id:id,request_id:id,expected_revision:0,snapshot:{},proof:response.body.enrichment.proof},'owner2')).code===409);
- assert((await fixture().call('enrichment_preview',{opportunity_id:id})).code===403);
+ const disabled=await fixture().call('enrichment_preview',{opportunity_id:id});
+ assert(disabled.code===403&&disabled.body.error==='Enriquecimiento Gmail no habilitado');
 });
 
 Deno.test('SEC12: confirmed Edge save, lost-response recovery after expiry/disconnect, changed payload and actor denied',async()=>{
