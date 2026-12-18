@@ -8,7 +8,6 @@ import json
 import os
 import pwd
 import secrets
-import shutil
 import signal
 import subprocess
 import sys
@@ -22,9 +21,13 @@ from romax_attachment_joint_e2e import EICAR, SERVICE, company, document, job_fo
 
 APP = "/opt/romax/app"
 LISTED = "/opt/romax/allowed_hashes"
-SOCKET = "/run/romax/scanner.sock"
-SCAN_USER, WORK_USER = "clamav", "romax-work"
+SOCKET = "/run/romax/scan/scanner.sock"
+BOX = "/run/romax/box/box.sock"
+SCAN_USER, WORK_USER, BOX_USER = "romax-scan", "romax-work", "romax-box"
+AV_GROUP = "romax-av"
+EXTRA = {SCAN_USER: (AV_GROUP, "romax-link"), WORK_USER: ("romax-link",), BOX_USER: ("romax-link", "docker")}
 PASSWORDS = {"romax_issuer_login": secrets.token_hex(24), "romax_worker_login": secrets.token_hex(24)}
+READER = {"email": "reader-%s@example.test" % secrets.token_hex(6), "password": secrets.token_hex(24)}
 items = []
 
 
@@ -33,42 +36,74 @@ def uid(name):
 
 
 def groups(user):
-    link = grp.getgrnam(WORK_USER).gr_gid
-    extra = [link] + ([grp.getgrnam("docker").gr_gid] if user == WORK_USER else [])
-    return {"user": user, "group": user, "extra_groups": extra}
+    return {"user": user, "group": user, "extra_groups": [grp.getgrnam(g).gr_gid for g in EXTRA[user]]}
 
 
 def base_env(**more):
     env = {"PATH": os.environ["PATH"], "HOME": "/tmp", "PYTHONDONTWRITEBYTECODE": "1",
-           "ROMAX_ATTACHMENTS_ENABLED": "true", "ROMAX_ENVIRONMENT": "test", "ROMAX_TEST_PROJECT_REF": "local",
-           "ROMAX_DB_HOST": "127.0.0.1", "ROMAX_DB_PORT": "54322", "ROMAX_DB_NAME": "postgres",
-           "ROMAX_ALLOWED_HASHES_FILE": LISTED, "ROMAX_SCANNER_SOCKET": SOCKET}
+           "ROMAX_ATTACHMENTS_ENABLED": "true"}
     env.update(more)
     return {k: v for k, v in env.items() if v is not None}
+
+
+def data_env(**more):
+    return base_env(ROMAX_ENVIRONMENT="test", ROMAX_TEST_PROJECT_REF="local", ROMAX_DB_HOST="127.0.0.1",
+                    ROMAX_DB_PORT="54322", ROMAX_DB_NAME="postgres", ROMAX_ALLOWED_HASHES_FILE=LISTED,
+                    ROMAX_SCANNER_SOCKET=SOCKET, **more)
 
 
 def scanner_env(**more):
-    return base_env(ROMAX_SCANNER_DB_USER="romax_issuer_login",
+    return data_env(ROMAX_SCANNER_DB_USER="romax_issuer_login",
                     ROMAX_SCANNER_DB_PASSWORD=PASSWORDS["romax_issuer_login"],
                     ROMAX_CLAMD_SOCKET=joint.SOCKET, ROMAX_CLAMD_UID=str(joint.CLAMD_UID),
+                    ROMAX_CLAMD_GID=str(grp.getgrnam(AV_GROUP).gr_gid),
                     ROMAX_WORKER_UID=str(uid(WORK_USER)), **more)
 
 
-def worker_env(images=None, **more):
-    env = base_env(ROMAX_WORKER_DB_USER="romax_worker_login",
+def worker_env(**more):
+    env = data_env(ROMAX_WORKER_DB_USER="romax_worker_login",
                    ROMAX_WORKER_DB_PASSWORD=PASSWORDS["romax_worker_login"],
-                   ROMAX_STORAGE_URL=joint.API, ROMAX_STORAGE_KEY=SERVICE, ROMAX_SCANNER_UID=str(uid(SCAN_USER)))
-    for kind, mime in (("TXT", joint.TXT), ("DOCX", joint.DOCX), ("PDF", joint.PDF), ("XLSX", joint.XLSX)):
-        env["ROMAX_READER_IMAGE_" + kind] = (images or joint.IMAGES)[mime]
+                   ROMAX_STORAGE_URL=joint.API, ROMAX_STORAGE_ANON_KEY=joint.ANON,
+                   ROMAX_READER_EMAIL=READER["email"], ROMAX_READER_PASSWORD=READER["password"],
+                   ROMAX_SCANNER_UID=str(uid(SCAN_USER)), ROMAX_BOX_SOCKET=BOX, ROMAX_BOX_UID=str(uid(BOX_USER)))
     env.update(more)
     return {k: v for k, v in env.items() if v is not None}
 
 
-def start_scanner():
-    process = subprocess.Popen([sys.executable, APP + "/scanner_service.py"], env=scanner_env(),
-                               stdout=subprocess.PIPE, text=True, cwd=APP, **groups(SCAN_USER))
-    assert "ready" in process.stdout.readline(), "scanner did not start"
+def box_env(images=None, **more):
+    env = base_env(ROMAX_BOX_SOCKET=BOX, ROMAX_WORKER_UID=str(uid(WORK_USER)))
+    for kind, mime in (("TXT", joint.TXT), ("DOCX", joint.DOCX), ("PDF", joint.PDF), ("XLSX", joint.XLSX)):
+        env["ROMAX_READER_IMAGE_" + kind] = (images or joint.IMAGES)[mime]
+    env.update(more)
+    return env
+
+
+def start(script, env, user):
+    process = subprocess.Popen([sys.executable, "%s/%s" % (APP, script)], env=env, stdout=subprocess.PIPE,
+                               text=True, cwd=APP, **groups(user))
+    assert "ready" in process.stdout.readline(), script + " did not start"
     return process
+
+
+def start_scanner():
+    return start("scanner_service.py", scanner_env(), SCAN_USER)
+
+
+def start_box(txt_image=None):
+    images = dict(joint.IMAGES, **{joint.TXT: txt_image}) if txt_image else None
+    return start("box_service.py", box_env(images), BOX_USER)
+
+
+def containers():
+    return subprocess.run(["docker", "ps", "-aq", "--filter", "label=romax.reader=1"], capture_output=True,
+                          text=True, check=True).stdout.split()
+
+
+def wait_until(condition, seconds, what):
+    end = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < end, "timed out waiting for " + what
+        time.sleep(0.5)
 
 
 def stop(process):
@@ -158,7 +193,9 @@ def guard():
         for key in (k for k, v in changes.items() if v is None):
             env.pop(key)
         refused("worker_service.py", env, WORK_USER, message)
-    refused("scanner_service.py", scanner_env(ROMAX_STORAGE_KEY=SERVICE), SCAN_USER, "storage key")
+    refused("scanner_service.py", scanner_env(ROMAX_STORAGE_ANON_KEY=joint.ANON), SCAN_USER, "storage credential")
+    refused("worker_service.py", worker_env(ROMAX_STORAGE_ANON_KEY=SERVICE), WORK_USER, "administrator key")
+    refused("box_service.py", box_env(ROMAX_WORKER_DB_PASSWORD="x"), BOX_USER, "must not hold credentials")
     refused("worker_service.py", worker_env(), WORK_USER, "not marked")
     refused("scanner_service.py", scanner_env(), SCAN_USER, "not marked")
     print("PASS guard: disabled, production, another project, wrong identity and unmarked database never start")
@@ -252,11 +289,19 @@ def failures(a, scanner):
     print("PASS antivirus not answering: nothing certified or read; recovers")
 
     item, scope = add(a, text("sin-almacen"))
-    assert work(worker_env(ROMAX_STORAGE_URL="http://127.0.0.1:9"))[0]["stored"] is False
+    psql("REVOKE SELECT ON storage.objects FROM romax_reader;")
+    try:
+        assert work()[0]["stored"] is False
+        untouched(item, scope)
+    finally:
+        psql("GRANT SELECT ON storage.objects TO romax_reader;")
+    offline = start_worker(worker_env(ROMAX_STORAGE_URL="http://127.0.0.1:9"))
+    offline.communicate(timeout=120)
+    assert offline.returncode == 69
     untouched(item, scope)
     work()
     assert done(scope)
-    print("PASS storage unreachable: nothing read; recovers")
+    print("PASS storage refusing or unreachable: nothing read; recovers")
 
     virus, virus_scope = add(a, EICAR)
     item, scope = add(a, text("sin-lista"), allow=False)
@@ -274,46 +319,158 @@ def failures(a, scanner):
     return scanner
 
 
-def retries(a, broken, sleeping):
-    with_image = lambda image: worker_env(dict(joint.IMAGES, **{joint.TXT: image}))
+def retries(a, broken, sleeping, box):
+    def restart(image=None):
+        nonlocal box
+        stop(box)
+        box = start_box(image)
+
     item, scope = add(a, text("reintento"))
-    work(with_image(broken))
+    restart(broken)
+    work()
     untouched(item, scope, "queued:worker_error")
     assert job(scope, "attempts") == "1"
+    restart()
     work()
     assert done(scope) and job(scope, "attempts") == "2"
     print("PASS a failed read is retried and saved once")
 
     item, scope = add(a, text("agotado"))
+    restart(broken)
     for _ in range(3):
-        work(with_image(broken))
+        work()
     untouched(item, scope, "failed:worker_error")
     assert job(scope, "attempts") == "3" and not work()
     print("PASS three failed reads close the job with nothing saved")
 
     item, scope = add(a, text("corte"))
-    victim = start_worker(with_image(sleeping))
-    for _ in range(120):
-        if job(scope, "status") == "running":
-            break
-        time.sleep(0.5)
-    assert job(scope, "status") == "running"
-    time.sleep(2)
+    restart(sleeping)
+    victim = start_worker()
+    wait_until(lambda: job(scope, "status") == "running" and containers(), 60, "the read to start")
     victim.kill()
     victim.communicate(timeout=30)
-    left = subprocess.run(["docker", "ps", "-aq", "--filter", "name=romax-qa-"], capture_output=True, text=True)
-    assert not work(), "a live lease was taken over"
+    token = sign_in()
+    psql("UPDATE romax_runtime_private.read_grants SET expires_at=clock_timestamp() WHERE job_id=:'job';",
+         job=scope.job)
+    assert fetch(token, item)[0] == 200, "the live lease should allow the file"
     psql("UPDATE romax_extract_private.jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE id=:'job';",
          job=scope.job)
+    assert fetch(token, item)[0] != 200, "an expired lease must close the file"
+    wait_until(lambda: not containers(), 90, "the launcher to remove the container")
+    restart()
     work()
     assert done(scope) and job(scope, "attempts") == "2"
-    for container in left.stdout.split():
-        subprocess.run(["docker", "rm", "-f", container], check=True, capture_output=True)
-    print("PASS worker killed while reading: taken over after the lease, saved once (%d container left behind)"
-          % len(left.stdout.split()))
+    print("PASS reader killed: its container is removed, the file closes with the lease, saved once later")
+
+    item, scope = add(a, text("lanzador"))
+    restart(sleeping)
+    second = subprocess.run([sys.executable, APP + "/box_service.py"], env=box_env(), capture_output=True,
+                            text=True, timeout=60, cwd=APP, **groups(BOX_USER))
+    assert second.returncode == 69, (second.returncode, second.stderr)
+    other = subprocess.run(["docker", "create", "--name", "unrelated-qa", sleeping], capture_output=True,
+                           text=True, check=True).stdout.strip()
+    worker = start_worker()
+    wait_until(containers, 60, "the read to start")
+    box.kill()
+    box.wait(timeout=30)
+    finish(worker)
+    untouched(item, scope, "queued:worker_error")
+    assert containers(), "the killed launcher should have left its container"
+    box = start_box()
+    assert not containers()
+    subprocess.run(["docker", "inspect", other], check=True, capture_output=True)
+    subprocess.run(["docker", "rm", "-f", other], check=True, capture_output=True)
+    work()
+    assert done(scope)
+    print("PASS launcher killed: the next one removes only its own leftovers and the job finishes")
+    return box
 
 
-def permissions(scanner):
+# --- the reading user's access -------------------------------------------------
+
+def sign_in():
+    status, raw = joint.http("POST", "/auth/v1/token?grant_type=password", joint.ANON,
+                             body=json.dumps(READER).encode())
+    assert status == 200, (status, raw)
+    return json.loads(raw)["access_token"]
+
+
+def fetch(token, item):
+    return joint.http("GET", "/storage/v1/object/%s/%s" % (joint.BUCKET, item["path"]), joint.ANON, token)
+
+
+def reader_access(a, b):
+    item_a, scope_a = add(a, text("acceso-a"))
+    item_b, scope_b = add(b, text("acceso-b"))
+    item_c, scope_c = add(a, text("acceso-c"))
+    token = sign_in()
+    url = "postgresql://romax_worker_login:%s@127.0.0.1:54322/postgres" % PASSWORDS["romax_worker_login"]
+
+    def open_read(scope, ok=True, org=None):
+        return psql("SELECT public.romax_read_open(:'org',:'op',:'job');", ok, db=url,
+                    org=org or scope.org, op=scope.opportunity, job=scope.job)
+
+    def denied(*wanted):
+        for item in wanted:
+            status, raw = fetch(token, item)
+            assert status in (400, 401, 403, 404) and item["data"] not in raw, (status, raw[:200])
+
+    denied(item_a, item_b)
+    assert "Access denied" in open_read(scope_b, False, org=a["org"])
+    open_read(scope_a)
+    assert fetch(token, item_a) == (200, item_a["data"])
+    denied(item_b, item_c)
+    open_read(scope_b)
+    assert "Worker concurrency limit" in open_read(scope_c, False)
+    print("PASS reading user: only the opened files, at most two, never across organizations")
+
+    target = "/storage/v1/object/%s/%s" % (joint.BUCKET, item_a["path"])
+    for method, path in (("PUT", target), ("POST", target + "-nuevo"), ("DELETE", target)):
+        status, raw = joint.http(method, path, joint.ANON, token, body=b"x" if method != "DELETE" else None,
+                                 content="application/octet-stream")
+        assert status >= 400, (method, status, raw)
+    assert fetch(token, item_a) == (200, item_a["data"])
+    for name, args in (("romax_read_open", {"p_org": scope_c.org, "p_op": scope_c.opportunity, "p_job": scope_c.job}),
+                       ("romax_extract_pending", {"p_limit": 1}), ("romax_runtime_marker", {})):
+        status, body = rpc(name, args, joint.ANON, token)
+        assert status >= 400, (name, status, body)
+    status, raw = joint.http("GET", "/rest/v1/romax_opportunities?select=id", joint.ANON, token)
+    assert status >= 400 or json.loads(raw) == [], (status, raw[:200])
+    print("PASS reading user: cannot write, delete, call functions or see business rows")
+
+    for account in (joint.ANON, a["owner"]["token"]):
+        status, raw = fetch(account, item_a)
+        assert status >= 400, (status, raw[:200])
+    psql("UPDATE romax_runtime_private.read_grants SET expires_at=clock_timestamp() WHERE job_id=:'job';",
+         job=scope_a.job)
+    denied(item_a)
+    psql("UPDATE romax_extract_private.reading_switch SET enabled=false WHERE organization_id=:'org';", org=b["org"])
+    denied(item_b)
+    assert "Access denied" in open_read(scope_b, False)
+    psql("UPDATE romax_extract_private.reading_switch SET enabled=true WHERE organization_id=:'org';", org=b["org"])
+    finished = items[0]
+    denied(finished[0])
+    assert "Access denied" in open_read(finished[1], False)
+    print("PASS reading user: access ends when it expires, is switched off or the job is finished")
+
+    for who, scope in ((a, scope_a), (b, scope_b), (a, scope_c)):
+        cancel(who, scope)
+
+    listed_grants = psql(
+        "SELECT coalesce(string_agg(n.nspname||'.'||c.relname,' | ' ORDER BY 1),'none') FROM pg_class c "
+        "JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind IN ('r','v','m') "
+        "AND n.nspname NOT IN ('pg_catalog','information_schema') "
+        "AND has_schema_privilege('romax_reader',n.oid,'USAGE') AND has_table_privilege('romax_reader',c.oid,'SELECT');")
+    functions = psql(
+        "SELECT coalesce(string_agg(p.oid::regprocedure::text,' | ' ORDER BY 1),'none') FROM pg_proc p "
+        "JOIN pg_namespace n ON n.oid=p.pronamespace WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog') "
+        "AND has_schema_privilege('romax_reader',n.oid,'USAGE') "
+        "AND has_function_privilege('romax_reader',p.oid,'EXECUTE');")
+    print("REPORT tables the reading role may select: %s" % listed_grants)
+    print("REPORT definer functions the reading role may run: %s" % functions)
+
+
+def permissions(processes):
     def login(user, sql):
         url = "postgresql://%s:%s@127.0.0.1:54322/postgres" % (user, PASSWORDS[user])
         return psql(sql, False, db=url, x=str(uuid.uuid4()))
@@ -345,16 +502,21 @@ def permissions(scanner):
                      "AND has_function_privilege(p.oid,'EXECUTE');", db=url)
         print("REPORT definer functions in public open to %s: %s" % (user, extra))
 
+    scanner, box = processes
+
     def can(user, code):
         return subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=30,
                               env={"PATH": os.environ["PATH"], "HOME": "/tmp"}, **groups(user)).returncode == 0
 
     clamd = "import socket;socket.socket(socket.AF_UNIX).connect(%r)" % joint.SOCKET
-    environ = "open('/proc/%d/environ','rb').read()" % scanner.pid
+    secrets_of = lambda process: "open('/proc/%d/environ','rb').read()" % process.pid
     docker = "import subprocess,sys;sys.exit(subprocess.run(['docker','ps']).returncode)"
-    assert not can(WORK_USER, clamd) and not can(WORK_USER, environ) and not can(SCAN_USER, docker)
-    assert can(SCAN_USER, clamd) and can(WORK_USER, docker)
-    print("PASS operating system: the worker reaches neither ClamAV nor the scanner's secrets; the scanner has no Docker")
+    assert not can(WORK_USER, docker) and not can(WORK_USER, clamd)
+    assert not can(WORK_USER, secrets_of(scanner)) and not can(WORK_USER, secrets_of(box))
+    assert not can(SCAN_USER, docker) and not can(BOX_USER, clamd) and not can(BOX_USER, secrets_of(scanner))
+    assert can(SCAN_USER, clamd) and can(BOX_USER, docker)
+    assert os.stat(joint.SOCKET).st_uid != uid(SCAN_USER)
+    print("PASS operating system: the reader has no Docker or ClamAV; scanner and ClamAV are different users")
 
 
 def main():
@@ -373,6 +535,9 @@ def main():
 
     for user, role in (("romax_issuer_login", "romax_scanner"), ("romax_worker_login", "romax_worker")):
         psql("CREATE ROLE %s LOGIN PASSWORD '%s'; GRANT %s TO %s;" % (user, PASSWORDS[user], role, user))
+    status, raw = joint.http("POST", "/auth/v1/admin/users", SERVICE, body=json.dumps(
+        dict(READER, email_confirm=True, role="romax_reader")).encode())
+    assert status == 200, (status, raw)
     guard()  # before the marker exists
     psql("INSERT INTO romax_runtime_private.test_marker(project_ref) VALUES ('local');")
     a = company("A", person("svc-a"))
@@ -380,16 +545,28 @@ def main():
     off = company("off", a["owner"])
     for who in (a, b):
         psql("INSERT INTO romax_extract_private.reading_switch VALUES (:'org',true);", org=who["org"])
+    ordinary = {"email": "ordinary-%s@example.test" % secrets.token_hex(6), "password": secrets.token_hex(24)}
+    status, raw = joint.http("POST", "/auth/v1/admin/users", SERVICE,
+                             body=json.dumps(dict(ordinary, email_confirm=True)).encode())
+    assert status == 200, (status, raw)
+    wrong = start_worker(worker_env(ROMAX_READER_EMAIL=ordinary["email"],
+                                    ROMAX_READER_PASSWORD=ordinary["password"]))
+    _, errors = wrong.communicate(timeout=60)
+    assert wrong.returncode == 78 and "role romax_reader" in errors, (wrong.returncode, errors)
+    print("PASS identity: an ordinary user cannot be used as the reading user")
+    box = start_box()
     scanner = start_scanner()
     try:
         happy(a, b, off)
+        reader_access(a, b)
         several(a, b)
         duplicates(a)
         scanner = failures(a, scanner)
-        retries(a, images["broken"], images["sleeping"])
-        permissions(scanner)
+        box = retries(a, images["broken"], images["sleeping"], box)
+        permissions((scanner, box))
     finally:
         stop(scanner)
+        stop(box)
     print("ROMAX_ATTACHMENT_SERVICES_E2E=PASS")
 
 

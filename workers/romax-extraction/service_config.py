@@ -52,7 +52,10 @@ def _no_production(env):
     for name, value in env.items():
         if not name.startswith("ROMAX_"):
             continue
-        ref = _claims(value).get("ref", "")
+        claims = _claims(value)
+        ref = claims.get("ref", "")
+        if claims.get("role") == "service_role" or value.startswith("sb_secret_"):
+            raise ConfigError("an administrator key is not accepted: " + name)
         if any(p in value.lower() or p == ref for p in PRODUCTION_REFS):
             raise ConfigError("production reference in " + name)
 
@@ -92,7 +95,10 @@ def load(env, role):
 
 
 def storage_settings(env, ref):
-    url, key = required(env, "ROMAX_STORAGE_URL"), required(env, "ROMAX_STORAGE_KEY")
+    """The public project key plus the reading user's own password. Never an admin key."""
+    url, public = required(env, "ROMAX_STORAGE_URL"), required(env, "ROMAX_STORAGE_ANON_KEY")
+    if env.get("ROMAX_STORAGE_KEY"):
+        raise ConfigError("the reading service no longer takes a storage key")
     parts = urlsplit(url)
     if parts.path or parts.query or parts.fragment or parts.username or parts.password:
         raise ConfigError("the storage URL must be a bare origin")
@@ -101,10 +107,12 @@ def storage_settings(env, ref):
             raise ConfigError("a local environment uses loopback storage")
     elif url != "https://%s.supabase.co" % ref:
         raise ConfigError("the storage does not belong to the test project")
-    claimed = _claims(key).get("ref")
-    if claimed and ref != "local" and claimed != ref:
+    claims = _claims(public)
+    if claims.get("role", "anon") != "anon":
+        raise ConfigError("the storage key must be the public key")
+    if claims.get("ref") and ref != "local" and claims["ref"] != ref:
         raise ConfigError("the storage key belongs to another project")
-    return url, key
+    return url, public, required(env, "ROMAX_READER_EMAIL"), required(env, "ROMAX_READER_PASSWORD")
 
 
 def allowed_hashes(path):

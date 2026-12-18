@@ -40,9 +40,11 @@ def _receive(sock):
     raise ScanFailure("scanner_protocol")
 
 
-def _connect(path, service_uid, timeout):
+def _connect(path, service_uid, timeout, service_gid=None):
     info = os.lstat(path)
-    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != service_uid or info.st_mode & 0o077:
+    # Group access is allowed only for the one group the supervisor names; never for others.
+    shared = service_gid is not None and info.st_gid == service_gid
+    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != service_uid or info.st_mode & (0o007 if shared else 0o077):
         raise ScanFailure("scanner_untrusted")
     conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     conn.settimeout(timeout)
@@ -57,7 +59,7 @@ def _connect(path, service_uid, timeout):
         raise
 
 
-def scan(data, expected_sha256, *, socket_path, service_uid, now=None, timeout=30):
+def scan(data, expected_sha256, *, socket_path, service_uid, service_gid=None, now=None, timeout=30):
     if not isinstance(data, bytes) or not 1 <= len(data) <= MAX_FILE:
         raise ScanFailure("invalid_size")
     if not isinstance(expected_sha256, str) or not DIGEST.fullmatch(expected_sha256):
@@ -70,7 +72,7 @@ def scan(data, expected_sha256, *, socket_path, service_uid, now=None, timeout=3
     if now.tzinfo is None:
         raise ScanFailure("scanner_untrusted")
     try:
-        with _connect(socket_path, service_uid, timeout) as conn:
+        with _connect(socket_path, service_uid, timeout, service_gid) as conn:
             conn.sendall(b"zVERSION\x00")
             version = _receive(conn)
         match = VERSION.fullmatch(version)
@@ -83,7 +85,7 @@ def scan(data, expected_sha256, *, socket_path, service_uid, now=None, timeout=3
         age = now - published
         if age > MAX_DB_AGE or age < -MAX_FUTURE:
             raise ScanFailure("scanner_stale")
-        with _connect(socket_path, service_uid, timeout) as conn:
+        with _connect(socket_path, service_uid, timeout, service_gid) as conn:
             conn.sendall(b"zINSTREAM\x00")
             for offset in range(0, len(data), 65536):
                 chunk = data[offset:offset + 65536]

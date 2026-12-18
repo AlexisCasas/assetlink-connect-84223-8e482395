@@ -24,13 +24,14 @@ def env(**changes):
             "ROMAX_DB_HOST": "db.%s.supabase.co" % TEST, "ROMAX_DB_PORT": "5432", "ROMAX_DB_NAME": "postgres",
             "ROMAX_DB_SSLROOTCERT": "/etc/romax/ca.crt", "ROMAX_WORKER_DB_USER": "w",
             "ROMAX_WORKER_DB_PASSWORD": "synthetic", "ROMAX_ALLOWED_HASHES_FILE": "/etc/romax/allowed",
-            "ROMAX_STORAGE_URL": "https://%s.supabase.co" % TEST, "ROMAX_STORAGE_KEY": "synthetic"}
+            "ROMAX_STORAGE_URL": "https://%s.supabase.co" % TEST, "ROMAX_STORAGE_ANON_KEY": "synthetic",
+            "ROMAX_READER_EMAIL": "reader@example.test", "ROMAX_READER_PASSWORD": "synthetic"}
     base.update(changes)
     return {k: v for k, v in base.items() if v is not None}
 
 
-def jwt(ref):
-    body = base64.urlsafe_b64encode(json.dumps({"ref": ref}).encode()).decode().rstrip("=")
+def jwt(ref, role="anon"):
+    body = base64.urlsafe_b64encode(json.dumps({"ref": ref, "role": role}).encode()).decode().rstrip("=")
     return "header.%s.signature" % body
 
 
@@ -49,7 +50,8 @@ class Guard(unittest.TestCase):
 
     def test_off_by_default_and_incomplete(self):
         for name in ("ROMAX_ATTACHMENTS_ENABLED", "ROMAX_ENVIRONMENT", "ROMAX_TEST_PROJECT_REF", "ROMAX_DB_HOST",
-                     "ROMAX_WORKER_DB_PASSWORD", "ROMAX_DB_SSLROOTCERT", "ROMAX_STORAGE_KEY"):
+                     "ROMAX_WORKER_DB_PASSWORD", "ROMAX_DB_SSLROOTCERT", "ROMAX_STORAGE_ANON_KEY",
+                     "ROMAX_READER_PASSWORD"):
             with self.subTest(name=name):
                 self.rejected(**{name: None})
 
@@ -58,7 +60,7 @@ class Guard(unittest.TestCase):
                         {"ROMAX_DB_HOST": "db.%s.supabase.co" % PROD},
                         {"ROMAX_WORKER_DB_USER": "w." + PROD},
                         {"ROMAX_STORAGE_URL": "https://%s.supabase.co" % PROD},
-                        {"ROMAX_STORAGE_KEY": jwt(PROD)}):
+                        {"ROMAX_STORAGE_ANON_KEY": jwt(PROD)}):
             with self.subTest(changes=sorted(changes)):
                 self.rejected(**changes)
 
@@ -69,7 +71,10 @@ class Guard(unittest.TestCase):
                         {"ROMAX_DB_HOST": "127.0.0.1"},
                         {"ROMAX_STORAGE_URL": "https://%s.supabase.co.example.test" % TEST},
                         {"ROMAX_STORAGE_URL": "https://user@%s.supabase.co" % TEST},
-                        {"ROMAX_STORAGE_KEY": jwt(other)},
+                        {"ROMAX_STORAGE_ANON_KEY": jwt(other)},
+                        {"ROMAX_STORAGE_ANON_KEY": jwt(TEST, "service_role")},
+                        {"ROMAX_STORAGE_ANON_KEY": "sb_secret_synthetic"},
+                        {"ROMAX_STORAGE_KEY": "synthetic"},
                         {"ROMAX_ENVIRONMENT": "production"},
                         {"ROMAX_SCANNER_DB_PASSWORD": "synthetic"}):
             with self.subTest(changes=changes):
@@ -167,13 +172,16 @@ class ScannerRequests(unittest.TestCase):
 
 
 class Dispatching(unittest.TestCase):
-    def test_a_job_that_cannot_finish_waits_before_the_next_try(self):
-        now = [0]
+    def test_a_job_that_cannot_finish_waits_and_closes_its_file(self):
+        now, closed = [0], []
         item = {k: str(uuid.uuid4()) for k in ("org", "op", "doc", "job")}
 
         class Queue:
             def pending(self, limit):
                 return [item]
+
+            def close_read(self, scope):
+                closed.append(scope.job)
 
         class Issuer:
             def source(self, scope):
@@ -186,20 +194,7 @@ class Dispatching(unittest.TestCase):
         self.assertEqual(dispatcher.once(), [])
         now[0] = 1000
         self.assertEqual(len(dispatcher.once()), 1)
-
-    def test_only_old_containers_are_removed(self):
-        now = dt.datetime(2026, 1, 1, 12, tzinfo=dt.timezone.utc)
-        removed = []
-
-        def run(args, **kwargs):
-            if args[1] == "ps":
-                return subprocess.CompletedProcess(args, 0, "old young", "")
-            if args[1] == "inspect":
-                stamp = "2026-01-01T11:00:00.5Z" if args[-1] == "old" else "2026-01-01T11:59:30Z"
-                return subprocess.CompletedProcess(args, 0, stamp, "")
-            removed.append(args[-1])
-        worker_service.remove_orphans(run=run, now=now)
-        self.assertEqual(removed, ["old"])
+        self.assertEqual(closed, [item["job"]] * 2)
 
 
 if __name__ == "__main__":

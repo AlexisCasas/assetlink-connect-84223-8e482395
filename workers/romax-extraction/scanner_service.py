@@ -121,13 +121,14 @@ def serve(issuer, path, worker_uid):
 
 def build(env):
     settings = service_config.load(env, "scanner")
-    if env.get("ROMAX_STORAGE_KEY"):
-        raise ConfigError("the scanner service must not hold a storage key")
+    if any(env.get(n) for n in ("ROMAX_STORAGE_KEY", "ROMAX_STORAGE_ANON_KEY", "ROMAX_READER_PASSWORD")):
+        raise ConfigError("the scanner service must not hold a storage credential")
     path = service_config.required(env, "ROMAX_SCANNER_SOCKET")
     clamd = service_config.required(env, "ROMAX_CLAMD_SOCKET")
     try:
         worker_uid = int(service_config.required(env, "ROMAX_WORKER_UID"))
         clamd_uid = int(service_config.required(env, "ROMAX_CLAMD_UID"))
+        clamd_gid = int(env["ROMAX_CLAMD_GID"]) if env.get("ROMAX_CLAMD_GID") else None
     except ValueError:
         raise ConfigError("user ids must be numbers") from None
     listed = settings["allowed_hashes_file"]
@@ -136,7 +137,7 @@ def build(env):
     database.verify()
 
     def scan(data, digest):
-        return clamav_scan(data, digest, socket_path=clamd, service_uid=clamd_uid)
+        return clamav_scan(data, digest, socket_path=clamd, service_uid=clamd_uid, service_gid=clamd_gid)
 
     return Issuer(database, scan, lambda: service_config.allowed_hashes(listed)), path, worker_uid
 

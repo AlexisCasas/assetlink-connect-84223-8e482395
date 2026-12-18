@@ -116,18 +116,26 @@ jobs:
       - name: Separate Linux users and a read-only copy of the code
         run: |
           set -euo pipefail
-          sudo useradd --system --no-create-home romax-work
-          sudo usermod -aG docker romax-work
+          sudo groupadd --system romax-av
+          sudo groupadd --system romax-link
+          for user in romax-scan romax-work romax-box; do sudo useradd --system --user-group --no-create-home "$user"; done
+          sudo usermod -aG romax-av,romax-link romax-scan
+          sudo usermod -aG romax-link romax-work
+          sudo usermod -aG romax-link,docker romax-box
+          sudo usermod -aG romax-av clamav
           sudo install -d -m 755 /opt/romax /opt/romax/app
           sudo install -m 644 workers/romax-extraction/*.py /opt/romax/app/
-          sudo install -d -o clamav -g romax-work -m 2750 /run/romax
+          sudo install -d -m 755 /run/romax
+          sudo install -d -o romax-scan -g romax-link -m 2750 /run/romax/scan
+          sudo install -d -o romax-box -g romax-link -m 2750 /run/romax/box
+          sudo install -d -o clamav -g clamav -m 755 /run/clamav
       - name: Scanner and reading service as two processes
         run: |
           set -euo pipefail
           export ROMAX_CLAMD_SOCKET=/run/clamav/clamd.ctl
           export ROMAX_CLAMD_PIDFILE=/run/clamav/clamd.pid
           export ROMAX_CLAMD_UID=$(id -u clamav)
-          printf 'DatabaseDirectory /var/lib/clamav\nLocalSocket %s\nLocalSocketMode 600\nPidFile %s\nForeground yes\nUser clamav\nStreamMaxLength 12M\nMaxScanSize 40M\nMaxFileSize 10M\nMaxRecursion 10\nMaxFiles 1000\nAlertExceedsMax yes\nAlertEncrypted yes\n' "$ROMAX_CLAMD_SOCKET" "$ROMAX_CLAMD_PIDFILE" > "$RUNNER_TEMP/romax-clamd.conf"
+          printf 'DatabaseDirectory /var/lib/clamav\nLocalSocket %s\nLocalSocketMode 660\nLocalSocketGroup romax-av\nPidFile %s\nForeground yes\nUser clamav\nStreamMaxLength 12M\nMaxScanSize 40M\nMaxFileSize 10M\nMaxRecursion 10\nMaxFiles 1000\nAlertExceedsMax yes\nAlertEncrypted yes\n' "$ROMAX_CLAMD_SOCKET" "$ROMAX_CLAMD_PIDFILE" > "$RUNNER_TEMP/romax-clamd.conf"
           sudo clamd --config-file="$RUNNER_TEMP/romax-clamd.conf" &
           daemon=$!
           trap 'sudo pkill -KILL -x clamd || true' EXIT

@@ -64,6 +64,7 @@ env:
   SCAN_ROUTE_MIGRATION: supabase/migrations/20261218190000_romax_scan_route.sql
   READ_REQUEST_MIGRATION: supabase/migrations/20261218200000_romax_read_requests.sql
   WORKER_MIGRATION: supabase/migrations/20261218210000_romax_worker_identity.sql
+  READER_MIGRATION: supabase/migrations/20261218220000_romax_reader_access.sql
 jobs:
   engine:
     runs-on: ubuntu-latest
@@ -273,6 +274,7 @@ jobs:
           mv "$SCAN_ROUTE_MIGRATION" /tmp/scan-route.sql
           mv "$READ_REQUEST_MIGRATION" /tmp/read-requests.sql
           mv "$WORKER_MIGRATION" /tmp/worker-identity.sql
+          mv "$READER_MIGRATION" /tmp/reader-access.sql
           git fetch --depth=1 origin "$HIST01_SHA"
           git show "$HIST01_SHA:$HIST01" >"$HIST01"
           grep -q 'CREATE TABLE public.commercial_quote_line_reviews' "$HIST01"
@@ -307,6 +309,7 @@ jobs:
           cp /tmp/scan-route.sql "$SCAN_ROUTE_MIGRATION"
           cp /tmp/read-requests.sql "$READ_REQUEST_MIGRATION"
           cp /tmp/worker-identity.sql "$WORKER_MIGRATION"
+          cp /tmp/reader-access.sql "$READER_MIGRATION"
           supabase migration up --local
           psql "$DB" -Atc "select to_jsonb(o) from public.romax_opportunities o order by id" | diff /tmp/before.txt -
           test "$(psql "$DB" -Atc "select count(*) from public.romax_gmail_ai_settings")" = 0

@@ -1,17 +1,16 @@
 """Process 2: takes waiting jobs, reads in the isolated container and saves.
 
-Holds the worker login and the storage key. It cannot reach ClamAV or create a
-receipt: it asks the scanner service over a local socket.
+Holds the worker database login and a reading user that can download only the
+file of the job in hand, for a short time. It cannot reach ClamAV or Docker: it
+asks the scanner and the launcher services over local sockets.
 
     python3 worker_service.py          keep working
     python3 worker_service.py --once   one pass, then exit
 """
-import datetime as dt
 import json
 import os
 import signal
 import socket
-import subprocess
 import sys
 import time
 import urllib.error
@@ -20,16 +19,10 @@ from urllib.parse import quote
 
 import service_config
 from attachment_pipeline import Refused, process
-from broker import BUCKET, Failure, Scope
+from broker import BUCKET, MAX_FILE, Failure, Scope
 from clamav_guard import ScanFailure
 from scanner_service import MAX_HEADER, peer_uid, receive, send
-from secure_pipeline import DOCX, PDF, TXT, XLSX, container_runner
 from service_config import ConfigError, DbRefused, Unavailable
-
-IMAGES = {TXT: "ROMAX_READER_IMAGE_TXT", DOCX: "ROMAX_READER_IMAGE_DOCX",
-          PDF: "ROMAX_READER_IMAGE_PDF", XLSX: "ROMAX_READER_IMAGE_XLSX"}
-ORPHAN_AGE = 180  # seconds; longer than any reader may run
-
 
 def refusal(message):
     for text, code in (("Source blocked by antivirus", "infected"), ("Current scan receipt required", "receipt"),
@@ -57,6 +50,12 @@ class Queue:
     def pending(self, limit):
         return self._call("romax_extract_pending", (limit, "integer"))
 
+    def open_read(self, s):
+        return self._call("romax_read_open", *self._job(s))
+
+    def close_read(self, s):
+        return self._call("romax_read_close", (s.job, "uuid"))
+
     def claim(self, s):
         return self._call("romax_extract_claim", *self._job(s))
 
@@ -75,17 +74,38 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Storage:
-    """Downloads one object. No redirects and no proxy, so the key goes to one host."""
+    """Downloads one object as the reading user. No redirects and no proxy."""
 
-    def __init__(self, url, key):
-        self.url, self.key = url, key
+    def __init__(self, url, public, email, password, clock=time.monotonic):
+        self.url, self.public, self.email, self.password, self.clock = url, public, email, password, clock
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+        self.token, self.expires = None, 0
+
+    def sign_in(self):
+        if self.token and self.clock() < self.expires:
+            return self.token
+        request = urllib.request.Request(
+            self.url + "/auth/v1/token?grant_type=password",
+            data=json.dumps({"email": self.email, "password": self.password}).encode(),
+            headers={"apikey": self.public, "Content-Type": "application/json"}, method="POST")
+        try:
+            with self.opener.open(request, timeout=30) as response:
+                body = json.load(response)
+            token, lifetime = body["access_token"], int(body["expires_in"])
+        except (OSError, ValueError, KeyError):
+            raise Failure("worker_error") from None
+        # Refuse to work as anything else, such as an ordinary or administrator user.
+        if service_config._claims(token).get("role") != "romax_reader":
+            raise ConfigError("the reading user must have the role romax_reader")
+        self.token, self.expires = token, self.clock() + max(0, lifetime - 120)
+        return token
 
     def chunks(self, bucket, path, deadline):
         if bucket != BUCKET or not path.startswith("quarantine/") or ".." in path:
             raise Failure("source_changed")
-        request = urllib.request.Request("%s/storage/v1/object/%s/%s" % (self.url, bucket, quote(path)),
-                                         headers={"apikey": self.key, "Authorization": "Bearer " + self.key})
+        request = urllib.request.Request(
+            "%s/storage/v1/object/%s/%s" % (self.url, bucket, quote(path)),
+            headers={"apikey": self.public, "Authorization": "Bearer " + self.sign_in()})
         try:
             with self.opener.open(request, timeout=max(1, min(30, deadline - time.monotonic()))) as response:
                 while True:
@@ -96,6 +116,43 @@ class Storage:
         except urllib.error.HTTPError as exc:
             raise Failure("source_changed" if exc.code in (400, 404) else "worker_error") from None
         except OSError:
+            raise Failure("worker_error") from None
+
+
+class JobStorage:
+    """Asks the database to open the file of this job right before each download."""
+
+    def __init__(self, queue, storage, scope):
+        self.queue, self.storage, self.scope = queue, storage, scope
+
+    def chunks(self, bucket, path, deadline):
+        try:
+            self.queue.open_read(self.scope)
+        except Refused as exc:
+            raise Failure("busy" if exc.code == "busy" else "worker_error") from None
+        yield from self.storage.chunks(bucket, path, deadline)
+
+
+class RemoteRunner:
+    """The launcher service seen from here: file type and bytes in, container output out."""
+
+    def __init__(self, path, uid):
+        self.path, self.uid = path, uid
+
+    def __call__(self, mime, data):
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+                conn.settimeout(100)
+                conn.connect(self.path)
+                if peer_uid(conn) != self.uid:
+                    raise Failure("worker_error")
+                send(conn, json.dumps({"mime": mime}).encode())
+                send(conn, data)
+                reply = json.loads(receive(conn, MAX_HEADER))
+                if reply.get("ok") is True:
+                    return receive(conn, MAX_FILE)
+                raise Failure(reply.get("failure") or "worker_error")
+        except (OSError, ValueError, AttributeError):
             raise Failure("worker_error") from None
 
 
@@ -146,21 +203,6 @@ class RemoteIssuer:
         """Already recorded by the scanner service before it answered."""
 
 
-def remove_orphans(run=subprocess.run, now=None):
-    """Containers left behind by a worker that was killed. Running ones are young."""
-    now = now or dt.datetime.now(dt.timezone.utc)
-    listed = run(["docker", "ps", "-aq", "--filter", "name=romax-qa-"], capture_output=True, text=True, timeout=30)
-    for container in listed.stdout.split():
-        found = run(["docker", "inspect", "--format", "{{.Created}}", container],
-                    capture_output=True, text=True, timeout=30)
-        try:
-            created = dt.datetime.fromisoformat(found.stdout.strip()[:19] + "+00:00")
-        except ValueError:
-            continue
-        if (now - created).total_seconds() > ORPHAN_AGE:
-            run(["docker", "rm", "-f", container], capture_output=True, timeout=30)
-
-
 class Dispatcher:
     """One job at a time. A job that could not finish is left alone for a while."""
 
@@ -174,7 +216,8 @@ class Dispatcher:
 
     def handle(self, scope):
         try:
-            return process(scope, queue=self.queue, issuer=self.issuer, storage=self.storage,
+            return process(scope, queue=self.queue, issuer=self.issuer,
+                           storage=JobStorage(self.queue, self.storage, scope),
                            scan=self.issuer.scanner_for(scope), run=self.run, enabled=True,
                            allowed_hashes=self.allowed())
         except Failure as exc:
@@ -186,6 +229,11 @@ class Dispatcher:
         except Exception as exc:
             print("worker error: " + type(exc).__name__, file=sys.stderr, flush=True)
             return {"status": "blocked", "reason": "worker_error", "stored": False}
+        finally:
+            try:
+                self.queue.close_read(scope)
+            except (Refused, Unavailable):
+                pass  # the permission expires on its own
 
     def once(self):
         done = []
@@ -206,21 +254,23 @@ class Dispatcher:
 
 def build(env):
     settings = service_config.load(env, "worker")
-    url, key = service_config.storage_settings(env, settings["ref"])
+    storage = Storage(*service_config.storage_settings(env, settings["ref"]))
     if env.get("ROMAX_CLAMD_SOCKET"):
         raise ConfigError("the reading service must not be pointed at the antivirus")
     path = service_config.required(env, "ROMAX_SCANNER_SOCKET")
     try:
         scanner_uid = int(service_config.required(env, "ROMAX_SCANNER_UID"))
+        box_uid = int(service_config.required(env, "ROMAX_BOX_UID"))
     except ValueError:
         raise ConfigError("user ids must be numbers") from None
-    images = {mime: service_config.required(env, name) for mime, name in IMAGES.items()}
+    box = service_config.required(env, "ROMAX_BOX_SOCKET")
     listed = settings["allowed_hashes_file"]
     service_config.allowed_hashes(listed)
     database = service_config.Database(settings)
     database.verify()
-    return Dispatcher(Queue(database), RemoteIssuer(path, scanner_uid), Storage(url, key),
-                      container_runner(images), lambda: service_config.allowed_hashes(listed))
+    storage.sign_in()
+    return Dispatcher(Queue(database), RemoteIssuer(path, scanner_uid), storage,
+                      RemoteRunner(box, box_uid), lambda: service_config.allowed_hashes(listed))
 
 
 def main():
@@ -228,7 +278,6 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: stop.append(True))
     try:
         dispatcher = build(dict(os.environ))
-        remove_orphans()
         while not stop:
             try:
                 dispatcher.once()
@@ -240,8 +289,8 @@ def main():
     except ConfigError as exc:
         print("not started: %s" % exc, file=sys.stderr)
         sys.exit(78)
-    except Unavailable:
-        print("not started: database unavailable", file=sys.stderr)
+    except (Unavailable, Failure):
+        print("not started: database or sign-in unavailable", file=sys.stderr)
         sys.exit(69)
 
 
