@@ -48,7 +48,7 @@ async function rereadCode(response:Response){
   try { const body=await response.clone().json(); return rereadForbidden[body?.error] ?? 'GMAIL_REREAD_FORBIDDEN'; }
   catch { return 'GMAIL_REREAD_FORBIDDEN'; }
 }
-type Result = { audit?:AuditPage; sync?:SyncState; sync_now?:SyncNow; discovery?:{detected:number;registered:number;unchanged:number;partial:boolean}; quarantine?:{results:{id:string;status:string}[];skipped:number}; enrichment?: Proposal; status?: string; mailbox?: string; authorization_url?: string; state?: string; verified?: boolean; error?: string; outcome?: 'imported'|'already_exists'; opportunity_id?:string; opportunity_status?:string } & Partial<Preview>;
+type Result = { audit?:AuditPage; sync?:SyncState; sync_now?:SyncNow; discovery?:{detected:number;registered:number;unchanged:number;partial:boolean}; quarantine?:{results:{id:string;status:string}[];skipped:number}; enrichment?: Proposal; enrichment_enabled?: boolean; status?: string; mailbox?: string; authorization_url?: string; state?: string; verified?: boolean; error?: string; outcome?: 'imported'|'already_exists'; opportunity_id?:string; opportunity_status?:string } & Partial<Preview>;
 export async function gmailConnection(organizationId: string, action: string, extra: Record<string,unknown> = {}): Promise<Result> {
   const { data, error } = await supabase.functions.invoke(GMAIL_FUNCTION_NAME, { body: { ...extra, organization_id:organizationId, action } });
   if (error && action === 'enrichment_preview' && error.context instanceof Response && error.context.status === 403) {

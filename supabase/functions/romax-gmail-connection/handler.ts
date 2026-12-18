@@ -108,6 +108,8 @@ export function createHandler(deps: Dependencies = { authenticate:getAuthenticat
       status: expired ? 'disconnected' : row?.status ?? 'disconnected',
       mailbox: row?.status === 'connected' ? row.mailbox_email : null,
       connected_at: row?.status === 'connected' ? row.connected_at : null,
+      // Availability only, never the configured value: lets the screen disable rereading beforehand.
+      enrichment_enabled: readEnv('ROMAX_GMAIL_ENRICHMENT_ENABLED') === 'true',
     });
     // Owner only (checked above). Not part of the QA entrypoint's allowed actions.
     if (body.action === 'sync_status') {
