@@ -237,6 +237,9 @@ Deno.test('enrichment: directed old thread, owner only, no write or technical ID
  assert((await f.call('save_enrichment',{confirmed:true,opportunity_id:id,request_id:id,expected_revision:0,snapshot:{},proof:response.body.enrichment.proof},'owner2')).code===409);
  assert((await f.call('status')).body.enrichment_enabled===true);
  assert((await fixture().call('status')).body.enrichment_enabled===false);
+ // Availability is owner-only, like the rest of status.
+ const stranger=await f.call('status',{},'outsider');
+ assert(stranger.code===403&&!('enrichment_enabled' in stranger.body));
  const disabled=await fixture().call('enrichment_preview',{opportunity_id:id});
  assert(disabled.code===403&&disabled.body.error==='Enriquecimiento Gmail no habilitado');
 });
