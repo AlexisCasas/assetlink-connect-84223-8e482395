@@ -95,7 +95,10 @@ def scan(data, expected_sha256, *, socket_path, service_uid, now=None, timeout=3
                     "engine_version": match.group(1), "database_version": match.group(2),
                     "database_published_at": published.isoformat()}
         if response.startswith("stream: ") and response.endswith(" FOUND"):
-            raise ScanFailure("malware_detected")
+            found = ScanFailure("malware_detected")
+            found.details = {"engine_version": match.group(1), "database_version": match.group(2),
+                             "database_published_at": published.isoformat()}
+            raise found
         raise ScanFailure("scanner_protocol")
     except ScanFailure:
         raise

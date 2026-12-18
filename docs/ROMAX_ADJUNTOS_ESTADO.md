@@ -2,6 +2,8 @@
 
 Fecha: 2026-12-18. Candidato de integración: cadena DOC-IA (#207, #209–#212) sobre `productization/mvp` más la constancia de escaneo (#217). Solo archivos y datos sintéticos. Sin Cloud, despliegue ni documentos reales.
 
+> Actualización: las dos rutas descritas aquí se unieron en una. Los brokers y la versión v1 ya no existen. Ver `ROMAX_ADJUNTOS_RUTA_UNICA.md`.
+
 ## Qué impide leer un archivo sin constancia
 
 | Camino | Control | Prueba |

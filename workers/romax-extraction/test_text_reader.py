@@ -1,38 +1,15 @@
-import hashlib
 import json
 import os
 import subprocess
 import unittest
-import uuid
 import zipfile
-from broker import Failure, Scope, _run_container
+from broker import Failure, _run_container
 from text_reader import extract,DOCX,TXT
 from text_contract import checked
-from text_broker import TextQABroker,PROFILES
+from pipeline_fixtures import Ports
+from secure_pipeline import container_runner
 from text_fixtures import document,para,table
 def encoded(x): return json.dumps(x,ensure_ascii=True).encode()
-def fixture(data,mime):
-    ids=[str(uuid.uuid4()) for _ in range(6)]
-    scope=Scope(*ids[:4])
-    source={"attempt":ids[4],"path":"/".join(("quarantine",scope.org,scope.opportunity,scope.document,ids[4])),"hash":hashlib.sha256(data).hexdigest(),"size":len(data),"mime":mime}
-    parser,config=PROFILES[mime]
-    claim={"status":"running","job_id":scope.job,"lease":ids[5],"parser":parser,"config":config,"source":source}
-    class Control:
-        calls=[]
-        def claim(self,s):
-            assert s==scope
-            self.calls.append("claim");return claim
-        def finish(self,s,l,h,r):
-            assert s==scope and l==ids[5] and h==source["hash"]
-            self.calls.append(r);return r
-    class Storage:
-        calls=[]
-        def chunks(self,bucket,path,deadline):
-            assert bucket=="romax-request-attachments" and path==source["path"]
-            self.calls.append(path)
-            for i in range(0,len(data),1024): yield data[i:i+1024]
-    return scope,claim,Control(),Storage()
-
 class ReaderTests(unittest.TestCase):
     def test_docx_provenance(self):
         r=extract(document(),DOCX)
@@ -106,24 +83,21 @@ class DockerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.images={DOCX:os.environ["ROMAX_QA_DOCX_IMAGE_ID"],TXT:os.environ["ROMAX_QA_TXT_IMAGE_ID"]}
-    def test_real_broker_both_formats(self):
+    def test_real_route_both_formats(self):
         for mime,data in ((DOCX,document(mutate=lambda p:p.update({"docProps/core.xml":"<core>"+"x"*70000+"</core>"}),compression=zipfile.ZIP_STORED)),(TXT,b"Alcance: Work\nEntregables: Report")):
-            scope,claim,control,storage=fixture(data,mime)
-            r=TextQABroker(control,storage,self.images[mime],[claim["source"]["hash"]],mime).execute(scope,enabled=True)
-            self.assertEqual(r,extract(data,mime))
-            self.assertEqual(r["status"],"succeeded")
-            self.assertEqual(len(control.calls),2)
+            ports=Ports(data,mime)
+            outcome=ports.run_route(container_runner(self.images))
+            self.assertEqual(outcome["status"],"succeeded",outcome)
+            self.assertEqual(ports.saved,[extract(data,mime)])
     def test_actual_container_rejects_unsafe(self):
         for mime,data in ((DOCX,document(mutate=lambda p:p.update({"word/vbaProject.bin":"fake"}))),(TXT,b"\x00bad")):
             r=checked(_run_container(self.images[mime],data,60),mime)
             self.assertEqual(r["status"],"unsupported")
     def test_digest_and_disabled_gate(self):
-        data=document();scope,claim,control,storage=fixture(data,DOCX)
-        b=TextQABroker(control,storage,self.images[DOCX],[],DOCX)
-        with self.assertRaises(Failure): b.execute(scope)
-        self.assertEqual(control.calls,[])
-        with self.assertRaises(Failure): b.execute(scope,enabled=True)
-        self.assertEqual(storage.calls,[])
+        ports=Ports(document(),DOCX)
+        for override in ({"enabled":False},{"allowed_hashes":frozenset()}):
+            with self.assertRaises(Failure): ports.run_route(container_runner(self.images),**override)
+        self.assertEqual((ports.calls,ports.reads),([],0))
     def test_no_orphans(self):
         self.assertEqual(subprocess.check_output(["docker","ps","-aq","--filter","name=romax-qa-"],text=True).strip(),"")
 if __name__=="__main__":
