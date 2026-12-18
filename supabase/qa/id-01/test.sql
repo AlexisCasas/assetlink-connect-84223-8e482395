@@ -25,6 +25,8 @@ insert into public.commercial_client_contacts(id,organization_id,commercial_clie
  ('1d000000-0000-4000-8000-0000000000e2','1d000000-0000-4000-8000-00000000000a','1d000000-0000-4000-8000-0000000000c2','Luis Ensayo','luis@pacifico.example'),
  ('1d000000-0000-4000-8000-0000000000e3','1d000000-0000-4000-8000-00000000000a','1d000000-0000-4000-8000-0000000000c2','Eva Publica','eva@gmail.com'),
  ('1d000000-0000-4000-8000-0000000000e4','1d000000-0000-4000-8000-00000000000b','1d000000-0000-4000-8000-0000000000c3','Otra Organizacion','ana@andina.example');
+insert into public.commercial_client_contacts(id,organization_id,commercial_client_id,commercial_site_id,full_name,email) values
+ ('1d000000-0000-4000-8000-0000000000e5','1d000000-0000-4000-8000-00000000000a','1d000000-0000-4000-8000-0000000000c1','1d000000-0000-4000-8000-0000000000d1','Contacto sede','sede@andina.example');
 insert into public.commercial_client_contact_sites(organization_id,commercial_client_id,commercial_contact_id,commercial_site_id) values
  ('1d000000-0000-4000-8000-00000000000a','1d000000-0000-4000-8000-0000000000c1','1d000000-0000-4000-8000-0000000000e1','1d000000-0000-4000-8000-0000000000d1');
 
@@ -63,6 +65,7 @@ begin
   perform pg_temp.check_match(v,'proposed|contact_email|c1||e1','1 contact does not identify work site');
   if (select match_status from public.romax_opportunities where id=v)<>'suggested' then raise exception 'status'; end if;
   if (select commercial_client_id from public.romax_opportunities where id=v) is not null then raise exception 'linked by itself'; end if;
+  perform pg_temp.check_match(pg_temp.opp('sede@andina.example','Pedido en otra ciudad'),'proposed|contact_email|c1||','legacy contact site must not become work site');
   perform pg_temp.check_match(pg_temp.opp('nuevo@pacifico.example','Cotizacion'),'proposed|corporate_domain|c2||','2 corporate domain');
   perform pg_temp.check_match(pg_temp.opp('otra@gmail.com','Cotizacion'),'none||||','public domain proves nothing');
   perform pg_temp.check_match(pg_temp.opp('eva@gmail.com','Cotizacion'),'proposed|contact_email|c2||e3','exact public address is a person');
