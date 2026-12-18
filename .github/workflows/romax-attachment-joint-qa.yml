@@ -53,13 +53,15 @@ jobs:
         run: |
           set -euo pipefail
           export ROMAX_CLAMD_SOCKET=/run/clamav/clamd.ctl
-          export ROMAX_CLAMD_PIDFILE=/run/clamav/romax-clamd.pid
+          export ROMAX_CLAMD_PIDFILE=/run/clamav/clamd.pid
           export ROMAX_CLAMD_UID=$(id -u clamav)
           printf 'DatabaseDirectory /var/lib/clamav\nLocalSocket %s\nLocalSocketMode 600\nPidFile %s\nForeground yes\nUser clamav\nStreamMaxLength 12M\nMaxScanSize 40M\nMaxFileSize 10M\nMaxRecursion 10\nMaxFiles 1000\nAlertExceedsMax yes\nAlertEncrypted yes\n' "$ROMAX_CLAMD_SOCKET" "$ROMAX_CLAMD_PIDFILE" > "$RUNNER_TEMP/romax-clamd.conf"
           sudo clamd --config-file="$RUNNER_TEMP/romax-clamd.conf" &
+          daemon=$!
           trap 'sudo pkill -KILL -x clamd || true' EXIT
           for i in $(seq 1 180); do
             sudo test -S "$ROMAX_CLAMD_SOCKET" && break
+            kill -0 "$daemon" || exit 1
             sleep 1
           done
           sudo test -S "$ROMAX_CLAMD_SOCKET"
