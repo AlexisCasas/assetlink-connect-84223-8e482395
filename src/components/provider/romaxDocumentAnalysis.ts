@@ -45,7 +45,7 @@ export function addReviewed(draft:Draft,reviewed:Reviewed[]):{draft:Draft;added:
   }
   if(next.items.length>=maxItems){skip('El análisis admite como máximo '+maxItems+' partidas.');continue;}
   const specification=[value.specification?.trim(),/^(glb|global)\.?$/i.test(unit)?'Partida global.':'',
-   'Origen documental: '+filename+', '+where(candidate)+' (revisión '+candidate.revision+').'].filter(Boolean).join('\n');
+   'Origen documental: '+filename+', '+where(candidate)+(candidate.revision>0?' (revisión '+candidate.revision+').':' (revisado en pantalla).')].filter(Boolean).join('\n');
   next.items.push({item_type:'other',description,quantity,unit_code:unit,technical_specification:specification,suggested_cost_item_id:''});added++;
  }
  if(!next.items.length)next.items=draft.items;

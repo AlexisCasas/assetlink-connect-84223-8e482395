@@ -299,6 +299,17 @@ def main():
         close(scope)
         print("PASS revocation is permanent and a detection cannot be withdrawn")
 
+        item = document(34, TXT)
+        psql("INSERT INTO romax_extract_private.reading_switch VALUES (:'org',true);", org=ORG)
+        claims = "SELECT set_config('request.jwt.claim.sub','%s',false) \\g /dev/null\nSET ROLE authenticated;\n" % OWNER
+        asked = json.loads(psql(claims + "SELECT public.romax_extract_request_read(:'org',:'op',:'doc',:'request',true,false);",
+                                org=ORG, op=OP, doc=item["doc"], request=uid(3999)))
+        scope = Scope(ORG, OP, item["doc"], asked["job_id"])
+        assert state(scope) == "queued:"
+        assert route(scope, item)["stored"] is True and stored(scope) > 0
+        psql("DELETE FROM romax_extract_private.reading_switch;")
+        print("PASS the owner's request from the application goes through the same route")
+
         image = os.environ.get("ROMAX_QA_TXT_IMAGE_ID")
         if image:
             isolated = document(32, TXT)

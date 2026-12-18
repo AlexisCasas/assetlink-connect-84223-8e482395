@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import {Badge} from '@/components/ui/badge';
-import {loadEvidence} from './romaxExtractionApi';
+import {loadAllEvidence} from './romaxExtractionApi';
 import {locationLabel,type Evidence} from './romaxExtraction';
 import {proposeFromEvidence,findContradictions,groupLabels,priceLabels,type FichaDeadline,type ProposalGroup} from './romaxDocumentProposals';
 
@@ -9,15 +9,7 @@ export default function DocumentDataReview({org,op,run,partial,ficha}:{org:strin
  useEffect(()=>{
   const ctrl=new AbortController();
   setState({rows:[],loading:true,failed:false});
-  void(async()=>{
-   const all:Evidence[]=[];
-   // At most 1000 blocks per run, served 50 at a time.
-   for(let after=0,page=0;page<20;page++){
-    const rows=await loadEvidence(org,op,run,after,ctrl.signal);
-    all.push(...rows);if(rows.length<50)break;after=rows[rows.length-1].ordinal;
-   }
-   if(!ctrl.signal.aborted)setState({rows:all,loading:false,failed:false});
-  })().catch(()=>{if(!ctrl.signal.aborted)setState({rows:[],loading:false,failed:true});});
+  void loadAllEvidence(org,op,run,ctrl.signal).then(rows=>{if(!ctrl.signal.aborted)setState({rows,loading:false,failed:false});}).catch(()=>{if(!ctrl.signal.aborted)setState({rows:[],loading:false,failed:true});});
   return()=>ctrl.abort();
  },[org,op,run]);
  if(state.loading)return <p role="status" className="text-sm">Leyendo la evidencia…</p>;

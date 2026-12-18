@@ -62,6 +62,7 @@ env:
   RESPONSIBILITY_MIGRATION: supabase/migrations/20261216180000_romax_responsible_and_not_quoted.sql
   SCAN_MIGRATION: supabase/migrations/20261218180000_romax_scan_receipts.sql
   SCAN_ROUTE_MIGRATION: supabase/migrations/20261218190000_romax_scan_route.sql
+  READ_REQUEST_MIGRATION: supabase/migrations/20261218200000_romax_read_requests.sql
 jobs:
   engine:
     runs-on: ubuntu-latest
@@ -269,6 +270,7 @@ jobs:
           mv "$RESPONSIBILITY_MIGRATION" /tmp/resp-01a.sql
           mv "$SCAN_MIGRATION" /tmp/scan-receipts.sql
           mv "$SCAN_ROUTE_MIGRATION" /tmp/scan-route.sql
+          mv "$READ_REQUEST_MIGRATION" /tmp/read-requests.sql
           git fetch --depth=1 origin "$HIST01_SHA"
           git show "$HIST01_SHA:$HIST01" >"$HIST01"
           grep -q 'CREATE TABLE public.commercial_quote_line_reviews' "$HIST01"
@@ -301,6 +303,7 @@ jobs:
           cp /tmp/resp-01a.sql "$RESPONSIBILITY_MIGRATION"
           cp /tmp/scan-receipts.sql "$SCAN_MIGRATION"
           cp /tmp/scan-route.sql "$SCAN_ROUTE_MIGRATION"
+          cp /tmp/read-requests.sql "$READ_REQUEST_MIGRATION"
           supabase migration up --local
           psql "$DB" -Atc "select to_jsonb(o) from public.romax_opportunities o order by id" | diff /tmp/before.txt -
           test "$(psql "$DB" -Atc "select count(*) from public.romax_gmail_ai_settings")" = 0
