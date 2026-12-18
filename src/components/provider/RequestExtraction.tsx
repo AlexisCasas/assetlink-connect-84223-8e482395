@@ -3,20 +3,22 @@ import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
 import {loadJobs,loadCandidates,loadEvidence,loadReviewCounts,type ReviewCounts} from './romaxExtractionApi';
 import ExtractionReview from './ExtractionReview';
+import DocumentDataReview from './DocumentDataReview';
+import type {FichaDeadline} from './romaxDocumentProposals';
 import {canExtract,statusLabels,kindLabels,decisionLabels,decisionStyles,reasonLabels,locationLabel,latestJobs,type ExtractionJob,type Evidence,type Candidate} from './romaxExtraction';
 import type {Attachment} from './romaxRequestList';
-type Props={organizationId:string;opportunityId:string;attachments:Attachment[];owner:boolean};
+type Props={organizationId:string;opportunityId:string;attachments:Attachment[];owner:boolean;ficha?:FichaDeadline|null};
 type Page<T>={rows:T[];loading:boolean;failed:boolean};
 const empty=<T,>():Page<T>=>({rows:[],loading:true,failed:false});
-function ReviewRun({org,op,job}:{org:string;op:string;job:ExtractionJob}){
- const [tab,setTab]=useState<'candidates'|'evidence'>('candidates');
+function ReviewRun({org,op,job,ficha}:{org:string;op:string;job:ExtractionJob;ficha?:FichaDeadline|null}){
+ const [tab,setTab]=useState<'candidates'|'evidence'|'data'>('candidates');
  const [after,setAfter]=useState(0),[history,setHistory]=useState<number[]>([]);
  const [candidatePage,setCandidates]=useState<Page<Candidate>>(empty),[evidencePage,setEvidence]=useState<Page<Evidence>>(empty);
  const [reload,setReload]=useState(0);
  const [counts,setCounts]=useState<ReviewCounts|null>(null);
  useEffect(()=>{let active=true;if(job.run_id)void loadReviewCounts(org,op,job.run_id).then(v=>{if(active)setCounts(v);}).catch(()=>{if(active)setCounts(null);});return()=>{active=false;};},[org,op,job.run_id,reload]);
  useEffect(()=>{
-  if(!job.run_id)return;
+  if(!job.run_id||tab==='data')return;
   const ctrl=new AbortController();
   if(tab==='candidates'){
    setCandidates(empty());
@@ -28,14 +30,14 @@ function ReviewRun({org,op,job}:{org:string;op:string;job:ExtractionJob}){
   return()=>ctrl.abort();
  },[org,op,job.run_id,tab,after,reload]);
  const page=tab==='candidates'?candidatePage:evidencePage;
- const changeTab=(next:'candidates'|'evidence')=>{setAfter(0);setHistory([]);setCandidates(empty());setEvidence(empty());setTab(next);};
+ const changeTab=(next:'candidates'|'evidence'|'data')=>{setAfter(0);setHistory([]);setCandidates(empty());setEvidence(empty());setTab(next);};
  return <div className="space-y-3 rounded border p-3">
   <h4 className="font-medium">Resultado de extracción · generación {job.generation}</h4>
   {job.status==='partial'&&<p role="note" className="rounded bg-amber-500/10 p-2 text-sm">Resultado parcial. La ausencia de un dato no significa que el documento no lo contenga. Requiere revisión adicional.</p>}
   <p className="text-xs text-muted-foreground">Las decisiones se conservan por propuesta. La incorporación al análisis técnico aún no está habilitada.</p>
   {counts?<p className="text-sm">Pendientes: {counts.pending} · Aceptadas: {counts.accepted} · Corregidas: {counts.corrected} · Rechazadas: {counts.rejected}</p>:<p className="text-sm">Contadores no disponibles.</p>}
-  <div className="flex flex-wrap gap-2"><Button size="sm" variant={tab==='candidates'?'default':'outline'} onClick={()=>changeTab('candidates')}>Propuestas</Button><Button size="sm" variant={tab==='evidence'?'default':'outline'} onClick={()=>changeTab('evidence')}>Toda la evidencia</Button><Button size="sm" variant="outline" onClick={()=>{setCandidates(empty());setEvidence(empty());setReload(n=>n+1);}}>Actualizar</Button></div>
-  {page.loading?<p role="status" className="text-sm">Cargando resultados…</p>:page.failed?<p role="alert" className="text-sm">No se pudo consultar el resultado. Comprueba permisos o configuración.</p>:!page.rows.length?<p className="text-sm">No hay registros en esta página. No equivale a una extracción completa.</p>:tab==='candidates'?candidatePage.rows.map(c=><article key={c.ordinal} className={`space-y-2 rounded border p-3 text-sm ${decisionStyles[c.decision]}`}>
+  <div className="flex flex-wrap gap-2"><Button size="sm" variant={tab==='candidates'?'default':'outline'} onClick={()=>changeTab('candidates')}>Propuestas</Button><Button size="sm" variant={tab==='evidence'?'default':'outline'} onClick={()=>changeTab('evidence')}>Toda la evidencia</Button><Button size="sm" variant={tab==='data'?'default':'outline'} onClick={()=>changeTab('data')}>Plazos y recursos</Button><Button size="sm" variant="outline" onClick={()=>{setCandidates(empty());setEvidence(empty());setReload(n=>n+1);}}>Actualizar</Button></div>
+  {tab==='data'&&job.run_id?<DocumentDataReview org={org} op={op} run={job.run_id} partial={job.status==='partial'} ficha={ficha}/>:page.loading?<p role="status" className="text-sm">Cargando resultados…</p>:page.failed?<p role="alert" className="text-sm">No se pudo consultar el resultado. Comprueba permisos o configuración.</p>:!page.rows.length?<p className="text-sm">No hay registros en esta página. No equivale a una extracción completa.</p>:tab==='candidates'?candidatePage.rows.map(c=><article key={c.ordinal} className={`space-y-2 rounded border p-3 text-sm ${decisionStyles[c.decision]}`}>
     <div className="flex flex-wrap gap-2"><Badge variant="outline">{kindLabels[c.kind]}</Badge><Badge variant="outline" className={decisionStyles[c.decision]}>{decisionLabels[c.decision]}</Badge></div>
     <p className="whitespace-pre-wrap break-words font-medium">{(c.correction??c.proposal).description}</p>
     {c.correction&&<p className="break-words text-xs text-muted-foreground">Corrección manual · Propuesta original: {c.proposal.description}</p>}
@@ -47,10 +49,10 @@ function ReviewRun({org,op,job}:{org:string;op:string;job:ExtractionJob}){
     <details><summary className="cursor-pointer text-sm">Ver evidencia literal</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-2 text-xs">{c.excerpt}</pre></details>
     <ExtractionReview key={`${c.ordinal}-${c.revision}`} org={org} op={op} job={job} candidate={c} onSaved={()=>setReload(n=>n+1)} />
    </article>):evidencePage.rows.map(e=><article key={e.ordinal} className="rounded border p-3"><p className="text-xs text-muted-foreground">{locationLabel(e.location)}</p><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">{e.excerpt}</pre></article>)}
-  <div className="flex gap-2"><Button size="sm" variant="outline" disabled={!history.length||page.loading} onClick={()=>{setAfter(history[history.length-1]);setHistory(h=>h.slice(0,-1));setCandidates(empty());setEvidence(empty());}}>Anterior</Button><Button size="sm" variant="outline" disabled={page.loading||page.failed||page.rows.length!==50} onClick={()=>{setHistory(h=>[...h,after]);setAfter(page.rows[page.rows.length-1].ordinal);setCandidates(empty());setEvidence(empty());}}>Siguiente</Button></div>
+  {tab!=='data'&&<div className="flex gap-2"><Button size="sm" variant="outline" disabled={!history.length||page.loading} onClick={()=>{setAfter(history[history.length-1]);setHistory(h=>h.slice(0,-1));setCandidates(empty());setEvidence(empty());}}>Anterior</Button><Button size="sm" variant="outline" disabled={page.loading||page.failed||page.rows.length!==50} onClick={()=>{setHistory(h=>[...h,after]);setAfter(page.rows[page.rows.length-1].ordinal);setCandidates(empty());setEvidence(empty());}}>Siguiente</Button></div>}
  </div>;
 }
-export default function RequestExtraction({organizationId,opportunityId,attachments,owner}:Props){
+export default function RequestExtraction({organizationId,opportunityId,attachments,owner,ficha}:Props){
  const [page,setPage]=useState<Page<ExtractionJob>>(empty),[offset,setOffset]=useState(0),[reload,setReload]=useState(0),[selected,setSelected]=useState<string|null>(null);
  useEffect(()=>{
   const ctrl=new AbortController();
@@ -74,7 +76,7 @@ export default function RequestExtraction({organizationId,opportunityId,attachme
    {!!jobs.length&&<label className="block text-sm">Generación<select className="mt-1 block w-full rounded border bg-background p-2" value={selected??''} onChange={e=>setSelected(e.target.value||null)}><option value="">Selecciona una generación</option>{jobs.map(j=><option key={j.job_id} value={j.job_id}>{docMap.get(j.attachment_id)?.filename} · generación {j.generation} · {statusLabels[j.status]}</option>)}</select></label>}
    {active&&<p className="text-xs text-muted-foreground">{active.created_at} · {active.parser_version} · Intentos {active.attempts}{active.error_code&&` · ${reasonLabels[active.error_code]??'Motivo no reconocido'}`}</p>}
    <div className="flex gap-2"><Button size="sm" variant="outline" disabled={offset===0} onClick={()=>{setPage(empty());setSelected(null);setOffset(n=>Math.max(0,n-50));}}>Anterior</Button><Button size="sm" variant="outline" disabled={page.rows.length!==50||offset>=100000} onClick={()=>{setPage(empty());setSelected(null);setOffset(n=>n+50);}}>Siguiente</Button></div>
-   {active?.run_id&&['succeeded','partial'].includes(active.status)&&<ReviewRun key={active.job_id} org={organizationId} op={opportunityId} job={active}/>}
+   {active?.run_id&&['succeeded','partial'].includes(active.status)&&<ReviewRun key={active.job_id} org={organizationId} op={opportunityId} job={active} ficha={ficha}/>}
   </>}
  </section>;
 }

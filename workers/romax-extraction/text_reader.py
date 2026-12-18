@@ -1,16 +1,21 @@
 """Strict DOCX/TXT synthetic reader. No Word engine, rendering, actions or network."""
+import posixpath
 import re
 import unicodedata
-from xlsx_reader import read_parts, xml, Reject, fail, REL, PKG, CT, MAX_FILE
+from xlsx_reader import read_parts, xml, Reject, fail, REL, PKG, CT, MAX_FILE, IMAGE_MAGIC, LINK, DRAWING_DENY, external_link
 
 DOCX="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 TXT="text/plain"
 W="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 T=lambda name: "{"+W+"}"+name
-PART=re.compile(r"(?:\[Content_Types\]\.xml|_rels/\.rels|docProps/(?:core|app)\.xml|word/(?:document|styles|settings|numbering|fontTable|webSettings)\.xml|word/_rels/document\.xml\.rels|word/theme/theme[1-9][0-9]*\.xml)\Z")
-REL_TYPES={REL+"/"+k for k in ("officeDocument","styles","settings","numbering","fontTable","webSettings","theme","extended-properties")} | {PKG+"/metadata/core-properties"}
+PART=re.compile(r"(?:\[Content_Types\]\.xml|_rels/\.rels|docProps/(?:core|app|custom)\.xml|docProps/thumbnail\.(?:jpeg|jpg|png)|word/(?:document|styles|stylesWithEffects|settings|numbering|fontTable|webSettings|footnotes|endnotes)\.xml|word/(?:header|footer)[1-9][0-9]*\.xml|word/_rels/(?:document|header[1-9][0-9]*|footer[1-9][0-9]*)\.xml\.rels|word/theme/theme[1-9][0-9]*\.xml|word/media/image[1-9][0-9]*\.(?:png|jpeg|jpg|gif)|customXml/(?:item|itemProps)[1-9][0-9]*\.xml|customXml/_rels/item[1-9][0-9]*\.xml\.rels)\Z")
+REL_TYPES={REL+"/"+k for k in ("officeDocument","styles","settings","numbering","fontTable","webSettings","theme","extended-properties","custom-properties","header","footer","footnotes","endnotes","image","hyperlink","customXml","customXmlProps")} | {PKG+"/metadata/core-properties",PKG+"/metadata/thumbnail","http://schemas.microsoft.com/office/2007/relationships/stylesWithEffects"}
+MARGIN=re.compile(r"word/(?:header|footer)[1-9][0-9]*\.xml\Z")
+PAGE_FIELD=re.compile(r"\s*(?:PAGE|NUMPAGES|SECTIONPAGES)(?:\s+\\\*\s+[A-Za-z]+)*\s*\Z")
+PICTURE="http://schemas.openxmlformats.org/drawingml/2006/picture"
+BLIP="{http://schemas.openxmlformats.org/drawingml/2006/main}blip"
 # No active fields, links, external data, drawing objects, tracked edits, hidden text or alternative content.
-DENY={T(k) for k in ("hyperlink","fldSimple","fldChar","instrText","delInstrText","altChunk","object","pict","drawing","control","subDoc","customXml","sdt","ins","del","moveFrom","moveTo","vanish","webHidden","headerReference","footerReference","footnoteReference","endnoteReference","commentReference","dataBinding","mailMerge","attachedTemplate","updateFields","smartTag")}
+DENY={T(k) for k in ("delInstrText","altChunk","object","pict","control","subDoc","customXml","ins","del","moveFrom","moveTo","vanish","webHidden","footnoteReference","endnoteReference","commentReference","dataBinding","mailMerge","attachedTemplate","updateFields","smartTag")}
 def norm(s):
     return " ".join("".join(c for c in unicodedata.normalize("NFKD",s.lower()) if not unicodedata.combining(c)).split())
 CATEGORIES=[
@@ -67,31 +72,67 @@ def relationships(parts,roots,name,base):
     ids=set(); paths=[]
     for r in node:
         typ=r.get("Type");rid=r.get("Id");target=r.get("Target","")
-        if r.tag!="{"+PKG+"}Relationship" or typ not in REL_TYPES or not rid or rid in ids or r.get("TargetMode","Internal")!="Internal": fail()
-        if any(c in target for c in "\\%?#:") or ".." in target.split("/"): fail()
+        if r.tag!="{"+PKG+"}Relationship" or typ not in REL_TYPES or not rid or rid in ids: fail()
+        if external_link(r):
+            ids.add(rid); continue
+        if r.get("TargetMode","Internal")!="Internal": fail()
+        if any(c in target for c in "\\%?#:"): fail()
         path=target[1:] if target.startswith("/") else base+target
+        if ".." in path.split("/"): path=posixpath.normpath(path)
         if not PART.fullmatch(path) or path not in parts: fail()
         ids.add(rid);paths.append((typ,path))
     return paths
+
+def references(roots,name):
+    """Every r: reference in a part must point to the right kind of relationship."""
+    folder,leaf=name.rsplit("/",1)
+    node=roots.get(folder+"/_rels/"+leaf+".rels")
+    rels={} if node is None else {r.get("Id"):(r.get("Type"),r.get("TargetMode","Internal")) for r in node}
+    allowed={T("headerReference"):REL+"/header",T("footerReference"):REL+"/footer",T("hyperlink"):REL+"/hyperlink",BLIP:REL+"/image"}
+    for el in roots[name].iter():
+        for key,value in el.attrib.items():
+            if not key.startswith("{"+REL+"}"): continue
+            expected=allowed.get(el.tag)
+            wanted=("{"+REL+"}embed") if el.tag==BLIP else ("{"+REL+"}id")
+            if expected is None or key!=wanted or rels.get(value,("",""))[0]!=expected: fail()
+
+def picture_only(drawing):
+    for el in drawing.iter():
+        local=el.tag.rsplit("}",1)[-1]
+        if local in DRAWING_DENY or (local=="graphicData" and el.get("uri")!=PICTURE): fail()
+
+def margin_fields(root):
+    """Headers and footers may number pages. No other field is accepted anywhere."""
+    for el in root.iter():
+        if el.tag==T("instrText") and not PAGE_FIELD.match(el.text or ""): fail()
+        if el.tag==T("fldSimple") and not PAGE_FIELD.match(el.get(T("instr"),"")): fail()
+
+def run_text(run,out):
+    for n in run:
+        if n.tag in (T("rPr"),T("lastRenderedPageBreak"),T("softHyphen")): continue
+        if n.tag==T("t"):
+            if len(n): fail()
+            out.append(n.text or "")
+        elif n.tag==T("tab"): out.append("\t")
+        elif n.tag==T("noBreakHyphen"): out.append("-")
+        elif n.tag==T("drawing"): picture_only(n)
+        elif n.tag in (T("br"),T("cr")):
+            if n.get(T("type"),"textWrapping") not in ("textWrapping","page"): fail("unsupported_format")
+            out.append("\n")
+        else: fail("unsupported_format")
 
 def paragraph(p):
     # Only literal runs, no field expansion, no synthetic page numbers.
     out=[]
     for c in p:
-        if c.tag==T("pPr"): continue
-        if c.tag not in {T("r"),T("bookmarkStart"),T("bookmarkEnd"),T("proofErr")}:
-            fail("unsupported_format")
-        if c.tag!=T("r"): continue
-        for n in c:
-            if n.tag==T("rPr"): continue
-            if n.tag==T("t"):
-                if len(n): fail()
-                out.append(n.text or "")
-            elif n.tag==T("tab"): out.append("\t")
-            elif n.tag in (T("br"),T("cr")):
-                if n.get(T("type"),"textWrapping")!="textWrapping": fail("unsupported_format")
-                out.append("\n")
-            else: fail("unsupported_format")
+        if c.tag in (T("pPr"),T("bookmarkStart"),T("bookmarkEnd"),T("proofErr")): continue
+        if c.tag==T("r"): run_text(c,out)
+        elif c.tag==T("hyperlink"):
+            # Keep the visible words only. The target is never read into evidence.
+            for r in c:
+                if r.tag==T("r"): run_text(r,out)
+                elif r.tag!=T("proofErr"): fail("unsupported_format")
+        else: fail("unsupported_format")
     s="".join(out)
     if not safe_text(s): fail()
     return s
@@ -99,10 +140,23 @@ def paragraph(p):
 def docx_blocks(data):
     parts=read_parts(data,PART)
     if not {"[Content_Types].xml","_rels/.rels","word/document.xml"}<=parts.keys(): fail("unsupported_format")
-    roots={k:xml(v) for k,v in parts.items()}
+    roots={}
+    for name,payload in parts.items():
+        ext=name.rsplit(".",1)[-1]
+        if ext in IMAGE_MAGIC:
+            if not payload.startswith(IMAGE_MAGIC[ext]): fail()
+        else: roots[name]=xml(payload)
     for name,root in roots.items():
+        margin=bool(MARGIN.match(name))
         for el in root.iter():
-            if el.tag in DENY or el.tag.startswith("{http://schemas.openxmlformats.org/markup-compatibility/") or any(k.startswith("{"+REL+"}") for k in el.attrib): fail()
+            if el.tag in DENY or el.tag.startswith("{http://schemas.openxmlformats.org/markup-compatibility/"): fail()
+            # Fields and content controls only in page margins, which are not extracted.
+            if not margin and el.tag in (T("fldSimple"),T("fldChar"),T("instrText"),T("sdt")): fail()
+            if el.tag==T("drawing"): picture_only(el)
+        if margin: margin_fields(root)
+        if name.startswith("word/") and not name.endswith(".rels"): references(roots,name)
+        elif name.endswith(".rels") and name not in ("_rels/.rels","word/_rels/document.xml.rels") and name.startswith("word/"):
+            relationships(parts,roots,name,"word/")
     ct=roots["[Content_Types].xml"]
     if ct.tag!="{"+CT+"}Types": fail()
     overrides={}
@@ -122,6 +176,9 @@ def docx_blocks(data):
     if doc.tag!=T("document"): fail()
     body=doc.find(T("body"))
     if body is None or len(doc)!=1: fail("unsupported_format")
+    # Text in headers, footers and notes is not extracted: report partial coverage.
+    unread=any((t.text or "").strip() for name,root in roots.items() if MARGIN.match(name) or name in ("word/footnotes.xml","word/endnotes.xml") for t in root.iter(T("t")))
+    if unread: yield None,"",False
     pn=0;tn=0
     for el in body:
         if el.tag==T("sectPr"): continue
@@ -135,11 +192,11 @@ def docx_blocks(data):
             if tn>999999: fail("limit")
             rn=0
             for row in el:
-                if row.tag in (T("tblPr"),T("tblGrid")): continue
+                if row.tag in (T("tblPr"),T("tblGrid"),T("bookmarkStart"),T("bookmarkEnd")): continue
                 if row.tag!=T("tr"): fail("unsupported_format")
                 rn+=1;cn=0
                 for cell in row:
-                    if cell.tag==T("trPr"): continue
+                    if cell.tag in (T("trPr"),T("tblPrEx")): continue
                     if cell.tag!=T("tc"): fail("unsupported_format")
                     cn+=1
                     if rn>999999 or cn>999999: fail("limit")
@@ -159,6 +216,9 @@ def extract(data,mime):
         blocks=docx_blocks(data) if mime==DOCX else txt_blocks(data)
         evidence=[];candidates=[];total=0;partial=False;reason="unsupported_format";category=None
         for location,text,table in blocks:
+            if location is None:
+                partial=True
+                continue
             if len(evidence)>=1000 or len(text)>4000 or total+len(text)>200000:
                 partial=True;reason="limit";category=None
                 continue
