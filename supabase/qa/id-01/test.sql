@@ -60,7 +60,7 @@ end $$;
 do $$ declare v uuid; a jsonb; u timestamptz;
 begin
   v:=pg_temp.opp('ANA@Andina.example','Cotizacion');
-  perform pg_temp.check_match(v,'proposed|contact_email|c1|d1|e1','1 exact email, site from contact');
+  perform pg_temp.check_match(v,'proposed|contact_email|c1||e1','1 contact does not identify work site');
   if (select match_status from public.romax_opportunities where id=v)<>'suggested' then raise exception 'status'; end if;
   if (select commercial_client_id from public.romax_opportunities where id=v) is not null then raise exception 'linked by itself'; end if;
   perform pg_temp.check_match(pg_temp.opp('nuevo@pacifico.example','Cotizacion'),'proposed|corporate_domain|c2||','2 corporate domain');
@@ -73,7 +73,7 @@ begin
   perform pg_temp.check_match(pg_temp.opp('x@tercero.example','Andina Retail: AR-014 y AR-020'),'proposed|business_name|c1||','two sites are not guessed');
   perform pg_temp.check_match(pg_temp.opp('x@tercero.example','Andina Retail y Pacifico Foods'),'ambiguous||||','two clients');
   perform pg_temp.check_match(pg_temp.opp('nuevo@andina.example','Trabajo para Pacifico Foods'),'ambiguous||||','domain against another name');
-  perform pg_temp.check_match(pg_temp.opp('ana@andina.example','Visita con Pacifico Foods'),'proposed|contact_email|c1|d1|e1','exact contact outranks a mention');
+  perform pg_temp.check_match(pg_temp.opp('ana@andina.example','Visita con Pacifico Foods'),'proposed|contact_email|c1||e1','exact contact outranks a mention');
   perform pg_temp.check_match(pg_temp.opp('x@tercero.example','Sin datos'),'none||||','nothing to propose');
 
   v:=pg_temp.opp('ana@andina.example','Sin verificar','human_alert_resolution');
@@ -131,10 +131,13 @@ begin
   v:=pg_temp.opp('ana@andina.example','Automatic exact contact');
   select * into strict r from public.romax_opportunities where id=v;
   if r.match_status<>'confirmed' or r.commercial_client_id is distinct from '1d000000-0000-4000-8000-0000000000c1'::uuid
-    or r.commercial_site_id is distinct from '1d000000-0000-4000-8000-0000000000d1'::uuid
+    or r.commercial_site_id is not null
     or r.commercial_contact_id is distinct from '1d000000-0000-4000-8000-0000000000e1'::uuid
     or r.suggested_match->>'assignment' is distinct from 'automatic'
     or r.suggested_match->>'assigned_at' is null then raise exception 'verified automatic exact association failed: status=%, creator=%, role=%, match=%', r.match_status,r.created_by,current_setting('role',true),r.suggested_match; end if;
+  v:=pg_temp.opp('ana@andina.example','Automatic AR-014');
+  select * into strict r from public.romax_opportunities where id=v;
+  if r.commercial_site_id is distinct from '1d000000-0000-4000-8000-0000000000d1'::uuid then raise exception 'explicit site not linked'; end if;
   v:=pg_temp.opp('nuevo@pacifico.example','Automatic domain');
   select * into strict r from public.romax_opportunities where id=v;
   if r.commercial_client_id is distinct from '1d000000-0000-4000-8000-0000000000c2'::uuid
