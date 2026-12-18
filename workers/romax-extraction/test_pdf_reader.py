@@ -1,39 +1,14 @@
-import hashlib
 import json
 import os
 import subprocess
 import unittest
-import uuid
-from broker import Failure,Scope,_run_container
-from pdf_broker import PdfQABroker,PARSER,CONFIG,MIME
+from broker import Failure,_run_container
+from pipeline_fixtures import Ports
+from secure_pipeline import PDF,container_runner
 from pdf_contract import checked
 from pdf_fixtures import document,stream
 
 def encode(x): return json.dumps(x,ensure_ascii=True).encode()
-
-def fixture(data):
-    ids=[str(uuid.uuid4()) for _ in range(6)]
-    scope=Scope(*ids[:4])
-    source={"attempt":ids[4],"path":"/".join(("quarantine",scope.org,scope.opportunity,scope.document,ids[4])),
-            "hash":hashlib.sha256(data).hexdigest(),"size":len(data),"mime":MIME}
-    claim={"status":"running","job_id":scope.job,"lease":ids[5],"parser":PARSER,"config":CONFIG,"source":source}
-    class Control:
-        calls=[]
-        def claim(self,s):
-            assert s==scope
-            self.calls.append("claim")
-            return claim
-        def finish(self,s,l,h,r):
-            assert s==scope and l==ids[5] and h==source["hash"]
-            self.calls.append(r)
-            return r
-    class Storage:
-        calls=[]
-        def chunks(self,bucket,path,deadline):
-            assert bucket=="romax-request-attachments" and path==source["path"]
-            self.calls.append(path)
-            for i in range(0,len(data),1024): yield data[i:i+1024]
-    return scope,claim,Control(),Storage()
 
 class PdfTests(unittest.TestCase):
     @classmethod
@@ -83,7 +58,7 @@ class PdfTests(unittest.TestCase):
         for data in (document(root_extra=b"/OpenAction << /S /JavaScript /JS (synthetic) >>"),
                      document(extra_objects=(b"<< /Type /Action /S /Launch >>",)),
                      document(root_extra=b"/Names << /EmbeddedFiles << /Names [] >> >>"),
-                     document(page_extra=b"/Annots []"),
+                     document(page_extra=b"/Annots [<< /Type /Annot /Subtype /Text /Rect [1 1 2 2] >>]"),
                      document(root_extra=b"/AcroForm << /Fields [] >>")):
             with self.subTest(): self.assertEqual(self.run_pdf(data)["reason"],"unsafe_structure")
     def test_stream_expansion(self):
@@ -106,21 +81,18 @@ class PdfTests(unittest.TestCase):
         with self.assertRaises(Failure): checked(encode(r))
         r=self.run_pdf(document());r["evidence"][0]["location"]["page"]=101
         with self.assertRaises(Failure): checked(encode(r))
-    def test_real_broker_hash_and_exact_path(self):
+    def test_real_route_through_the_container(self):
         data=document(extra_objects=(stream(b"x"*70000),))
         self.assertGreater(len(data),65536)
-        scope,claim,control,storage=fixture(data)
-        b=PdfQABroker(control,storage,self.image,[claim["source"]["hash"]])
-        r=b.execute(scope,enabled=True)
-        self.assertEqual(r["status"],"succeeded",r)
-        self.assertEqual(len(control.calls),2)
+        ports=Ports(data,PDF)
+        outcome=ports.run_route(container_runner({PDF:self.image}))
+        self.assertEqual(outcome["status"],"succeeded",outcome)
+        self.assertEqual(ports.saved,[self.run_pdf(data)])
     def test_disabled_and_unapproved_digest(self):
-        data=document();scope,claim,control,storage=fixture(data)
-        b=PdfQABroker(control,storage,self.image,[])
-        with self.assertRaises(Failure): b.execute(scope)
-        self.assertEqual(control.calls,[])
-        with self.assertRaises(Failure): b.execute(scope,enabled=True)
-        self.assertEqual(storage.calls,[])
+        ports=Ports(document(),PDF)
+        for override in ({"enabled":False},{"allowed_hashes":frozenset()}):
+            with self.assertRaises(Failure): ports.run_route(container_runner({PDF:self.image}),**override)
+        self.assertEqual((ports.calls,ports.reads),([],0))
     def test_no_orphan(self):
         self.assertEqual(subprocess.check_output(["docker","ps","-aq","--filter","name=romax-qa-"],text=True).strip(),"")
 

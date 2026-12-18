@@ -1,0 +1,19 @@
+name: ROMAX spreadsheet headings
+on:
+  pull_request:
+    paths:
+      - 'workers/romax-extraction/**'
+      - '.github/workflows/romax-xlsx-headers.yml'
+  workflow_dispatch:
+jobs:
+  headers:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: workers/romax-extraction
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest -v test_romax_headers

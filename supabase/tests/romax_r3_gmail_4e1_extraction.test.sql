@@ -15,6 +15,8 @@ SELECT ('e4e10000-0000-4000-8000-0000000000'||lpad((n+10)::text,2,'0'))::uuid,'e
  'quarantine/e4e10000-0000-4000-8000-000000000001/e4e10000-0000-4000-8000-000000000004/e4e10000-0000-4000-8000-0000000000'||lpad(n::text,2,'0')||'/e4e10000-0000-4000-8000-0000000000'||lpad((n+10)::text,2,'0'),
  'quarantined','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',1024,now() FROM generate_series(10,13) n;
 INSERT INTO storage.objects(bucket_id,name,metadata) SELECT 'romax-request-attachments',object_path,jsonb_build_object('size',1024) FROM romax_docs_private.download_attempts WHERE organization_id='e4e10000-0000-4000-8000-000000000001' AND attachment_id<>'e4e10000-0000-4000-8000-000000000012';
+INSERT INTO romax_scan_private.receipts(organization_id,opportunity_id,attachment_id,source_attempt_id,source_hash,source_size,verdict,engine_version,database_version,database_published_at)
+ SELECT organization_id,opportunity_id,attachment_id,id,checksum_sha256,size_bytes,'clean','synthetic','1',now() FROM romax_docs_private.download_attempts WHERE organization_id='e4e10000-0000-4000-8000-000000000001';
 
 CREATE TEMP TABLE qa_extract(name text PRIMARY KEY,v jsonb);
 GRANT ALL ON qa_extract TO service_role,authenticated;
