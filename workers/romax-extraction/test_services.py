@@ -19,6 +19,7 @@ from service_config import Api, ConfigError, DbRefused, Session, Unavailable
 
 PROD = service_config.PRODUCTION_REFS[0]
 TEST = "abcdefghijklmnopqrst"
+KEY = bytes(range(32))
 
 
 def env(**changes):
@@ -71,6 +72,7 @@ class Guard(unittest.TestCase):
                         {"ROMAX_DB_HOST": "db.%s.supabase.co" % TEST},
                         {"ROMAX_WORKER_DB_PASSWORD": "synthetic"},
                         {"ROMAX_SCANNER_PASSWORD": "synthetic"},
+                        {"ROMAX_SCANNER_SIGNING_KEY": "synthetic"},
                         {"ROMAX_ENVIRONMENT": "production"}):
             with self.subTest(changes=changes):
                 self.rejected(**changes)
@@ -139,6 +141,7 @@ class ScannerRequests(unittest.TestCase):
             def call(self, function, arguments):
                 if function == "romax_svc_source":
                     return source
+                outer.assertEqual(arguments["p_signature"], scanner_service.signature(KEY, arguments))
                 outer.recorded.append(arguments["p_verdict"])
         self.fake = Fake()
 
@@ -147,7 +150,7 @@ class ScannerRequests(unittest.TestCase):
                    "database_published_at": dt.datetime.now(dt.timezone.utc).isoformat()}
         issuer = scanner_service.Issuer(
             self.fake, scan or (lambda d, h: dict(details, verdict="clean", sha256=h)),
-            lambda: {self.digest} if allowed is None else allowed)
+            lambda: {self.digest} if allowed is None else allowed, KEY)
         request = dict(zip(("org", "opportunity", "document", "job"), self.scope), op="scan")
         request.update(header)
         return issuer.handle(request, self.data if data is None else data)
@@ -161,6 +164,17 @@ class ScannerRequests(unittest.TestCase):
                       self.ask(document=str(uuid.uuid4())), self.ask(op="record"), self.ask(org="x")):
             self.assertIn("refused", reply)
         self.assertEqual(self.recorded, [])
+
+    def test_signature_covers_every_field_and_needs_the_key(self):
+        receipt = {name: "x" for name in ("p_org", "p_op", "p_doc", "p_hash", "p_size", "p_verdict", "p_engine",
+                                          "p_database", "p_database_published")}
+        signed = scanner_service.signature(KEY, receipt)
+        for name in receipt:
+            self.assertNotEqual(scanner_service.signature(KEY, dict(receipt, **{name: "y"})), signed, name)
+        self.assertNotEqual(scanner_service.signature(bytes(32), receipt), signed)
+        for bad in ("", "a" * 63, "g" * 64, "A" * 64):
+            with self.assertRaises(ConfigError):
+                scanner_service.signing_key(bad)
 
     def test_antivirus_failure_certifies_nothing(self):
         def down(data, digest):

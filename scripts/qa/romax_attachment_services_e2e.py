@@ -16,6 +16,7 @@ import uuid
 
 sys.path.insert(0, os.path.dirname(__file__))
 import romax_attachment_joint_e2e as joint
+import scanner_service
 from attachment_pipeline import PROFILES
 from romax_attachment_joint_e2e import EICAR, SERVICE, company, document, job_for, person, psql, rpc, text
 
@@ -33,6 +34,7 @@ def identity(label):
 
 
 SCANNER, WORKER, READER = identity("scan"), identity("work"), identity("reader")
+SIGNING_KEY = secrets.token_hex(32)
 ROLES = ((SCANNER, "romax_scan_api"), (WORKER, "romax_work_api"), (READER, "romax_reader"))
 items = []
 
@@ -59,6 +61,7 @@ def data_env(**more):
 
 
 def scanner_env(**more):
+    more.setdefault("ROMAX_SCANNER_SIGNING_KEY", SIGNING_KEY)
     return data_env(ROMAX_SCANNER_EMAIL=SCANNER["email"], ROMAX_SCANNER_PASSWORD=SCANNER["password"],
                     ROMAX_CLAMD_SOCKET=joint.SOCKET, ROMAX_CLAMD_UID=str(joint.CLAMD_UID),
                     ROMAX_CLAMD_GID=str(grp.getgrnam(AV_GROUP).gr_gid),
@@ -197,6 +200,8 @@ def guard():
             env.pop(key)
         refused("worker_service.py", env, WORK_USER, message)
     refused("scanner_service.py", scanner_env(ROMAX_READER_PASSWORD="x"), SCAN_USER, "another identity")
+    refused("worker_service.py", worker_env(ROMAX_SCANNER_SIGNING_KEY=SIGNING_KEY), WORK_USER, "another identity")
+    refused("scanner_service.py", scanner_env(ROMAX_SCANNER_SIGNING_KEY="short"), SCAN_USER, "signing key")
     refused("worker_service.py", worker_env(ROMAX_API_ANON_KEY=SERVICE), WORK_USER, "administrator key")
     refused("box_service.py", box_env(ROMAX_WORKER_PASSWORD="x"), BOX_USER, "must not hold credentials")
     refused("worker_service.py", worker_env(), WORK_USER, "not marked")
@@ -478,14 +483,71 @@ def reader_access(a, b):
     print("REPORT definer functions the reading role may run: %s" % functions)
 
 
+def forged_receipts(a):
+    """What whoever holds the service key can try: a new user with the scanner's role."""
+    item, scope = add(a, text("constancia-falsa"))
+    forger = identity("forger")
+    status, raw = joint.http("POST", "/auth/v1/admin/users", SERVICE, body=json.dumps(
+        dict(forger, email_confirm=True, role="romax_scan_api")).encode())
+    assert status == 200, (status, raw)
+    token = sign_in(forger)
+    status, source = rpc("romax_svc_source", {"p_org": scope.org, "p_op": scope.opportunity, "p_job": scope.job},
+                         joint.ANON, token)
+    assert status == 200, (status, source)
+    receipt = {"p_org": scope.org, "p_op": scope.opportunity, "p_doc": item["doc"], "p_hash": source["hash"],
+               "p_size": source["size"], "p_verdict": "clean", "p_engine": "1", "p_database": "1",
+               "p_database_published": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    count = lambda: psql("SELECT count(*) FROM romax_scan_private.receipts WHERE attachment_id=:'doc';",
+                         doc=item["doc"])
+    real = scanner_service.signature(bytes.fromhex(SIGNING_KEY), receipt)
+    attempts = [("romax_scan_record", receipt),
+                ("romax_svc_record", dict(receipt, p_signature="0" * 64)),
+                ("romax_svc_record", dict(receipt, p_signature=scanner_service.signature(bytes(32), receipt))),
+                ("romax_svc_record", dict(receipt, p_verdict="infected", p_signature=real))]
+    for name, args in attempts:
+        status, body = rpc(name, args, joint.ANON, token)
+        assert status >= 400 and body.get("code") == "42501", (name, status, body)
+    status, body = rpc("romax_svc_record", dict(receipt, p_signature=real), joint.ANON, SERVICE)
+    assert status >= 400, (status, body)
+    status, raw = joint.http("GET", "/rest/v1/signing_keys?limit=1", SERVICE, SERVICE,
+                             extra={"Accept-Profile": "romax_scan_private"})
+    assert status == 406, (status, raw[:200])
+    assert count() == "0"
+    # Control: the same call is accepted with the scanner's secret, so the refusals are about it.
+    status, body = rpc("romax_svc_record", dict(receipt, p_signature=real), joint.ANON, token)
+    assert status == 200 and count() == "1", (status, body)
+    cancel(a, scope)
+    print("PASS receipts: an administrator-made scanner user cannot certify without the scanner's secret")
+
+
+def api_retry():
+    """How the API treats the error code the older functions use. Bounded: it stops failing at 25."""
+    psql("CREATE SEQUENCE public.romax_qa_tries; CREATE FUNCTION public.romax_qa_conflict() RETURNS bigint "
+         "LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $f$ DECLARE n bigint; BEGIN "
+         "n:=nextval('public.romax_qa_tries'); IF n<25 THEN RAISE EXCEPTION 'conflict' USING ERRCODE='40001'; "
+         "END IF; RETURN n; END $f$; GRANT EXECUTE ON FUNCTION public.romax_qa_conflict() TO anon; "
+         "NOTIFY pgrst, 'reload schema';")
+    answer = []
+    wait_until(lambda: answer.append(rpc("romax_qa_conflict", {}, joint.ANON)) or answer[-1][0] != 404,
+               60, "the API to see the probe function")
+    status, body = answer[-1]
+    tries = psql("SELECT last_value FROM public.romax_qa_tries;")
+    spec = json.loads(joint.http("GET", "/rest/v1/", SERVICE, SERVICE)[1] or b"{}")
+    print("REPORT API version: %s" % spec.get("info", {}).get("version"))
+    print("REPORT one API call to a function raising 40001 (stops failing at 25): status %s, executions %s"
+          % (status, tries))
+    psql("DROP FUNCTION public.romax_qa_conflict(); DROP SEQUENCE public.romax_qa_tries;")
+
+
 def permissions(processes):
     nobody = str(uuid.uuid4())
     ids = {"p_org": nobody, "p_op": nobody, "p_job": nobody}
     record = {"p_org": nobody, "p_op": nobody, "p_doc": nobody, "p_hash": "a" * 64, "p_size": 1,
               "p_verdict": "clean", "p_engine": "1", "p_database": "1",
               "p_database_published": "2026-01-01T00:00:00Z"}
+    signed = dict(record, p_signature="0" * 64)
     forbidden = {
-        "worker": (WORKER, [("romax_svc_record", record), ("romax_scan_record", record), ("romax_svc_source", ids),
+        "worker": (WORKER, [("romax_svc_record", signed), ("romax_scan_record", record), ("romax_svc_source", ids),
                             ("romax_extract_claim", ids), ("romax_read_open", ids),
                             ("romax_scan_revoke", {"p_receipt": nobody, "p_reason": "synthetic"})]),
         "scanner": (SCANNER, [("romax_svc_claim", ids), ("romax_extract_claim", ids), ("romax_extract_pending", {"p_limit": 1}),
@@ -569,6 +631,7 @@ def main():
         assert status == 200, (status, raw)
     guard()  # before the marker exists
     psql("INSERT INTO romax_runtime_private.test_marker(project_ref) VALUES ('local');")
+    psql("INSERT INTO romax_scan_private.signing_keys(secret) VALUES (decode(:'key','hex'));", key=SIGNING_KEY)
     a = company("A", person("svc-a"))
     b = company("B", person("svc-b"))
     off = company("off", a["owner"])
@@ -593,6 +656,8 @@ def main():
         scanner = failures(a, scanner)
         box = retries(a, images["broken"], images["sleeping"], box)
         permissions((scanner, box))
+        forged_receipts(a)
+        api_retry()
     finally:
         stop(scanner)
         stop(box)

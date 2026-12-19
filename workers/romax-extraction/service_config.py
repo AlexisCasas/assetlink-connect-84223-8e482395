@@ -79,9 +79,10 @@ def load(env, role):
         raise ConfigError("no database connection is used; remove the database settings")
     if env.get("ROMAX_STORAGE_KEY"):
         raise ConfigError("no storage key is used")
-    other = ("ROMAX_WORKER_PASSWORD", "ROMAX_READER_PASSWORD") if role == "scanner" else ("ROMAX_SCANNER_PASSWORD",)
+    other = ("ROMAX_WORKER_PASSWORD", "ROMAX_READER_PASSWORD") if role == "scanner" else (
+        "ROMAX_SCANNER_PASSWORD", "ROMAX_SCANNER_SIGNING_KEY")
     if any(env.get(name) for name in other):
-        raise ConfigError("this service must not hold another identity's password")
+        raise ConfigError("this service must not hold another identity's secret")
     url, public = api_settings(env, ref)
     prefix = "ROMAX_%s_" % role.upper()
     return {"ref": ref, "role": role, "url": url, "public": public,

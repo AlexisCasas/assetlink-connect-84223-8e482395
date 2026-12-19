@@ -8,8 +8,10 @@ the caller cannot choose the verdict.
 Frames: 4-byte length + JSON header, then for "scan" 4-byte length + bytes.
 """
 import hashlib
+import hmac
 import json
 import os
+import re
 import signal
 import socket
 import struct
@@ -48,16 +50,31 @@ def peer_uid(conn):
     return struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
 
 
+def signing_key(value):
+    if not re.fullmatch(r"[a-f0-9]{64}", value):
+        raise ConfigError("the signing key must be 32 random bytes in hexadecimal")
+    return bytes.fromhex(value)
+
+
+def signature(key, receipt):
+    """Same fields, order and separator as romax_svc_record checks in the database."""
+    fields = ("p_org", "p_op", "p_doc", "p_hash", "p_size", "p_verdict", "p_engine", "p_database",
+              "p_database_published")
+    message = "\n".join(str(receipt[name]) for name in fields)
+    return hmac.new(key, message.encode(), hashlib.sha256).hexdigest()
+
+
 class Issuer:
-    def __init__(self, database, scan, allowed):
-        self.database, self.scan, self.allowed = database, scan, allowed
+    def __init__(self, database, scan, allowed, key):
+        self.database, self.scan, self.allowed, self.key = database, scan, allowed, key
 
     def _record(self, scope, source, verdict, details):
-        self.database.call("romax_svc_record", {
+        receipt = {
             "p_org": scope.org, "p_op": scope.opportunity, "p_doc": scope.document,
             "p_hash": source["hash"], "p_size": source["size"], "p_verdict": verdict,
             "p_engine": details["engine_version"], "p_database": details["database_version"],
-            "p_database_published": details["database_published_at"]})
+            "p_database_published": details["database_published_at"]}
+        self.database.call("romax_svc_record", dict(receipt, p_signature=signature(self.key, receipt)))
 
     def handle(self, header, data):
         try:
@@ -129,6 +146,7 @@ def build(env):
         clamd_gid = int(env["ROMAX_CLAMD_GID"]) if env.get("ROMAX_CLAMD_GID") else None
     except ValueError:
         raise ConfigError("user ids must be numbers") from None
+    key = signing_key(service_config.required(env, "ROMAX_SCANNER_SIGNING_KEY"))
     listed = settings["allowed_hashes_file"]
     service_config.allowed_hashes(listed)
     database = service_config.connect(settings)
@@ -137,7 +155,8 @@ def build(env):
     def scan(data, digest):
         return clamav_scan(data, digest, socket_path=clamd, service_uid=clamd_uid, service_gid=clamd_gid)
 
-    return Issuer(database, scan, lambda: service_config.allowed_hashes(listed)), path, worker_uid
+    return Issuer(database, scan, lambda: service_config.allowed_hashes(listed),
+                  key), path, worker_uid
 
 
 def main():
