@@ -50,6 +50,10 @@ Salida 78: configuración rechazada. 69: base, inicio de sesión o Docker no dis
 
 Si muere la lectura, el lanzador termina el trabajo en curso (máximo 60 segundos) y borra el contenedor. Si muere el lanzador, el contenedor queda hasta que arranca el siguiente, que borra los que tienen la etiqueta `romax.reader=1`. Por eso el supervisor debe reiniciarlo solo.
 
+## Errores de la API
+
+PostgREST 14 reintenta sin fin una función que falla con `40001` ([nota de Supabase](https://supabase.com/kb/troubleshooting/high-cpu-and-infinite-transaction-retries-when-using-custom-error-codes-in-rpc-functions-77326b)). Los servicios llaman a envolturas `romax_svc_*` que devuelven `P0001` con el mismo mensaje. No deben llamar a las funciones originales.
+
 ## Protección contra producción
 
 1. La referencia de producción en cualquier ajuste, o una clave de administrador, detiene el arranque.

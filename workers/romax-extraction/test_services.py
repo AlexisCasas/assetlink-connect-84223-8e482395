@@ -137,7 +137,7 @@ class ScannerRequests(unittest.TestCase):
 
         class Fake:
             def call(self, function, arguments):
-                if function == "romax_scan_source":
+                if function == "romax_svc_source":
                     return source
                 outer.recorded.append(arguments["p_verdict"])
         self.fake = Fake()

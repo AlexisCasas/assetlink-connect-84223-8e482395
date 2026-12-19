@@ -53,7 +53,7 @@ class Issuer:
         self.database, self.scan, self.allowed = database, scan, allowed
 
     def _record(self, scope, source, verdict, details):
-        self.database.call("romax_scan_record", {
+        self.database.call("romax_svc_record", {
             "p_org": scope.org, "p_op": scope.opportunity, "p_doc": scope.document,
             "p_hash": source["hash"], "p_size": source["size"], "p_verdict": verdict,
             "p_engine": details["engine_version"], "p_database": details["database_version"],
@@ -65,7 +65,7 @@ class Issuer:
             scope = Scope(header["org"], header["opportunity"], header["document"], header["job"])
             if op not in ("source", "scan"):
                 return {"refused": "request"}
-            source = self.database.call("romax_scan_source",
+            source = self.database.call("romax_svc_source",
                                         {"p_org": scope.org, "p_op": scope.opportunity, "p_job": scope.job})
             # The job decides which document it is; a caller cannot point a receipt elsewhere.
             if not source["path"].startswith("quarantine/%s/%s/%s/" % (scope.org, scope.opportunity, scope.document)):

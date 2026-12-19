@@ -410,9 +410,12 @@ def reader_access(a, b):
     work_token = sign_in(WORKER)
 
     def open_read(scope, ok=True, org=None):
-        status, body = rpc("romax_read_open", {"p_org": org or scope.org, "p_op": scope.opportunity,
+        began = time.monotonic()
+        status, body = rpc("romax_svc_read_open", {"p_org": org or scope.org, "p_op": scope.opportunity,
                            "p_job": scope.job}, joint.ANON, work_token)
         assert (status == 200) is ok, (status, body)
+        # A refusal the API retried would only come back after something expired.
+        assert time.monotonic() - began < 10, "the API did not answer at once"
         return json.dumps(body)
 
     def denied(*wanted):
@@ -482,9 +485,10 @@ def permissions(processes):
               "p_verdict": "clean", "p_engine": "1", "p_database": "1",
               "p_database_published": "2026-01-01T00:00:00Z"}
     forbidden = {
-        "worker": (WORKER, [("romax_scan_record", record), ("romax_scan_source", ids),
+        "worker": (WORKER, [("romax_svc_record", record), ("romax_scan_record", record), ("romax_svc_source", ids),
+                            ("romax_extract_claim", ids), ("romax_read_open", ids),
                             ("romax_scan_revoke", {"p_receipt": nobody, "p_reason": "synthetic"})]),
-        "scanner": (SCANNER, [("romax_extract_claim", ids), ("romax_extract_pending", {"p_limit": 1}),
+        "scanner": (SCANNER, [("romax_svc_claim", ids), ("romax_extract_claim", ids), ("romax_extract_pending", {"p_limit": 1}),
                               ("romax_scan_check", dict(ids, p_lease=nobody)), ("romax_read_open", ids)]),
     }
     for label, (who, calls) in forbidden.items():
@@ -509,6 +513,13 @@ def permissions(processes):
                         "AND has_function_privilege('%s',p.oid,'EXECUTE');" % role)
         assert reaching == "0", (role, reaching)
         assert psql("SELECT rolcanlogin FROM pg_roles WHERE rolname='%s';" % role) == "f"
+    work_token, began = sign_in(WORKER), time.monotonic()
+    who, scope = items[0][0]["who"], items[0][1]
+    status, body = rpc("romax_svc_claim", {"p_org": who["org"], "p_op": who["op"], "p_job": scope.job},
+                       joint.ANON, work_token)
+    assert status == 400 and body["code"] == "P0001" and "Job not claimable" in body["message"], (status, body)
+    assert time.monotonic() - began < 10
+    print("PASS a busy or finished job is refused at once, not retried by the API")
     print("PASS service roles cannot log in to the database and no exposed function makes HTTP calls for them")
 
     # Why there are no logins: PUBLIC holds these, and the project owner may be unable to take them away.

@@ -51,19 +51,19 @@ class Queue:
         return self._call("romax_extract_pending", {"p_limit": limit})
 
     def open_read(self, s):
-        return self._call("romax_read_open", self._job(s))
+        return self._call("romax_svc_read_open", self._job(s))
 
     def close_read(self, s):
         return self._call("romax_read_close", {"p_job": s.job})
 
     def claim(self, s):
-        return self._call("romax_extract_claim", self._job(s))
+        return self._call("romax_svc_claim", self._job(s))
 
     def check(self, s, lease):
-        return self._call("romax_scan_check", dict(self._job(s), p_lease=lease))
+        return self._call("romax_svc_check", dict(self._job(s), p_lease=lease))
 
     def finish(self, s, lease, digest, result):
-        return self._call("romax_extract_finish", dict(
+        return self._call("romax_svc_finish", dict(
             self._job(s), p_lease=lease, p_source_hash=digest, p_status=result["status"],
             p_reason=result["reason"], p_evidence=result["evidence"], p_candidates=result["candidates"]))
 

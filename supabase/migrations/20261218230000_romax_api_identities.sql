@@ -17,17 +17,73 @@ GRANT USAGE ON SCHEMA romax_extract_private TO romax_work_api;
 GRANT EXECUTE ON FUNCTION romax_runtime_private.marker(),public.romax_runtime_marker() TO romax_scan_api,romax_work_api;
 
 GRANT EXECUTE ON FUNCTION
- romax_scan_private.source_for_scan(uuid,uuid,uuid),public.romax_scan_source(uuid,uuid,uuid),
- romax_scan_private.record(uuid,uuid,uuid,text,bigint,text,text,text,timestamptz),
- public.romax_scan_record(uuid,uuid,uuid,text,bigint,text,text,text,timestamptz)
+ romax_scan_private.source_for_scan(uuid,uuid,uuid),
+ romax_scan_private.record(uuid,uuid,uuid,text,bigint,text,text,text,timestamptz)
 TO romax_scan_api;
 
 GRANT EXECUTE ON FUNCTION
  romax_extract_private.pending(integer),public.romax_extract_pending(integer),
- romax_extract_private.claim(uuid,uuid,uuid),public.romax_extract_claim(uuid,uuid,uuid),
+ romax_extract_private.claim(uuid,uuid,uuid),
  romax_extract_private.finish(uuid,uuid,uuid,uuid,text,text,text,jsonb,jsonb),
- public.romax_extract_finish(uuid,uuid,uuid,uuid,text,text,text,jsonb,jsonb),
- romax_scan_private.check_job(uuid,uuid,uuid,uuid),public.romax_scan_check(uuid,uuid,uuid,uuid),
- romax_runtime_private.open_read(uuid,uuid,uuid),public.romax_read_open(uuid,uuid,uuid),
+ romax_scan_private.check_job(uuid,uuid,uuid,uuid),
+ romax_runtime_private.open_read(uuid,uuid,uuid),
  romax_runtime_private.close_read(uuid),public.romax_read_close(uuid)
 TO romax_work_api;
+
+-- PostgREST 14 retries a call that fails with 40001 (or 40P01) without end, and these
+-- functions use 40001 to say "busy" or "stale". The services call these wrappers, which
+-- report the same refusal with an ordinary error.
+CREATE FUNCTION public.romax_svc_source(p_org uuid,p_op uuid,p_job uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+BEGIN
+ RETURN romax_scan_private.source_for_scan(p_org,p_op,p_job);
+EXCEPTION WHEN serialization_failure OR deadlock_detected THEN
+ RAISE EXCEPTION '%',SQLERRM USING ERRCODE='P0001';
+END $$;
+REVOKE ALL ON FUNCTION public.romax_svc_source(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.romax_svc_source(uuid,uuid,uuid) TO romax_scan_api;
+CREATE FUNCTION public.romax_svc_record(p_org uuid,p_op uuid,p_doc uuid,p_hash text,p_size bigint,p_verdict text,p_engine text,p_database text,p_database_published timestamptz) RETURNS jsonb
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+BEGIN
+ RETURN romax_scan_private.record(p_org,p_op,p_doc,p_hash,p_size,p_verdict,p_engine,p_database,p_database_published);
+EXCEPTION WHEN serialization_failure OR deadlock_detected THEN
+ RAISE EXCEPTION '%',SQLERRM USING ERRCODE='P0001';
+END $$;
+REVOKE ALL ON FUNCTION public.romax_svc_record(uuid,uuid,uuid,text,bigint,text,text,text,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.romax_svc_record(uuid,uuid,uuid,text,bigint,text,text,text,timestamptz) TO romax_scan_api;
+CREATE FUNCTION public.romax_svc_claim(p_org uuid,p_op uuid,p_job uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+BEGIN
+ RETURN romax_extract_private.claim(p_org,p_op,p_job);
+EXCEPTION WHEN serialization_failure OR deadlock_detected THEN
+ RAISE EXCEPTION '%',SQLERRM USING ERRCODE='P0001';
+END $$;
+REVOKE ALL ON FUNCTION public.romax_svc_claim(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.romax_svc_claim(uuid,uuid,uuid) TO romax_work_api;
+CREATE FUNCTION public.romax_svc_finish(p_org uuid,p_op uuid,p_job uuid,p_lease uuid,p_source_hash text,p_status text,p_reason text,p_evidence jsonb,p_candidates jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+BEGIN
+ RETURN romax_extract_private.finish(p_org,p_op,p_job,p_lease,p_source_hash,p_status,p_reason,p_evidence,p_candidates);
+EXCEPTION WHEN serialization_failure OR deadlock_detected THEN
+ RAISE EXCEPTION '%',SQLERRM USING ERRCODE='P0001';
+END $$;
+REVOKE ALL ON FUNCTION public.romax_svc_finish(uuid,uuid,uuid,uuid,text,text,text,jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.romax_svc_finish(uuid,uuid,uuid,uuid,text,text,text,jsonb,jsonb) TO romax_work_api;
+CREATE FUNCTION public.romax_svc_check(p_org uuid,p_op uuid,p_job uuid,p_lease uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+BEGIN
+ RETURN romax_scan_private.check_job(p_org,p_op,p_job,p_lease);
+EXCEPTION WHEN serialization_failure OR deadlock_detected THEN
+ RAISE EXCEPTION '%',SQLERRM USING ERRCODE='P0001';
+END $$;
+REVOKE ALL ON FUNCTION public.romax_svc_check(uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.romax_svc_check(uuid,uuid,uuid,uuid) TO romax_work_api;
+CREATE FUNCTION public.romax_svc_read_open(p_org uuid,p_op uuid,p_job uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+BEGIN
+ RETURN romax_runtime_private.open_read(p_org,p_op,p_job);
+EXCEPTION WHEN serialization_failure OR deadlock_detected THEN
+ RAISE EXCEPTION '%',SQLERRM USING ERRCODE='P0001';
+END $$;
+REVOKE ALL ON FUNCTION public.romax_svc_read_open(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.romax_svc_read_open(uuid,uuid,uuid) TO romax_work_api;
