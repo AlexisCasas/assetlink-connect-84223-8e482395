@@ -41,7 +41,7 @@ Además, las migraciones `20261216170000` y `20261216180000` (prioridad, envío,
 ## Publicación (requiere autorización aparte)
 
 1. Confirmar PostgREST y que las cuatro funciones siguen siendo las revisadas. La migración compara su huella y, si alguna cambió, se detiene sin modificar nada.
-2. Aplicar solo `20261218235900_romax_conflict_without_retry.sql` como una transacción, en horario de poco uso. No usar `supabase db push`, que arrastraría otras migraciones pendientes.
+2. Aplicar solo `20261218235900_romax_conflict_without_retry.sql` como una transacción, en horario de poco uso. No usar `supabase db push`, que arrastraría otras migraciones pendientes. Como su fecha es posterior a las de esas pendientes, aplicarlas después exigirá revisar el orden del historial (la CLI pide `--include-all`).
 3. Publicar la pantalla. El orden entre 2 y 3 no importa: el código de error no cambia.
 4. Comprobar sin crear conflictos: definiciones, permisos y que guardar sigue funcionando. Provocar un conflicto real solo con datos de prueba autorizados.
 5. Vigilar respuestas 409 y errores 500 de esas cuatro rutas.
