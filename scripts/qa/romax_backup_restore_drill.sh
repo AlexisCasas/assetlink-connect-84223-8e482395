@@ -18,10 +18,17 @@ from pg_class c join pg_namespace n on n.oid=c.relnamespace
 where c.relkind in ('r','p') and (n.nspname='public' or n.nspname like 'romax%'
   or (n.nspname,c.relname) in (('auth','users'),('auth','identities'),('storage','buckets'),('storage','objects'),
                               ('supabase_migrations','schema_migrations'),('cron','job'),('vault','secrets')));
-select 'function '||p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||p.proowner::regrole::text||' '
-  ||coalesce((select string_agg(a::text,',' order by a::text) from unnest(p.proacl) a),'-')
+select 'function '||p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||p.proowner::regrole::text
 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
 where p.prokind='f' and (n.nspname='public' or n.nspname like 'romax%');
+select 'grant '||p.oid::regprocedure::text||' '
+  ||coalesce((select string_agg(a::text,',' order by a::text) from unnest(p.proacl) a),'default')
+from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+where p.prokind='f' and (n.nspname='public' or n.nspname like 'romax%');
+select 'tablegrant '||n.nspname||'.'||c.relname||' '
+  ||coalesce((select string_agg(a::text,',' order by a::text) from unnest(c.relacl) a),'default')
+from pg_class c join pg_namespace n on n.oid=c.relnamespace
+where c.relkind in ('r','p','v','m','S') and (n.nspname='public' or n.nspname like 'romax%');
 select 'policy '||schemaname||'.'||tablename||' '||md5(concat_ws('|',policyname,permissive,roles::text,cmd,qual,with_check))
 from pg_policies where schemaname in ('public','storage') or schemaname like 'romax%';
 select 'trigger '||n.nspname||'.'||c.relname||' '||t.tgname from pg_trigger t join pg_class c on c.oid=t.tgrelid
@@ -46,6 +53,14 @@ supabase db dump --local --schema supabase_migrations -f "$WORK/history_schema.s
 supabase db dump --local --data-only --use-copy --schema supabase_migrations -f "$WORK/history_data.sql" >/dev/null
 wc -c "$WORK"/*.sql | sed "s#$WORK/##"
 
+cat >"$WORK/before_restore.sql" <<'SQL'
+-- A new Supabase project grants anon, authenticated and service_role on every new object of postgres.
+-- The dump does not take those grants back, so they are removed first; the dump then sets the original defaults.
+alter default privileges for role postgres in schema public revoke all on tables from anon, authenticated, service_role;
+alter default privileges for role postgres in schema public revoke all on sequences from anon, authenticated, service_role;
+alter default privileges for role postgres in schema public revoke all on functions from anon, authenticated, service_role;
+SQL
+
 echo "== restore into an empty database"
 supabase stop --no-backup >/dev/null
 mv supabase/migrations "$WORK/migrations"
@@ -53,7 +68,7 @@ mkdir supabase/migrations
 restore_status=0
 { supabase start >/dev/null &&
   psql "$DB" -q --single-transaction -v ON_ERROR_STOP=1 -v VERBOSITY=terse \
-    -f "$WORK/roles.sql" -f "$WORK/schema.sql" -c 'SET session_replication_role = replica' -f "$WORK/data.sql" \
+    -f "$WORK/roles.sql" -f "$WORK/before_restore.sql" -f "$WORK/schema.sql" -c 'SET session_replication_role = replica' -f "$WORK/data.sql" \
     -f "$WORK/history_schema.sql" -f "$WORK/history_data.sql" >/dev/null 2>"$WORK/restore.log"; } || restore_status=$?
 rmdir supabase/migrations
 mv "$WORK/migrations" supabase/migrations
@@ -66,13 +81,13 @@ echo "== compare"
 fingerprint | sort >"$WORK/after"
 comm -23 "$WORK/before" "$WORK/after" >"$WORK/lost"
 comm -13 "$WORK/before" "$WORK/after" >"$WORK/extra"
-for kind in table function policy trigger extension; do
+for kind in table function grant tablegrant policy trigger extension; do
   echo "REPORT $kind: $(grep -c "^$kind " "$WORK/before" || true) before, $(grep -c "^$kind " "$WORK/lost" || true) not equal after restoring"
+  # Names, hashes and role names only: no row values.
+  { grep "^$kind " "$WORK/lost" || true; } | head -8 | sed 's/^/REPORT   source:   /' | cut -c1-260
+  { grep "^$kind " "$WORK/extra" || true; } | head -8 | sed 's/^/REPORT   restored: /' | cut -c1-260
 done
-# Names only: the hashes are cut off.
-sed 's/^/REPORT only in the source: /' "$WORK/lost" | awk '{print $1,$2,$3,$4,$5,$6,$7}' | head -60
-sed 's/^/REPORT only in the restored: /' "$WORK/extra" | awk '{print $1,$2,$3,$4,$5,$6,$7}' | head -60
-if grep -Eq '^(table (public|romax)|function |policy (public|romax)|trigger (public|romax))' "$WORK/lost"; then
+if grep -Eq '^(table (public|romax)|function |grant |tablegrant |policy (public|romax)|trigger (public|romax))' "$WORK/lost"; then
   echo "ROMAX_BACKUP_RESTORE=FAIL application data or definitions differ"; exit 1
 fi
-echo "ROMAX_BACKUP_RESTORE=PASS application tables, functions, policies and triggers are equal"
+echo "ROMAX_BACKUP_RESTORE=PASS application tables, functions, grants, policies and triggers are equal"
