@@ -56,11 +56,11 @@ def token(user):
 
 
 def call(name, args, user=None, timeout=20):
-    """(status, body, seconds). user None is the anonymous visitor."""
-    key = STACK["ANON_KEY"]
+    """(status, body, seconds). user None is the anonymous visitor, "service" the server key."""
+    key = STACK["SERVICE_ROLE_KEY" if user == "service" else "ANON_KEY"]
     request = urllib.request.Request(
         "%s/rest/v1/rpc/%s" % (API, name), data=json.dumps(args).encode(), method="POST",
-        headers={"apikey": key, "Authorization": "Bearer " + (token(user) if user else key),
+        headers={"apikey": key, "Authorization": "Bearer " + (token(user) if user and user != "service" else key),
                  "Content-Type": "application/json"})
     began = time.monotonic()
     try:
@@ -118,7 +118,10 @@ WITH a AS (INSERT INTO public.romax_opportunity_analyses(organization_id,opportu
  VALUES ('%(o)s','%(p)s',1) RETURNING id)
 INSERT INTO public.romax_opportunity_analysis_items(id,organization_id,analysis_id,item_type,description,quantity,unit_code)
 SELECT '%(i)s','%(o)s',id,'service','Synthetic item',2,'und' FROM a;
-""" % {"u": QUOTE_USER, "o": QUOTE_ORG, "p": QUOTE_OP, "i": QUOTE_ITEM})
+INSERT INTO public.romax_gmail_connections(organization_id,status,mailbox_email,refresh_ciphertext,connected_by,connected_at)
+VALUES ('%(g)s','connected','mailbox@example.test','synthetic','%(a)s','%(c)s');
+""" % {"u": QUOTE_USER, "o": QUOTE_ORG, "p": QUOTE_OP, "i": QUOTE_ITEM, "g": RequestReview.ORG,
+       "a": RequestReview.user, "c": VerifiedReview.CONNECTED})
 
 
 # --- the four operations -----------------------------------------------------------
@@ -172,6 +175,17 @@ class RequestReview:
                     "FROM public.romax_request_revisions WHERE opportunity_id='%s'" % self.OP)
 
 
+class VerifiedReview(RequestReview):
+    """The save the Gmail server function makes for «Releer hilo Gmail» suggestions."""
+    rpc, user = "romax_save_request_review_verified", "service"
+    outsider = RequestReview.user  # a signed-in owner may not call it directly
+    CONNECTED = "2026-10-01T00:00:00+00:00"
+
+    def args(self, expected, variant):
+        return dict(super().args(expected, variant), p_actor=RequestReview.user,
+                    p_verified={"connection_at": self.CONNECTED, "fields": {}, "observations": {}})
+
+
 class ProposalReview:
     rpc, message = "romax_extract_review_human", "Review version conflict"
     user, outsider = "e4e10000-0000-4000-8000-000000000003", QUOTE_USER
@@ -223,7 +237,7 @@ class Planning:
                     "FROM public.work_orders w WHERE id='%s'" % self.ORDER)
 
 
-OPERATIONS = (Quote(), RequestReview(), ProposalReview(), Planning())
+OPERATIONS = (Quote(), RequestReview(), VerifiedReview(), ProposalReview(), Planning())
 
 
 def succeed(op, variant):
@@ -264,7 +278,7 @@ def before():
         # Ends the loop left behind, so the next measurement is clean.
         subprocess.run(["docker", "restart", container("rest")], check=True, capture_output=True)
         wait_for_api()
-    print("PASS without the fix each of the four conflicts is executed again and again")
+    print("PASS without the fix each of these conflicts is executed again and again")
 
 
 def wait_for_api():
@@ -322,6 +336,13 @@ def after():
                 assert status in (401, 403) and body["code"] == "42501", (op.rpc, who, status, body)
         assert op.data() == data
         print("PASS %s: another organization and anonymous visitors are refused, stale or not" % op.rpc)
+    op = VerifiedReview()
+    data = op.data()
+    for expected in (op.current(), op.stale()):
+        status, body, _ = call(op.rpc, dict(op.args(expected, 5), p_actor=QUOTE_USER), "service")
+        assert status == 403 and body["code"] == "42501", (status, body)
+    assert op.data() == data
+    print("PASS the server save refuses an actor from another organization")
     left = psql(
         "SELECT coalesce(string_agg(p.proname,', ' ORDER BY p.proname),'none') FROM pg_proc p "
         "JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' "
