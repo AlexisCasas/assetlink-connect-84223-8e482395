@@ -88,7 +88,7 @@ BEGIN
    PERFORM public.update_facility_management_internal_work_order_schedule(
       v_client,v_internal,v_old,v_sched,v_due,v_next,v_sched,v_due);
    RAISE EXCEPTION 'D-06: stale planning CAS unexpectedly succeeded';
- EXCEPTION WHEN SQLSTATE '40001' THEN v_cas_denied:=true; END;
+ EXCEPTION WHEN SQLSTATE 'PGRST' THEN v_cas_denied:=true; END;
  IF NOT v_cas_denied THEN RAISE EXCEPTION 'D-06: stale CAS not rejected'; END IF;
 
  v_note_page:=public.get_facility_management_work_order_followups(

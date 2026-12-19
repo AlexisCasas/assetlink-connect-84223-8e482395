@@ -3,7 +3,7 @@ import {supabase} from '@/integrations/supabase/client';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Textarea} from '@/components/ui/textarea';
-import {gmailConnection} from './GmailConnectionPanel';
+import {gmailConnection,GMAIL_SAVE_REFUSED} from './GmailConnectionPanel';
 import CommercialMasterCreate from './CommercialMasterCreate';
 import {changeField,deadlineHistory,recordDeadlineDecision,initialSnapshot,matchSuggestions,specialties,type Review,type Snapshot,type Proposal,type Provenance,type DeadlineObservation,type DeadlineDecision} from './romaxEnrichment';
 import {collectPages,dateLabel,dayLabel,type Opportunity,type Client,type Site,type Contact} from './romaxRequestList';
@@ -12,6 +12,7 @@ const db=supabase as any;
 type Props={organizationId:string;opportunity:Opportunity;review?:Review;clients:Client[];sites:Site[];contacts:Contact[];gmailAllowed:boolean;canManageMaster:boolean;onSaved:()=>Promise<void>};
 const sel='h-10 w-full min-w-0 rounded-md border bg-background px-2 text-sm';
 const display=(s:string|null)=>s||'No informado';
+const changedMessage='La solicitud cambió: otra persona guardó una revisión y la tuya no se guardó. Pulsa Cancelar, revisa la versión actual y vuelve a aplicar tus cambios.';
 const rereadMessages:Record<string,string>={
  GMAIL_REREAD_DISABLED:'La relectura de Gmail está desactivada en el servidor. Pide al administrador que la habilite; puedes continuar la revisión manual.',
  GMAIL_REREAD_NO_ACCESS:'Tu cuenta no tiene acceso a la relectura de Gmail: solo puede usarla el propietario de la organización. Puedes continuar la revisión manual.',
@@ -21,6 +22,7 @@ const rereadMessages:Record<string,string>={
 export default function RequestEnrichment({organizationId,opportunity:o,review,clients,sites,contacts,gmailAllowed,canManageMaster,onSaved}:Props){
  const [editing,setEditing]=useState(false),[draft,setDraft]=useState(()=>initialSnapshot(o,review)),[proposal,setProposal]=useState<Proposal|null>(null);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[history,setHistory]=useState<Review[]|null>(null),[historyError,setHistoryError]=useState(false);
+ const [stale,setStale]=useState(false);
  const [confirm,setConfirm]=useState(false),[expected,setExpected]=useState(review?.revision??0);
  const key=useRef<string|null>(null),alive=useRef(true),guard=useRef(false);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
@@ -30,19 +32,31 @@ export default function RequestEnrichment({organizationId,opportunity:o,review,c
  },[organizationId,o.id,review?.revision]);
  const update=<K extends keyof Snapshot,>(field:K,value:Snapshot[K],source?:Provenance)=>{setDraft(s=>changeField(s,field,value,source));setConfirm(false);key.current=null;};
  const record=(event:DeadlineObservation,decision:DeadlineDecision['decision'])=>{setDraft(s=>recordDeadlineDecision(s,event,decision));setConfirm(false);key.current=null;};
- const begin=()=>{setDraft(initialSnapshot(o,review));setExpected(review?.revision??0);setProposal(null);setConfirm(false);key.current=null;setEditing(true);setMessage('');};
- const cancel=()=>{setEditing(false);setConfirm(false);setProposal(null);setMessage('');key.current=null;};
+ const begin=()=>{setDraft(initialSnapshot(o,review));setExpected(review?.revision??0);setProposal(null);setConfirm(false);key.current=null;setStale(false);setEditing(true);setMessage('');};
+ const cancel=()=>{setStale(false);setEditing(false);setConfirm(false);setProposal(null);setMessage('');key.current=null;};
  const suggest=async()=>{if(guard.current)return;guard.current=true;setBusy(true);setMessage('');try{
   const r=await gmailConnection(organizationId,'enrichment_preview',{opportunity_id:o.id});
   if(!r.enrichment)throw new Error('missing');if(alive.current)setProposal(r.enrichment);
  }catch(error){if(alive.current)setMessage((error instanceof Error && rereadMessages[error.message]) || 'No se pudo releer Gmail. Puedes continuar con la revisión manual sin perder datos.');}
  finally{guard.current=false;if(alive.current)setBusy(false);}};
+ const latestRevision=async():Promise<number>=>{try{
+  const r=await db.from('romax_request_revisions').select('revision').eq('organization_id',organizationId).eq('opportunity_id',o.id).order('revision',{ascending:false}).limit(1);
+  return r.data?.[0]?.revision??0;
+ }catch{return 0;}};
+ // Keeps what was typed on screen, stops it from being saved over the other version and reloads that one.
+ const changed=async()=>{if(!alive.current)return;setStale(true);setConfirm(false);setProposal(null);key.current=null;setMessage(changedMessage);await onSaved();};
  const save=async()=>{if(guard.current||!confirm)return;guard.current=true;setBusy(true);setMessage('');key.current??=crypto.randomUUID();try{
   const result=proposal?.proof?{data:await gmailConnection(organizationId,'save_enrichment',{confirmed:true,opportunity_id:o.id,expected_revision:expected,request_id:key.current,snapshot:draft,proof:proposal.proof}),error:null}:await db.rpc('romax_save_request_review',{p_org:organizationId,p_opportunity:o.id,p_expected:expected,p_request:key.current,p_snapshot:draft});
   if(!alive.current)return;
-  if(result.error){setMessage(result.error.code==='40001'?'La solicitud cambió. Cancela la edición y actualiza antes de volver a guardar.':'No se pudo guardar. Comprueba los datos y reintenta con la misma revisión.');return;}
+  if(result.error){if(result.error.code==='40001')await changed();else setMessage('No se pudo guardar. Comprueba los datos y reintenta con la misma revisión.');return;}
   setEditing(false);setConfirm(false);setProposal(null);key.current=null;setMessage('Revisión guardada.');await onSaved();
- }catch{if(alive.current)setMessage('Resultado incierto. Reintenta sin cambiar el formulario para conservar la misma clave de operación.');}
+ }catch(error){
+  if(!alive.current)return;
+  if(!(error instanceof Error&&error.message===GMAIL_SAVE_REFUSED)){setMessage('Resultado incierto. Reintenta sin cambiar el formulario para conservar la misma clave de operación.');return;}
+  // The server also refuses for an expired proposal or a changed connection: the latest revision tells them apart.
+  if(await latestRevision()>expected)await changed();
+  else if(alive.current)setMessage('No se guardó: la propuesta de Gmail venció o cambió, o la conexión no está disponible. Vuelve a releer el hilo antes de guardar.');
+ }
  finally{guard.current=false;if(alive.current)setBusy(false);}};
  const suggestions=matchSuggestions((proposal?.subject??o.subject??'')+' '+(proposal?.excerpt??o.snippet??''),proposal?.sender??o.sender_email,clients,sites,contacts,draft.client_id);
  const linkedSites=sites.filter(s=>s.is_active&&s.commercial_client_id===draft.client_id);
@@ -76,6 +90,6 @@ export default function RequestEnrichment({organizationId,opportunity:o,review,c
    <div className="grid gap-2 sm:grid-cols-2"><label className="grid gap-1 text-sm">Fecha límite (Lima)<Input type="date" value={draft.deadline_date??''} onChange={e=>update('deadline_date',e.target.value||null)}/></label><label className="grid gap-1 text-sm">Hora (opcional)<Input type="time" disabled={!draft.deadline_date} value={draft.deadline_time??''} onChange={e=>update('deadline_time',e.target.value||null)}/></label></div>
   </fieldset>
   {confirm&&<div className="rounded border p-3 text-sm"><p className="font-medium">Confirmar revisión de los cambios</p><p>Se guardará una revisión completa y se actualizarán los vínculos. No se modifica el correo original ni el estado comercial.</p>{Object.keys(draft).filter(k=>k!=='provenance'&&JSON.stringify(draft[k as keyof Snapshot])!==JSON.stringify(initialSnapshot(o,review)[k as keyof Snapshot])).map(k=><p key={k} className="break-words">{k}: {JSON.stringify(draft[k as keyof Snapshot])}</p>)}</div>}
-  <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={cancel}>Cancelar</Button>{confirm?<Button disabled={busy} onClick={()=>void save()}>Confirmar y guardar revisión</Button>:<Button disabled={busy} onClick={()=>setConfirm(true)}>Revisar cambios</Button>}</div>
+  <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={cancel}>Cancelar</Button>{confirm?<Button disabled={busy} onClick={()=>void save()}>Confirmar y guardar revisión</Button>:<Button disabled={busy||stale} onClick={()=>setConfirm(true)}>Revisar cambios</Button>}</div>
  </section>;
 }
