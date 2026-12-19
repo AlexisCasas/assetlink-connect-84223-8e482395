@@ -45,7 +45,8 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -f "supabase/migrations/$FIX"
       - name: Fresh installation and the existing tests of these functions
         run: |
-          supabase db reset --local
+          supabase stop --no-backup
+          supabase start
           supabase test db supabase/tests/romax_r3_sol_2_review.test.sql
           supabase test db supabase/tests/romax_r3_gmail_4e1_extraction.test.sql
           supabase test db supabase/tests/facility_manager_work_orders_manage_access.test.sql
