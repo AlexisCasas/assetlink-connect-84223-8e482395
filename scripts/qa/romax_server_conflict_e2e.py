@@ -200,7 +200,7 @@ INSERT INTO storage.objects(bucket_id,name,metadata)
 
 def data(world):
     org = world.org
-    return psql(" || ".join(
+    return psql("SELECT " + " || ".join(
         "(SELECT coalesce(md5(string_agg(t::text,'' ORDER BY t::text)),'-') FROM %s t WHERE %s)" % (table, where)
         for table, where in (
             ("public.romax_opportunity_attachments", "organization_id='%s'" % org),
