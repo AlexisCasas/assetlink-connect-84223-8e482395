@@ -165,7 +165,16 @@ def scenario(world):
     running, waiting, altered, ended = jobs[:4]
     lease = ok("romax_extract_claim", world.job(running))["lease"]
     psql("UPDATE romax_extract_private.jobs SET lease_until=clock_timestamp()+interval '1 hour' WHERE id='%s'" % running)
-    psql("UPDATE romax_extract_private.jobs SET source_size=source_size+1 WHERE id='%s'" % altered)
+    # A newer quarantined copy of the same file: the queued job no longer points at the current source.
+    newer = str(uuid.uuid4())
+    path = "quarantine/%s/%s/%s/%s" % (world.org, world.op, docs[2], newer)
+    sql_file("""
+INSERT INTO romax_docs_private.download_attempts(id,organization_id,opportunity_id,attachment_id,actor_id,connection_at,
+ lease_until,object_path,state,checksum_sha256,size_bytes,finished_at)
+VALUES ('%s','%s','%s','%s','%s','%s',now(),'%s','quarantined','%s',1024,now());
+INSERT INTO storage.objects(bucket_id,name,metadata)
+ VALUES ('romax-request-attachments','%s',jsonb_build_object('size',1024));
+""" % (newer, world.org, world.op, docs[2], world.owner, CONNECTED, path, HASH, path))
     psql("UPDATE romax_extract_private.jobs SET status='failed',error_code='worker_error',finished_at=now() "
          "WHERE id='%s'" % ended)
     ok("romax_extract_enqueue", world.enqueue(docs[10]))  # the tenth pending job of the organization

@@ -34,6 +34,7 @@ jobs:
     timeout-minutes: 30
     env:
       FIX: 20261218235900_romax_conflict_without_retry.sql
+      LATER: 20261219000000_romax_server_conflict_without_retry.sql
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,7 +45,7 @@ jobs:
       - name: Disposable database at the previous schema
         run: |
           test ! -f supabase/.temp/project-ref
-          mv "supabase/migrations/$FIX" /tmp/
+          mv "supabase/migrations/$FIX" "supabase/migrations/$LATER" /tmp/
           supabase start
       - name: Reproduce the retries with the current functions
         run: python3 scripts/qa/romax_conflict_e2e.py before
@@ -63,6 +64,7 @@ jobs:
       - name: Fresh installation and the existing tests of these functions
         run: |
           supabase stop --no-backup
+          cp "/tmp/$LATER" supabase/migrations/
           supabase start
           supabase test db supabase/tests/romax_r3_sol_2_review.test.sql
           supabase test db supabase/tests/romax_r3_gmail_4e1_extraction.test.sql
