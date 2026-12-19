@@ -45,4 +45,27 @@ Para el piloto, **A**: un servidor dedicado de 8 GB, usado solo para esto. Reuti
 | 7 | Cotización asistida: partidas y cantidades del análisis, precios del catálogo o de una persona | catálogo ROMAX | nunca inventa precios ni cantidades; envío manual |
 | 8 | Piloto con un documento real autorizado | 1–5 | autorización expresa y reversión probada |
 
-Los pasos 1 y 5 pueden avanzar en GitHub sin decidir el entorno. El 3 necesita además una credencial para `romax_scanner`, que hoy no existe.
+Los pasos 1 y 5 pueden avanzar en GitHub sin decidir el entorno. El 3 usa usuarios de la API (`romax_scan_api`, `romax_work_api`, `romax_reader`), que hoy no existen; ver `ROMAX_ADJUNTOS_PROCESOS.md`.
+
+## 6. Antes de crear credenciales
+
+Todo esto en un proyecto de pruebas separado, nunca en producción. Ninguna casilla está cumplida.
+
+- [ ] Decisiones de la sección 4: proveedor, región, tope de gasto y persona responsable.
+- [ ] Proyecto de pruebas sin datos de clientes, con las migraciones candidatas y la marca de pruebas.
+- [ ] Revisar quién tiene acceso de propietario y la clave de servicio de ese proyecto: con acceso SQL se pueden añadir secretos de firma.
+- [ ] `net` fuera de los esquemas expuestos; ningún acceso SQL para los servicios; ningún secreto reutilizable en tareas que usen `pg_net`.
+- [ ] Dónde se generan, guardan, rotan y revocan las tres contraseñas y el secreto de firma, y quién puede leerlos. Nunca en el repositorio ni en el historial de comandos.
+- [ ] Registro público de usuarios desactivado en el proyecto de pruebas.
+- [ ] Servidor con los tres usuarios de Linux, reinicio automático del lanzador y Docker sin privilegios probado (o su riesgo aceptado por escrito).
+
+## 7. Antes de procesar adjuntos reales
+
+- [ ] Recorrido completo en el servidor de pruebas con archivos sintéticos: EICAR bloqueado, firmas vencidas detienen el trabajo, reinicios y caídas.
+- [ ] Funciones que lanzan `40001` y se llaman por la API: envolverlas o cambiar el código, con prueba (PostgREST puede reintentarlas sin fin).
+- [ ] Salida de red del servidor limitada y comprobada desde dentro.
+- [ ] Alertas: antivirus caído, firmas atrasadas, trabajos detenidos, constancias rechazadas.
+- [ ] Plazo de conservación y borrado de copias; procedimiento de incidente y de reversión probado.
+- [ ] La descarga sin escanear, apagada o su riesgo aceptado.
+- [ ] Autorización expresa del responsable y del cliente para el primer documento.
+- [ ] Revisión de seguridad por una persona distinta de quien lo construyó. Las pruebas automáticas no la sustituyen.
