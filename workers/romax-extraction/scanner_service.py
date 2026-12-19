@@ -1,7 +1,7 @@
-"""Process 1: scans and issues receipts. Holds the scanner login and reaches ClamAV.
+"""Process 1: scans and issues receipts. Holds the scanner identity and reaches ClamAV.
 
 It has no storage key and reads no document. The reading service sends the bytes
-over a local socket; this process looks up with its own login what those bytes
+over a local socket; this process looks up with its own identity what those bytes
 must be, refuses anything else, scans them and records the receipt itself, so
 the caller cannot choose the verdict.
 
@@ -53,11 +53,11 @@ class Issuer:
         self.database, self.scan, self.allowed = database, scan, allowed
 
     def _record(self, scope, source, verdict, details):
-        self.database.call(
-            "romax_scan_record", (scope.org, "uuid"), (scope.opportunity, "uuid"), (scope.document, "uuid"),
-            (source["hash"], "text"), (source["size"], "bigint"), (verdict, "text"),
-            (details["engine_version"], "text"), (details["database_version"], "text"),
-            (details["database_published_at"], "timestamptz"))
+        self.database.call("romax_scan_record", {
+            "p_org": scope.org, "p_op": scope.opportunity, "p_doc": scope.document,
+            "p_hash": source["hash"], "p_size": source["size"], "p_verdict": verdict,
+            "p_engine": details["engine_version"], "p_database": details["database_version"],
+            "p_database_published": details["database_published_at"]})
 
     def handle(self, header, data):
         try:
@@ -65,8 +65,8 @@ class Issuer:
             scope = Scope(header["org"], header["opportunity"], header["document"], header["job"])
             if op not in ("source", "scan"):
                 return {"refused": "request"}
-            source = self.database.call("romax_scan_source", (scope.org, "uuid"),
-                                        (scope.opportunity, "uuid"), (scope.job, "uuid"))
+            source = self.database.call("romax_scan_source",
+                                        {"p_org": scope.org, "p_op": scope.opportunity, "p_job": scope.job})
             # The job decides which document it is; a caller cannot point a receipt elsewhere.
             if not source["path"].startswith("quarantine/%s/%s/%s/" % (scope.org, scope.opportunity, scope.document)):
                 return {"refused": "source"}
@@ -121,8 +121,6 @@ def serve(issuer, path, worker_uid):
 
 def build(env):
     settings = service_config.load(env, "scanner")
-    if any(env.get(n) for n in ("ROMAX_STORAGE_KEY", "ROMAX_STORAGE_ANON_KEY", "ROMAX_READER_PASSWORD")):
-        raise ConfigError("the scanner service must not hold a storage credential")
     path = service_config.required(env, "ROMAX_SCANNER_SOCKET")
     clamd = service_config.required(env, "ROMAX_CLAMD_SOCKET")
     try:
@@ -133,7 +131,7 @@ def build(env):
         raise ConfigError("user ids must be numbers") from None
     listed = settings["allowed_hashes_file"]
     service_config.allowed_hashes(listed)
-    database = service_config.Database(settings)
+    database = service_config.connect(settings)
     database.verify()
 
     def scan(data, digest):
@@ -150,7 +148,7 @@ def main():
         print("not started: %s" % exc, file=sys.stderr)
         sys.exit(78)
     except Unavailable:
-        print("not started: database unavailable", file=sys.stderr)
+        print("not started: API or sign-in unavailable", file=sys.stderr)
         sys.exit(69)
 
 

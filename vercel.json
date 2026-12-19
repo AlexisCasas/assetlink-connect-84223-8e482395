@@ -19,7 +19,8 @@
       "feature/romax-r3-gmail-preview": false,
       "test/romax-adjuntos-prueba-conjunta": false,
       "feature/romax-adjuntos-procesos": false,
-      "feature/romax-adjuntos-aislamiento": false
+      "feature/romax-adjuntos-aislamiento": false,
+      "feature/romax-adjuntos-sin-sql": false
     }
   },
   "headers": [

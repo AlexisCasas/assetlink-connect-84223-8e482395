@@ -3,19 +3,24 @@
 Everything is off unless configured on purpose, and only a test environment is
 accepted: production references are refused before any connection is opened,
 and the database itself must carry the test marker.
+
+Neither service opens a database connection. Each signs in as an Auth user with
+its own role and calls functions through the API, which exposes only the public
+schema: a SQL session would also hold whatever PUBLIC holds anywhere.
 """
 import base64
 import json
-import os
 import re
-import subprocess
+import time
+import urllib.error
+import urllib.request
 from urllib.parse import urlsplit
 
 PRODUCTION_REFS = ("hplchnsseylngjopgbtl",)
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 REF = re.compile(r"[a-z]{20}\Z")
 HASH = re.compile(r"[a-f0-9]{64}\Z")
-ROLES = {"scanner": "romax_scanner", "worker": "romax_worker"}
+ROLES = {"scanner": "romax_scan_api", "worker": "romax_work_api"}
 
 
 class ConfigError(Exception):
@@ -61,7 +66,7 @@ def _no_production(env):
 
 
 def load(env, role):
-    """Database settings common to both services, already checked against the guard."""
+    """Settings common to both services, already checked against the guard."""
     if env.get("ROMAX_ATTACHMENTS_ENABLED") != "true":
         raise ConfigError("disabled: ROMAX_ATTACHMENTS_ENABLED is not true")
     _no_production(env)
@@ -70,49 +75,37 @@ def load(env, role):
     ref = required(env, "ROMAX_TEST_PROJECT_REF")
     if ref != "local" and not REF.fullmatch(ref):
         raise ConfigError("invalid test project reference")
-    other = "WORKER" if role == "scanner" else "SCANNER"
-    if env.get("ROMAX_%s_DB_PASSWORD" % other):
-        raise ConfigError("this service must not hold the other service's database password")
-    prefix = "ROMAX_%s_DB_" % role.upper()
-    db = {"PGHOST": required(env, "ROMAX_DB_HOST"), "PGPORT": required(env, "ROMAX_DB_PORT"),
-          "PGDATABASE": required(env, "ROMAX_DB_NAME"), "PGUSER": required(env, prefix + "USER"),
-          "PGPASSWORD": required(env, prefix + "PASSWORD"), "PGCONNECT_TIMEOUT": "10"}
-    if not db["PGPORT"].isdigit():
-        raise ConfigError("invalid database port")
-    host = db["PGHOST"]
-    if ref == "local":
-        if host not in LOOPBACK:
-            raise ConfigError("a local environment uses a loopback database")
-    else:
-        direct = host == "db.%s.supabase.co" % ref
-        pooled = host.endswith(".pooler.supabase.com") and db["PGUSER"].endswith("." + ref)
-        if not (direct or pooled):
-            raise ConfigError("the database does not belong to the test project")
-        db["PGSSLMODE"] = "verify-full"
-        db["PGSSLROOTCERT"] = required(env, "ROMAX_DB_SSLROOTCERT")
-    return {"ref": ref, "role": role, "db": db,
+    if any(name.startswith("ROMAX_") and "_DB_" in name for name in env):
+        raise ConfigError("no database connection is used; remove the database settings")
+    if env.get("ROMAX_STORAGE_KEY"):
+        raise ConfigError("no storage key is used")
+    other = ("ROMAX_WORKER_PASSWORD", "ROMAX_READER_PASSWORD") if role == "scanner" else ("ROMAX_SCANNER_PASSWORD",)
+    if any(env.get(name) for name in other):
+        raise ConfigError("this service must not hold another identity's password")
+    url, public = api_settings(env, ref)
+    prefix = "ROMAX_%s_" % role.upper()
+    return {"ref": ref, "role": role, "url": url, "public": public,
+            "email": required(env, prefix + "EMAIL"), "password": required(env, prefix + "PASSWORD"),
             "allowed_hashes_file": required(env, "ROMAX_ALLOWED_HASHES_FILE")}
 
 
-def storage_settings(env, ref):
-    """The public project key plus the reading user's own password. Never an admin key."""
-    url, public = required(env, "ROMAX_STORAGE_URL"), required(env, "ROMAX_STORAGE_ANON_KEY")
-    if env.get("ROMAX_STORAGE_KEY"):
-        raise ConfigError("the reading service no longer takes a storage key")
+def api_settings(env, ref):
+    """The test project's address and its public key. Never an administrator key."""
+    url, public = required(env, "ROMAX_API_URL"), required(env, "ROMAX_API_ANON_KEY")
     parts = urlsplit(url)
     if parts.path or parts.query or parts.fragment or parts.username or parts.password:
-        raise ConfigError("the storage URL must be a bare origin")
+        raise ConfigError("the API URL must be a bare origin")
     if ref == "local":
         if parts.scheme != "http" or parts.hostname not in LOOPBACK:
-            raise ConfigError("a local environment uses loopback storage")
+            raise ConfigError("a local environment uses a loopback API")
     elif url != "https://%s.supabase.co" % ref:
-        raise ConfigError("the storage does not belong to the test project")
+        raise ConfigError("the API does not belong to the test project")
     claims = _claims(public)
     if claims.get("role", "anon") != "anon":
-        raise ConfigError("the storage key must be the public key")
+        raise ConfigError("the API key must be the public key")
     if claims.get("ref") and ref != "local" and claims["ref"] != ref:
-        raise ConfigError("the storage key belongs to another project")
-    return url, public, required(env, "ROMAX_READER_EMAIL"), required(env, "ROMAX_READER_PASSWORD")
+        raise ConfigError("the API key belongs to another project")
+    return url, public
 
 
 def allowed_hashes(path):
@@ -127,50 +120,88 @@ def allowed_hashes(path):
     return frozenset(lines)
 
 
-class Database:
-    """One `psql` per call. Secrets travel in the environment, values as base64 on stdin."""
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
 
-    def __init__(self, settings, run=subprocess.run):
-        self.settings, self._run = settings, run
 
-    def call(self, function, *arguments):
-        """SELECT public.function(...) with (value, sql type) arguments."""
-        values = []
-        for value, kind in arguments:
-            if value is None:
-                values.append("NULL::" + kind)
-                continue
-            if kind == "jsonb":
-                value = json.dumps(value)
-            encoded = base64.b64encode(str(value).encode("utf-8")).decode("ascii")
-            values.append("convert_from(decode('%s','base64'),'UTF8')::%s" % (encoded, kind))
-        return self._query("SELECT to_jsonb(public.%s(%s));" % (function, ",".join(values)))
+def opener():
+    """No redirects and no proxy, so credentials go to one host."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
-    def _query(self, sql):
-        env = dict(self.settings["db"], PATH=os.environ.get("PATH", ""))
+
+class Session:
+    """One Auth sign-in, which must produce exactly the expected database role."""
+
+    def __init__(self, url, public, email, password, role, clock=time.monotonic):
+        self.url, self.public, self.email, self.password = url, public, email, password
+        self.role, self.clock, self.opener = role, clock, opener()
+        self.token, self.expires = None, 0
+
+    def sign_in(self):
+        if self.token and self.clock() < self.expires:
+            return self.token
+        request = urllib.request.Request(
+            self.url + "/auth/v1/token?grant_type=password",
+            data=json.dumps({"email": self.email, "password": self.password}).encode(),
+            headers={"apikey": self.public, "Content-Type": "application/json"}, method="POST")
         try:
-            done = self._run(["psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1"], input=sql, env=env,
-                             capture_output=True, text=True, timeout=60)
-        except (OSError, subprocess.TimeoutExpired):
-            raise Unavailable("database") from None
-        # 3 is a script error: the server answered and refused. Anything else is not an answer.
-        if done.returncode == 3:
-            raise DbRefused(done.stderr)
-        if done.returncode != 0:
-            raise Unavailable("database")
-        out = done.stdout.strip()
-        return json.loads(out) if out else None
+            with self.opener.open(request, timeout=30) as response:
+                body = json.load(response)
+            token, lifetime = body["access_token"], int(body["expires_in"])
+        except (OSError, ValueError, KeyError):
+            raise Unavailable("sign-in") from None
+        # Refuse to work as anything else, such as an ordinary or administrator user.
+        if _claims(token).get("role") != self.role:
+            raise ConfigError("the user must have the role " + self.role)
+        self.token, self.expires = token, self.clock() + max(0, lifetime - 120)
+        return token
+
+    def forget(self):
+        self.token = None
+
+    def headers(self):
+        return {"apikey": self.public, "Authorization": "Bearer " + self.sign_in()}
+
+
+class Api:
+    """Database functions through the API, as the signed-in identity."""
+
+    def __init__(self, session, ref):
+        self.session, self.ref = session, ref
+
+    def call(self, function, arguments=None, retry=True):
+        headers = dict(self.session.headers(), **{"Content-Type": "application/json"})
+        request = urllib.request.Request("%s/rest/v1/rpc/%s" % (self.session.url, function),
+                                         data=json.dumps(arguments or {}).encode(), headers=headers, method="POST")
+        try:
+            with self.session.opener.open(request, timeout=60) as response:
+                raw = response.read()
+            return json.loads(raw) if raw else None
+        except urllib.error.HTTPError as exc:
+            if exc.code == 401 and retry:
+                self.session.forget()
+                return self.call(function, arguments, retry=False)
+            try:
+                body = json.loads(exc.read())
+                code, message = str(body["code"]), str(body.get("message", ""))
+            except (ValueError, KeyError, TypeError, OSError):
+                raise Unavailable("API") from None
+            # Lost connections and exhausted resources are not an answer about this request.
+            if code[:2] in ("08", "53", "57", "58") or (exc.code >= 500 and len(code) != 5):
+                raise Unavailable("API") from None
+            raise DbRefused(message) from None
+        except (OSError, ValueError):
+            raise Unavailable("API") from None
 
     def verify(self):
-        """Right identity, nothing above it, and a database marked for testing."""
-        wanted = ROLES[self.settings["role"]]
-        unwanted = next(r for r in ROLES.values() if r != wanted)
-        identity = self._query(
-            "SELECT jsonb_build_object('wanted',pg_has_role(current_user,'%s','USAGE'),"
-            "'unwanted',pg_has_role(current_user,'%s','USAGE') OR pg_has_role(current_user,'service_role','MEMBER'),"
-            "'elevated',rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb) "
-            "FROM pg_roles WHERE rolname=current_user;" % (wanted, unwanted))
-        if identity != {"wanted": True, "unwanted": False, "elevated": False}:
-            raise ConfigError("the database user must hold only the role " + wanted)
-        if self.call("romax_runtime_marker") != self.settings["ref"]:
+        """Right identity and a database marked for testing."""
+        self.session.sign_in()
+        if self.call("romax_runtime_marker") != self.ref:
             raise ConfigError("the database is not marked as this test environment")
+
+
+def connect(settings):
+    session = Session(settings["url"], settings["public"], settings["email"], settings["password"],
+                      ROLES[settings["role"]])
+    return Api(session, settings["ref"])

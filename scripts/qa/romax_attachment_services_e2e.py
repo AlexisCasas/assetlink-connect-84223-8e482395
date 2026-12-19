@@ -26,8 +26,14 @@ BOX = "/run/romax/box/box.sock"
 SCAN_USER, WORK_USER, BOX_USER = "romax-scan", "romax-work", "romax-box"
 AV_GROUP = "romax-av"
 EXTRA = {SCAN_USER: (AV_GROUP, "romax-link"), WORK_USER: ("romax-link",), BOX_USER: ("romax-link", "docker")}
-PASSWORDS = {"romax_issuer_login": secrets.token_hex(24), "romax_worker_login": secrets.token_hex(24)}
-READER = {"email": "reader-%s@example.test" % secrets.token_hex(6), "password": secrets.token_hex(24)}
+
+
+def identity(label):
+    return {"email": "%s-%s@example.test" % (label, secrets.token_hex(6)), "password": secrets.token_hex(24)}
+
+
+SCANNER, WORKER, READER = identity("scan"), identity("work"), identity("reader")
+ROLES = ((SCANNER, "romax_scan_api"), (WORKER, "romax_work_api"), (READER, "romax_reader"))
 items = []
 
 
@@ -47,23 +53,20 @@ def base_env(**more):
 
 
 def data_env(**more):
-    return base_env(ROMAX_ENVIRONMENT="test", ROMAX_TEST_PROJECT_REF="local", ROMAX_DB_HOST="127.0.0.1",
-                    ROMAX_DB_PORT="54322", ROMAX_DB_NAME="postgres", ROMAX_ALLOWED_HASHES_FILE=LISTED,
+    return base_env(ROMAX_ENVIRONMENT="test", ROMAX_TEST_PROJECT_REF="local", ROMAX_API_URL=joint.API,
+                    ROMAX_API_ANON_KEY=joint.ANON, ROMAX_ALLOWED_HASHES_FILE=LISTED,
                     ROMAX_SCANNER_SOCKET=SOCKET, **more)
 
 
 def scanner_env(**more):
-    return data_env(ROMAX_SCANNER_DB_USER="romax_issuer_login",
-                    ROMAX_SCANNER_DB_PASSWORD=PASSWORDS["romax_issuer_login"],
+    return data_env(ROMAX_SCANNER_EMAIL=SCANNER["email"], ROMAX_SCANNER_PASSWORD=SCANNER["password"],
                     ROMAX_CLAMD_SOCKET=joint.SOCKET, ROMAX_CLAMD_UID=str(joint.CLAMD_UID),
                     ROMAX_CLAMD_GID=str(grp.getgrnam(AV_GROUP).gr_gid),
                     ROMAX_WORKER_UID=str(uid(WORK_USER)), **more)
 
 
 def worker_env(**more):
-    env = data_env(ROMAX_WORKER_DB_USER="romax_worker_login",
-                   ROMAX_WORKER_DB_PASSWORD=PASSWORDS["romax_worker_login"],
-                   ROMAX_STORAGE_URL=joint.API, ROMAX_STORAGE_ANON_KEY=joint.ANON,
+    env = data_env(ROMAX_WORKER_EMAIL=WORKER["email"], ROMAX_WORKER_PASSWORD=WORKER["password"],
                    ROMAX_READER_EMAIL=READER["email"], ROMAX_READER_PASSWORD=READER["password"],
                    ROMAX_SCANNER_UID=str(uid(SCAN_USER)), ROMAX_BOX_SOCKET=BOX, ROMAX_BOX_UID=str(uid(BOX_USER)))
     env.update(more)
@@ -173,18 +176,18 @@ def guard():
         result = subprocess.run([sys.executable, "%s/%s" % (APP, script)], env=env, capture_output=True,
                                 text=True, timeout=60, cwd=APP, **groups(user))
         assert result.returncode == 78 and message in result.stderr, (script, result.returncode, result.stderr)
-        assert not any(p in result.stderr for p in PASSWORDS.values())
+        assert not any(who["password"] in result.stderr for who, _ in ROLES)
 
     cases = [
         ({"ROMAX_ATTACHMENTS_ENABLED": None}, "disabled"),
         ({"ROMAX_ENVIRONMENT": "production"}, "only a test"),
-        ({"ROMAX_STORAGE_URL": "https://hplchnsseylngjopgbtl.supabase.co"}, "production reference"),
-        ({"ROMAX_DB_HOST": "db.hplchnsseylngjopgbtl.supabase.co"}, "production reference"),
+        ({"ROMAX_API_URL": "https://hplchnsseylngjopgbtl.supabase.co"}, "production reference"),
         ({"ROMAX_TEST_PROJECT_REF": "abcdefghijklmnopqrst"}, "does not belong"),
-        ({"ROMAX_WORKER_DB_USER": "romax_issuer_login",
-          "ROMAX_WORKER_DB_PASSWORD": PASSWORDS["romax_issuer_login"]}, "only the role romax_worker"),
-        ({"ROMAX_WORKER_DB_USER": "postgres", "ROMAX_WORKER_DB_PASSWORD": "postgres"}, "only the role"),
-        ({"ROMAX_SCANNER_DB_PASSWORD": "x"}, "other service"),
+        ({"ROMAX_DB_HOST": "127.0.0.1"}, "no database connection"),
+        ({"ROMAX_STORAGE_KEY": "x"}, "no storage key"),
+        ({"ROMAX_WORKER_EMAIL": SCANNER["email"], "ROMAX_WORKER_PASSWORD": SCANNER["password"]},
+         "role romax_work_api"),
+        ({"ROMAX_SCANNER_PASSWORD": "x"}, "another identity"),
         ({"ROMAX_CLAMD_SOCKET": joint.SOCKET}, "antivirus"),
     ]
     for changes, message in cases:
@@ -193,9 +196,9 @@ def guard():
         for key in (k for k, v in changes.items() if v is None):
             env.pop(key)
         refused("worker_service.py", env, WORK_USER, message)
-    refused("scanner_service.py", scanner_env(ROMAX_STORAGE_ANON_KEY=joint.ANON), SCAN_USER, "storage credential")
-    refused("worker_service.py", worker_env(ROMAX_STORAGE_ANON_KEY=SERVICE), WORK_USER, "administrator key")
-    refused("box_service.py", box_env(ROMAX_WORKER_DB_PASSWORD="x"), BOX_USER, "must not hold credentials")
+    refused("scanner_service.py", scanner_env(ROMAX_READER_PASSWORD="x"), SCAN_USER, "another identity")
+    refused("worker_service.py", worker_env(ROMAX_API_ANON_KEY=SERVICE), WORK_USER, "administrator key")
+    refused("box_service.py", box_env(ROMAX_WORKER_PASSWORD="x"), BOX_USER, "must not hold credentials")
     refused("worker_service.py", worker_env(), WORK_USER, "not marked")
     refused("scanner_service.py", scanner_env(), SCAN_USER, "not marked")
     print("PASS guard: disabled, production, another project, wrong identity and unmarked database never start")
@@ -295,7 +298,7 @@ def failures(a, scanner):
         untouched(item, scope)
     finally:
         psql("GRANT SELECT ON storage.objects TO romax_reader;")
-    offline = start_worker(worker_env(ROMAX_STORAGE_URL="http://127.0.0.1:9"))
+    offline = start_worker(worker_env(ROMAX_API_URL="http://127.0.0.1:9"))
     offline.communicate(timeout=120)
     assert offline.returncode == 69
     untouched(item, scope)
@@ -388,9 +391,9 @@ def retries(a, broken, sleeping, box):
 
 # --- the reading user's access -------------------------------------------------
 
-def sign_in():
+def sign_in(who=READER):
     status, raw = joint.http("POST", "/auth/v1/token?grant_type=password", joint.ANON,
-                             body=json.dumps(READER).encode())
+                             body=json.dumps(who).encode())
     assert status == 200, (status, raw)
     return json.loads(raw)["access_token"]
 
@@ -404,11 +407,13 @@ def reader_access(a, b):
     item_b, scope_b = add(b, text("acceso-b"))
     item_c, scope_c = add(a, text("acceso-c"))
     token = sign_in()
-    url = "postgresql://romax_worker_login:%s@127.0.0.1:54322/postgres" % PASSWORDS["romax_worker_login"]
+    work_token = sign_in(WORKER)
 
     def open_read(scope, ok=True, org=None):
-        return psql("SELECT public.romax_read_open(:'org',:'op',:'job');", ok, db=url,
-                    org=org or scope.org, op=scope.opportunity, job=scope.job)
+        status, body = rpc("romax_read_open", {"p_org": org or scope.org, "p_op": scope.opportunity,
+                           "p_job": scope.job}, joint.ANON, work_token)
+        assert (status == 200) is ok, (status, body)
+        return json.dumps(body)
 
     def denied(*wanted):
         for item in wanted:
@@ -471,41 +476,50 @@ def reader_access(a, b):
 
 
 def permissions(processes):
-    def login(user, sql):
-        url = "postgresql://%s:%s@127.0.0.1:54322/postgres" % (user, PASSWORDS[user])
-        return psql(sql, False, db=url, x=str(uuid.uuid4()))
-
-    ids = ":'x',:'x',:'x'"
+    nobody = str(uuid.uuid4())
+    ids = {"p_org": nobody, "p_op": nobody, "p_job": nobody}
+    record = {"p_org": nobody, "p_op": nobody, "p_doc": nobody, "p_hash": "a" * 64, "p_size": 1,
+              "p_verdict": "clean", "p_engine": "1", "p_database": "1",
+              "p_database_published": "2026-01-01T00:00:00Z"}
     forbidden = {
-        "romax_worker_login": [
-            "SELECT public.romax_scan_record(%s,repeat('a',64),1,'clean','1','1',now());" % ids,
-            "SELECT public.romax_scan_source(%s);" % ids, "SELECT public.romax_scan_revoke(:'x','synthetic');",
-            "SELECT public.romax_extract_cancel(%s,:'x');" % ids,
-            "SELECT count(*) FROM romax_scan_private.receipts;", "SELECT count(*) FROM romax_extract_private.jobs;",
-            "SELECT count(*) FROM public.romax_opportunities;", "SELECT count(*) FROM storage.objects;"],
-        "romax_issuer_login": [
-            "SELECT public.romax_extract_claim(%s);" % ids, "SELECT public.romax_extract_pending(1);",
-            "SELECT public.romax_scan_check(%s,:'x');" % ids,
-            "SELECT count(*) FROM romax_extract_private.jobs;",
-            "SELECT count(*) FROM public.romax_opportunities;", "SELECT count(*) FROM storage.objects;"],
+        "worker": (WORKER, [("romax_scan_record", record), ("romax_scan_source", ids),
+                            ("romax_scan_revoke", {"p_receipt": nobody, "p_reason": "synthetic"})]),
+        "scanner": (SCANNER, [("romax_extract_claim", ids), ("romax_extract_pending", {"p_limit": 1}),
+                              ("romax_scan_check", dict(ids, p_lease=nobody)), ("romax_read_open", ids)]),
     }
-    for user, statements in forbidden.items():
-        for sql in statements:
-            error = login(user, sql)
-            assert "permission denied" in error, (user, sql, error)
-    print("PASS database: each login is refused the other's functions and every table")
+    for label, (who, calls) in forbidden.items():
+        token = sign_in(who)
+        for name, args in calls:
+            status, body = rpc(name, args, joint.ANON, token)
+            assert status >= 400 and body.get("code") == "42501", (label, name, status, body)
+        for table in ("romax_opportunities", "romax_opportunity_attachments"):
+            status, raw = joint.http("GET", "/rest/v1/%s?select=id" % table, joint.ANON, token)
+            assert status >= 400 or json.loads(raw) == [], (label, table, status)
+        status, raw = fetch(token, items[0][0])
+        assert status >= 400, (label, "storage", status)
+        for table in ("http_request_queue", "_http_response"):
+            status, raw = joint.http("GET", "/rest/v1/%s?limit=0" % table, joint.ANON, token,
+                                     extra={"Accept-Profile": "net"})
+            assert status == 406 and b"PGRST106" in raw, (label, table, status, raw[:200])
+    print("PASS API identities: each is refused the other's functions, business rows, files and the net schema")
 
-    for user, password in PASSWORDS.items():
-        url = "postgresql://%s:%s@127.0.0.1:54322/postgres" % (user, password)
-        extra = psql("SELECT coalesce(string_agg(p.oid::regprocedure::text,' | ' ORDER BY 1),'none') FROM pg_proc p "
-                     "JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.prosecdef "
-                     "AND has_function_privilege(p.oid,'EXECUTE');", db=url)
-        print("REPORT definer functions in public open to %s: %s" % (user, extra))
-        readable = psql("SELECT coalesce(string_agg(n.nspname||'.'||c.relname,' | ' ORDER BY 1),'none') FROM pg_class c "
-                        "JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind IN ('r','v','m') "
-                        "AND n.nspname NOT IN ('pg_catalog','information_schema') "
-                        "AND has_schema_privilege(n.oid,'USAGE') AND has_table_privilege(c.oid,'SELECT');", db=url)
-        print("REPORT tables %s may select: %s" % (user, readable))
+    for _, role in ROLES:
+        reaching = psql("SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace "
+                        "WHERE n.nspname='public' AND p.prosrc ~* 'net[.](http_|_http)' "
+                        "AND has_function_privilege('%s',p.oid,'EXECUTE');" % role)
+        assert reaching == "0", (role, reaching)
+        assert psql("SELECT rolcanlogin FROM pg_roles WHERE rolname='%s';" % role) == "f"
+    print("PASS service roles cannot log in to the database and no exposed function makes HTTP calls for them")
+
+    # Why there are no logins: PUBLIC holds these, and the project owner may be unable to take them away.
+    psql("CREATE ROLE romax_qa_bare LOGIN;")
+    held = lambda: psql("SELECT has_table_privilege('romax_qa_bare','net.http_request_queue','SELECT');")
+    before = held()
+    psql("REVOKE ALL ON net.http_request_queue,net._http_response FROM PUBLIC;")
+    print("REPORT a login with no grants may select the net queue: %s; after REVOKE by postgres: %s" % (before, held()))
+    psql("DROP ROLE romax_qa_bare;")
+    assert psql("SELECT net.http_post('http://127.0.0.1:9/',body:='{}'::jsonb)>0;") == "t"
+    print("PASS the database can still queue HTTP calls, as scheduled tasks do")
 
     scanner, box = processes
 
@@ -538,11 +552,10 @@ def main():
         with open(out) as handle:
             images[name] = handle.read().strip()
 
-    for user, role in (("romax_issuer_login", "romax_scanner"), ("romax_worker_login", "romax_worker")):
-        psql("CREATE ROLE %s LOGIN PASSWORD '%s'; GRANT %s TO %s;" % (user, PASSWORDS[user], role, user))
-    status, raw = joint.http("POST", "/auth/v1/admin/users", SERVICE, body=json.dumps(
-        dict(READER, email_confirm=True, role="romax_reader")).encode())
-    assert status == 200, (status, raw)
+    for who, role in ROLES:
+        status, raw = joint.http("POST", "/auth/v1/admin/users", SERVICE, body=json.dumps(
+            dict(who, email_confirm=True, role=role)).encode())
+        assert status == 200, (status, raw)
     guard()  # before the marker exists
     psql("INSERT INTO romax_runtime_private.test_marker(project_ref) VALUES ('local');")
     a = company("A", person("svc-a"))

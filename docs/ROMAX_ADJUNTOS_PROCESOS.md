@@ -9,7 +9,7 @@ Candidato de repositorio. Nada instalado. Apagado por defecto y solo para archiv
 | Hace | comprueba bytes, escanea y registra la constancia | toma trabajos, descarga y guarda | arranca el contenedor lector y lo borra |
 | Usuario de Linux | `romax-scan` | `romax-work` | `romax-box` |
 | Grupos | `romax-av`, `romax-link` | `romax-link` | `romax-link`, `docker` |
-| Base | miembro solo de `romax_scanner` | miembro solo de `romax_worker` | ninguna |
+| Identidad en la API | usuario con rol `romax_scan_api` | usuario con rol `romax_work_api` | ninguna |
 | Storage | ninguno | usuario con rol `romax_reader` | ninguno |
 | ClamAV | sí (`clamd` corre como `clamav`) | no | no |
 
@@ -34,11 +34,11 @@ Cada proceso es un servicio con su usuario y su archivo de entorno (root, modo 6
 
 Todos: `ROMAX_ATTACHMENTS_ENABLED=true`.
 
-Escáner y lectura: `ROMAX_ENVIRONMENT=test`, `ROMAX_TEST_PROJECT_REF`, `ROMAX_DB_HOST`, `ROMAX_DB_PORT`, `ROMAX_DB_NAME`, `ROMAX_DB_SSLROOTCERT` (fuera de local), `ROMAX_ALLOWED_HASHES_FILE`, `ROMAX_SCANNER_SOCKET`.
+Escáner y lectura: `ROMAX_ENVIRONMENT=test`, `ROMAX_TEST_PROJECT_REF`, `ROMAX_API_URL`, `ROMAX_API_ANON_KEY`, `ROMAX_ALLOWED_HASHES_FILE`, `ROMAX_SCANNER_SOCKET`. Ningún ajuste de base de datos: si hay uno, no arrancan.
 
-Escáner: `ROMAX_SCANNER_DB_USER`, `ROMAX_SCANNER_DB_PASSWORD`, `ROMAX_CLAMD_SOCKET`, `ROMAX_CLAMD_UID`, `ROMAX_CLAMD_GID`, `ROMAX_WORKER_UID`.
+Escáner: `ROMAX_SCANNER_EMAIL`, `ROMAX_SCANNER_PASSWORD`, `ROMAX_CLAMD_SOCKET`, `ROMAX_CLAMD_UID`, `ROMAX_CLAMD_GID`, `ROMAX_WORKER_UID`.
 
-Lectura: `ROMAX_WORKER_DB_USER`, `ROMAX_WORKER_DB_PASSWORD`, `ROMAX_STORAGE_URL`, `ROMAX_STORAGE_ANON_KEY`, `ROMAX_READER_EMAIL`, `ROMAX_READER_PASSWORD`, `ROMAX_SCANNER_UID`, `ROMAX_BOX_SOCKET`, `ROMAX_BOX_UID`.
+Lectura: `ROMAX_WORKER_EMAIL`, `ROMAX_WORKER_PASSWORD`, `ROMAX_READER_EMAIL`, `ROMAX_READER_PASSWORD`, `ROMAX_SCANNER_UID`, `ROMAX_BOX_SOCKET`, `ROMAX_BOX_UID`.
 
 Lanzador: `ROMAX_BOX_SOCKET`, `ROMAX_WORKER_UID`, `ROMAX_READER_IMAGE_TXT|DOCX|PDF|XLSX` (identificadores `sha256:`). No acepta contraseñas ni claves.
 
@@ -53,20 +53,18 @@ Si muere la lectura, el lanzador termina el trabajo en curso (máximo 60 segundo
 ## Protección contra producción
 
 1. La referencia de producción en cualquier ajuste, o una clave de administrador, detiene el arranque.
-2. Base y Storage deben pertenecer a la referencia de pruebas declarada, con TLS verificado.
+2. La API debe ser la de la referencia de pruebas declarada, por HTTPS verificado.
 3. La base debe tener la marca de pruebas. Ninguna migración la crea.
-4. El usuario de base y el usuario lector deben tener solo su rol.
+4. Cada usuario debe tener exactamente su rol; una sesión con otro rol se rechaza.
 
 ## Base de pruebas (lo ejecuta la persona responsable)
 
 ```sql
 INSERT INTO romax_runtime_private.test_marker(project_ref) VALUES ('<referencia de pruebas>');
-CREATE ROLE romax_issuer_login LOGIN PASSWORD '<generada>'; GRANT romax_scanner TO romax_issuer_login;
-CREATE ROLE romax_worker_login LOGIN PASSWORD '<generada>'; GRANT romax_worker TO romax_worker_login;
 INSERT INTO romax_extract_private.reading_switch VALUES ('<organización de prueba>', true);
 ```
 
-El usuario lector se crea con la API de administración de Auth, con `"role": "romax_reader"`.
+Los tres usuarios (`romax_scan_api`, `romax_work_api`, `romax_reader`) se crean con la API de administración de Auth, con el rol en el campo `role`. No se crean accesos a la base.
 
 ## Riesgos que cubren los cambios
 
@@ -75,11 +73,12 @@ El usuario lector se crea con la API de administración de Auth, con `"role": "r
 
 ## Riesgos que permanecen
 
-- **Lectura comprometida:** con su usuario de base puede tomar o abrir trabajos pendientes de cualquier organización activada, de a pocos, y leer esos archivos; también puede guardar un resultado falso para un trabajo que tomó. La separación por organización la garantiza la base para las personas, no contra este proceso.
+- **Lectura comprometida:** con su usuario de la API puede tomar o abrir trabajos pendientes de cualquier organización activada, de a pocos, y leer esos archivos; también puede guardar un resultado falso para un trabajo que tomó. La separación por organización la garantiza la base para las personas, no contra este proceso.
 - **Lanzador:** el grupo `docker` equivale a administrar la máquina. Quien lo tome puede leer las credenciales de los demás. Su superficie es pequeña y no interpreta documentos, pero no es una barrera. Alternativa: Docker sin privilegios (rootless) para `romax-box`, o gVisor, o una máquina aparte solo para leer. No probado aquí.
-- **Tablas `net.*`:** la extensión de llamadas HTTP (`pg_net`) concede a todos la lectura de su cola y sus respuestas. El rol lector no tiene contraseña de base y la API no expone ese esquema, pero los accesos con contraseña (escáner y lectura) sí podrían consultarlas. En un proyecto real esa cola puede contener cabeceras con claves de tareas programadas; hay que revisarlo y revocar ese permiso antes de entregar estos accesos.
+- **Tablas `net.*`:** `pg_net` concede a `PUBLIC` privilegios sobre su cola y sus respuestas, y el propietario del proyecto puede no tener permiso para revocarlos. Por eso los servicios no usan conexión SQL: la API no expone ese esquema. No se debe añadir `net` a los esquemas expuestos ni entregar accesos SQL a estos servicios. Revocar el permiso, si se quiere, requiere pedirlo a Supabase.
 - **Misma máquina y mismo núcleo:** un fallo del núcleo o del motor de contenedores rompe la separación entre usuarios.
-- **Usuario lector:** puede cambiar su propia contraseña (deja el servicio parado) y ejecutar lo que la base concede a cualquiera (`PUBLIC`). La prueba imprime esa lista en el registro (`REPORT`).
+- **Administrador:** quien tenga la clave de servicio puede crear un usuario con rol `romax_scan_api` y registrar constancias, algo que antes esa clave no podía hacer directamente. Lo mismo quien conozca la clave de firma de tokens.
+- **Usuarios de los servicios:** cada uno puede cambiar su propia contraseña (deja el servicio parado) y ejecutar lo que la base concede a cualquiera (`PUBLIC`). La prueba imprime esa lista en el registro (`REPORT`).
 - **Lo que no cubre:** un antivirus puede no detectar un archivo malicioso. Una prueba automática en verde demuestra los casos probados, no que el sistema sea seguro.
 
 ## Falta para un servidor aislado

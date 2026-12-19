@@ -2,10 +2,12 @@
 import base64
 import datetime as dt
 import hashlib
+import io
 import json
 import subprocess
 import tempfile
 import unittest
+import urllib.error
 import uuid
 
 import service_config
@@ -13,7 +15,7 @@ import scanner_service
 import worker_service
 from broker import Scope
 from clamav_guard import ScanFailure
-from service_config import ConfigError, Database, DbRefused, Unavailable
+from service_config import Api, ConfigError, DbRefused, Session, Unavailable
 
 PROD = service_config.PRODUCTION_REFS[0]
 TEST = "abcdefghijklmnopqrst"
@@ -21,11 +23,9 @@ TEST = "abcdefghijklmnopqrst"
 
 def env(**changes):
     base = {"ROMAX_ATTACHMENTS_ENABLED": "true", "ROMAX_ENVIRONMENT": "test", "ROMAX_TEST_PROJECT_REF": TEST,
-            "ROMAX_DB_HOST": "db.%s.supabase.co" % TEST, "ROMAX_DB_PORT": "5432", "ROMAX_DB_NAME": "postgres",
-            "ROMAX_DB_SSLROOTCERT": "/etc/romax/ca.crt", "ROMAX_WORKER_DB_USER": "w",
-            "ROMAX_WORKER_DB_PASSWORD": "synthetic", "ROMAX_ALLOWED_HASHES_FILE": "/etc/romax/allowed",
-            "ROMAX_STORAGE_URL": "https://%s.supabase.co" % TEST, "ROMAX_STORAGE_ANON_KEY": "synthetic",
-            "ROMAX_READER_EMAIL": "reader@example.test", "ROMAX_READER_PASSWORD": "synthetic"}
+            "ROMAX_API_URL": "https://%s.supabase.co" % TEST, "ROMAX_API_ANON_KEY": "synthetic",
+            "ROMAX_WORKER_EMAIL": "work@example.test", "ROMAX_WORKER_PASSWORD": "synthetic",
+            "ROMAX_ALLOWED_HASHES_FILE": "/etc/romax/allowed"}
     base.update(changes)
     return {k: v for k, v in base.items() if v is not None}
 
@@ -38,45 +38,40 @@ def jwt(ref, role="anon"):
 class Guard(unittest.TestCase):
     def rejected(self, **changes):
         with self.assertRaises(ConfigError) as caught:
-            settings = service_config.load(env(**changes), "worker")
-            service_config.storage_settings(env(**changes), settings["ref"])
+            service_config.load(env(**changes), "worker")
         self.assertNotIn("synthetic", str(caught.exception))
 
     def test_valid_test_environment(self):
-        settings = service_config.load(env(), "worker")
-        self.assertEqual(settings["db"]["PGSSLMODE"], "verify-full")
-        service_config.storage_settings(env(), TEST)
-        service_config.load(env(ROMAX_DB_HOST="aws-0-x.pooler.supabase.com", ROMAX_WORKER_DB_USER="w." + TEST), "worker")
+        self.assertEqual(service_config.load(env(), "worker")["url"], "https://%s.supabase.co" % TEST)
 
     def test_off_by_default_and_incomplete(self):
-        for name in ("ROMAX_ATTACHMENTS_ENABLED", "ROMAX_ENVIRONMENT", "ROMAX_TEST_PROJECT_REF", "ROMAX_DB_HOST",
-                     "ROMAX_WORKER_DB_PASSWORD", "ROMAX_DB_SSLROOTCERT", "ROMAX_STORAGE_ANON_KEY",
-                     "ROMAX_READER_PASSWORD"):
+        for name in ("ROMAX_ATTACHMENTS_ENABLED", "ROMAX_ENVIRONMENT", "ROMAX_TEST_PROJECT_REF", "ROMAX_API_URL",
+                     "ROMAX_API_ANON_KEY", "ROMAX_WORKER_EMAIL", "ROMAX_WORKER_PASSWORD"):
             with self.subTest(name=name):
                 self.rejected(**{name: None})
 
     def test_production_is_refused_everywhere(self):
         for changes in ({"ROMAX_TEST_PROJECT_REF": PROD},
-                        {"ROMAX_DB_HOST": "db.%s.supabase.co" % PROD},
-                        {"ROMAX_WORKER_DB_USER": "w." + PROD},
-                        {"ROMAX_STORAGE_URL": "https://%s.supabase.co" % PROD},
-                        {"ROMAX_STORAGE_ANON_KEY": jwt(PROD)}):
+                        {"ROMAX_API_URL": "https://%s.supabase.co" % PROD},
+                        {"ROMAX_WORKER_EMAIL": PROD + "@example.test"},
+                        {"ROMAX_API_ANON_KEY": jwt(PROD)}):
             with self.subTest(changes=sorted(changes)):
                 self.rejected(**changes)
 
-    def test_other_projects_and_disguises(self):
+    def test_other_projects_credentials_and_disguises(self):
         other = "zyxwvutsrqponmlkjihg"
-        for changes in ({"ROMAX_DB_HOST": "db.%s.supabase.co" % other},
-                        {"ROMAX_DB_HOST": "database.example.test"},
-                        {"ROMAX_DB_HOST": "127.0.0.1"},
-                        {"ROMAX_STORAGE_URL": "https://%s.supabase.co.example.test" % TEST},
-                        {"ROMAX_STORAGE_URL": "https://user@%s.supabase.co" % TEST},
-                        {"ROMAX_STORAGE_ANON_KEY": jwt(other)},
-                        {"ROMAX_STORAGE_ANON_KEY": jwt(TEST, "service_role")},
-                        {"ROMAX_STORAGE_ANON_KEY": "sb_secret_synthetic"},
+        for changes in ({"ROMAX_API_URL": "https://%s.supabase.co" % other},
+                        {"ROMAX_API_URL": "https://%s.supabase.co.example.test" % TEST},
+                        {"ROMAX_API_URL": "https://user@%s.supabase.co" % TEST},
+                        {"ROMAX_API_URL": "http://127.0.0.1:54321"},
+                        {"ROMAX_API_ANON_KEY": jwt(other)},
+                        {"ROMAX_API_ANON_KEY": jwt(TEST, "service_role")},
+                        {"ROMAX_API_ANON_KEY": "sb_secret_synthetic"},
                         {"ROMAX_STORAGE_KEY": "synthetic"},
-                        {"ROMAX_ENVIRONMENT": "production"},
-                        {"ROMAX_SCANNER_DB_PASSWORD": "synthetic"}):
+                        {"ROMAX_DB_HOST": "db.%s.supabase.co" % TEST},
+                        {"ROMAX_WORKER_DB_PASSWORD": "synthetic"},
+                        {"ROMAX_SCANNER_PASSWORD": "synthetic"},
+                        {"ROMAX_ENVIRONMENT": "production"}):
             with self.subTest(changes=changes):
                 self.rejected(**changes)
 
@@ -90,34 +85,44 @@ class Guard(unittest.TestCase):
 
 
 class Connection(unittest.TestCase):
-    def database(self, code, out="", role="worker"):
-        self.calls = []
+    def api(self, *answers, role="romax_work_api"):
+        """answers: (status, body) for each function call; sign-in always succeeds."""
+        self.requests = []
+        queue = list(answers)
+        signed = {"access_token": jwt(TEST, "romax_work_api"), "expires_in": 3600}
 
-        def run(args, **kwargs):
-            self.calls.append((args, kwargs))
-            return subprocess.CompletedProcess(args, code, out, "message")
-        return Database({"db": {"PGPASSWORD": "synthetic"}, "ref": "local", "role": role}, run=run)
+        class Opener:
+            def open(opener, request, timeout):
+                self.requests.append(request)
+                status, body = (200, signed) if "/auth/" in request.full_url else queue.pop(0)
+                raw = io.BytesIO(json.dumps(body).encode())
+                if status != 200:
+                    raise urllib.error.HTTPError(request.full_url, status, "", {}, raw)
+                return raw
+        session = Session("http://127.0.0.1:1", "public", "a@example.test", "synthetic", role)
+        session.opener = Opener()
+        return Api(session, "local")
 
-    def test_values_and_secrets_stay_out_of_the_command_line(self):
-        self.database(0, '{"a":1}').call("f", ("x'; DROP TABLE y; --", "text"), (None, "text"))
-        args, kwargs = self.calls[0]
-        self.assertNotIn("synthetic", " ".join(args))
-        self.assertNotIn("DROP", kwargs["input"] + " ".join(args))
-        self.assertNotIn("PGSERVICE", kwargs["env"])
+    def test_calls_carry_the_signed_in_identity(self):
+        self.assertEqual(self.api((200, {"a": 1})).call("f", {"p": "x"}), {"a": 1})
+        self.assertNotIn("synthetic", str(self.requests[-1].headers))
 
     def test_refusal_and_outage_are_different(self):
         with self.assertRaises(DbRefused):
-            self.database(3).call("f")
-        with self.assertRaises(Unavailable):
-            self.database(2).call("f")
+            self.api((403, {"code": "42501", "message": "Access denied"})).call("f")
+        for status, body in ((503, {"code": "PGRST000"}), (500, {"code": "57014"}), (502, "gateway")):
+            with self.subTest(status=status), self.assertRaises(Unavailable):
+                self.api((status, body)).call("f")
+
+    def test_an_expired_token_is_renewed_once(self):
+        self.assertEqual(self.api((401, {"code": "PGRST301"}), (200, 1)).call("f"), 1)
+        self.assertEqual(sum("/auth/" in r.full_url for r in self.requests), 2)
 
     def test_wrong_identity_or_unmarked_database(self):
-        for out in ('{"wanted":false,"unwanted":false,"elevated":false}',
-                    '{"wanted":true,"unwanted":true,"elevated":false}',
-                    '{"wanted":true,"unwanted":false,"elevated":true}',
-                    '{"wanted":true,"unwanted":false,"elevated":false}'):
-            with self.subTest(out=out), self.assertRaises(ConfigError):
-                self.database(0, out).verify()
+        with self.assertRaises(ConfigError):
+            self.api(role="romax_scan_api").verify()
+        with self.assertRaises(ConfigError):
+            self.api((200, None)).verify()
 
 
 class ScannerRequests(unittest.TestCase):
@@ -131,10 +136,10 @@ class ScannerRequests(unittest.TestCase):
         outer = self
 
         class Fake:
-            def call(self, function, *arguments):
+            def call(self, function, arguments):
                 if function == "romax_scan_source":
                     return source
-                outer.recorded.append(arguments[5][0])
+                outer.recorded.append(arguments["p_verdict"])
         self.fake = Fake()
 
     def ask(self, data=None, allowed=None, scan=None, **header):

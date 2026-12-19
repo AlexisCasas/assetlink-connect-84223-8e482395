@@ -1,6 +1,6 @@
 """Process 2: takes waiting jobs, reads in the isolated container and saves.
 
-Holds the worker database login and a reading user that can download only the
+Holds the worker identity and a reading user that can download only the
 file of the job in hand, for a short time. It cannot reach ClamAV or Docker: it
 asks the scanner and the launcher services over local sockets.
 
@@ -37,77 +37,53 @@ class Queue:
     def __init__(self, database):
         self.database = database
 
-    def _call(self, function, *arguments):
+    def _call(self, function, arguments):
         try:
-            return self.database.call(function, *arguments)
+            return self.database.call(function, arguments)
         except DbRefused as exc:
             raise refusal(str(exc)) from None
 
     @staticmethod
     def _job(s):
-        return (s.org, "uuid"), (s.opportunity, "uuid"), (s.job, "uuid")
+        return {"p_org": s.org, "p_op": s.opportunity, "p_job": s.job}
 
     def pending(self, limit):
-        return self._call("romax_extract_pending", (limit, "integer"))
+        return self._call("romax_extract_pending", {"p_limit": limit})
 
     def open_read(self, s):
-        return self._call("romax_read_open", *self._job(s))
+        return self._call("romax_read_open", self._job(s))
 
     def close_read(self, s):
-        return self._call("romax_read_close", (s.job, "uuid"))
+        return self._call("romax_read_close", {"p_job": s.job})
 
     def claim(self, s):
-        return self._call("romax_extract_claim", *self._job(s))
+        return self._call("romax_extract_claim", self._job(s))
 
     def check(self, s, lease):
-        return self._call("romax_scan_check", *self._job(s), (lease, "uuid"))
+        return self._call("romax_scan_check", dict(self._job(s), p_lease=lease))
 
     def finish(self, s, lease, digest, result):
-        return self._call("romax_extract_finish", *self._job(s), (lease, "uuid"), (digest, "text"),
-                          (result["status"], "text"), (result["reason"], "text"),
-                          (result["evidence"], "jsonb"), (result["candidates"], "jsonb"))
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
+        return self._call("romax_extract_finish", dict(
+            self._job(s), p_lease=lease, p_source_hash=digest, p_status=result["status"],
+            p_reason=result["reason"], p_evidence=result["evidence"], p_candidates=result["candidates"]))
 
 
 class Storage:
-    """Downloads one object as the reading user. No redirects and no proxy."""
+    """Downloads one object as the reading user."""
 
-    def __init__(self, url, public, email, password, clock=time.monotonic):
-        self.url, self.public, self.email, self.password, self.clock = url, public, email, password, clock
-        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
-        self.token, self.expires = None, 0
+    def __init__(self, session):
+        self.session = session
 
     def sign_in(self):
-        if self.token and self.clock() < self.expires:
-            return self.token
-        request = urllib.request.Request(
-            self.url + "/auth/v1/token?grant_type=password",
-            data=json.dumps({"email": self.email, "password": self.password}).encode(),
-            headers={"apikey": self.public, "Content-Type": "application/json"}, method="POST")
-        try:
-            with self.opener.open(request, timeout=30) as response:
-                body = json.load(response)
-            token, lifetime = body["access_token"], int(body["expires_in"])
-        except (OSError, ValueError, KeyError):
-            raise Failure("worker_error") from None
-        # Refuse to work as anything else, such as an ordinary or administrator user.
-        if service_config._claims(token).get("role") != "romax_reader":
-            raise ConfigError("the reading user must have the role romax_reader")
-        self.token, self.expires = token, self.clock() + max(0, lifetime - 120)
-        return token
+        return self.session.sign_in()
 
     def chunks(self, bucket, path, deadline):
         if bucket != BUCKET or not path.startswith("quarantine/") or ".." in path:
             raise Failure("source_changed")
-        request = urllib.request.Request(
-            "%s/storage/v1/object/%s/%s" % (self.url, bucket, quote(path)),
-            headers={"apikey": self.public, "Authorization": "Bearer " + self.sign_in()})
+        request = urllib.request.Request("%s/storage/v1/object/%s/%s" % (self.session.url, bucket, quote(path)),
+                                         headers=self.session.headers())
         try:
-            with self.opener.open(request, timeout=max(1, min(30, deadline - time.monotonic()))) as response:
+            with self.session.opener.open(request, timeout=max(1, min(30, deadline - time.monotonic()))) as response:
                 while True:
                     part = response.read(65536)
                     if not part:
@@ -254,7 +230,9 @@ class Dispatcher:
 
 def build(env):
     settings = service_config.load(env, "worker")
-    storage = Storage(*service_config.storage_settings(env, settings["ref"]))
+    storage = Storage(service_config.Session(
+        settings["url"], settings["public"], service_config.required(env, "ROMAX_READER_EMAIL"),
+        service_config.required(env, "ROMAX_READER_PASSWORD"), "romax_reader"))
     if env.get("ROMAX_CLAMD_SOCKET"):
         raise ConfigError("the reading service must not be pointed at the antivirus")
     path = service_config.required(env, "ROMAX_SCANNER_SOCKET")
@@ -266,7 +244,7 @@ def build(env):
     box = service_config.required(env, "ROMAX_BOX_SOCKET")
     listed = settings["allowed_hashes_file"]
     service_config.allowed_hashes(listed)
-    database = service_config.Database(settings)
+    database = service_config.connect(settings)
     database.verify()
     storage.sign_in()
     return Dispatcher(Queue(database), RemoteIssuer(path, scanner_uid), storage,
@@ -290,7 +268,7 @@ def main():
         print("not started: %s" % exc, file=sys.stderr)
         sys.exit(78)
     except (Unavailable, Failure):
-        print("not started: database or sign-in unavailable", file=sys.stderr)
+        print("not started: API or sign-in unavailable", file=sys.stderr)
         sys.exit(69)
 
 
