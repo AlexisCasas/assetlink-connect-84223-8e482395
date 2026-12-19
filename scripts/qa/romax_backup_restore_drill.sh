@@ -39,7 +39,9 @@ fingerprint | sort >"$WORK/before"
 echo "== backup"
 supabase db dump --local --role-only -f "$WORK/roles.sql" >/dev/null
 supabase db dump --local -f "$WORK/schema.sql" >/dev/null
-supabase db dump --local --data-only --use-copy -f "$WORK/data.sql" >/dev/null
+# Storage internal tables that the postgres role cannot write back; this project does not use them.
+supabase db dump --local --data-only --use-copy -x storage.buckets_vectors -x storage.vector_indexes \
+  -f "$WORK/data.sql" >/dev/null
 supabase db dump --local --schema supabase_migrations -f "$WORK/history_schema.sql" >/dev/null
 supabase db dump --local --data-only --use-copy --schema supabase_migrations -f "$WORK/history_data.sql" >/dev/null
 wc -c "$WORK"/*.sql | sed "s#$WORK/##"
