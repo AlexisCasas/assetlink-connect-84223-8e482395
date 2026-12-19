@@ -1,0 +1,56 @@
+name: ROMAX conflict without retries (40001)
+
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/rollback/**"
+      - "scripts/qa/romax_conflict_e2e.py"
+      - ".github/workflows/romax-conflict-40001.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FIX: 20261218235900_romax_conflict_without_retry.sql
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: "2.79.0"
+      - name: Disposable database at the previous schema
+        run: |
+          test ! -f supabase/.temp/project-ref
+          mv "supabase/migrations/$FIX" /tmp/
+          supabase start
+      - name: Reproduce the retries with the current functions
+        run: python3 scripts/qa/romax_conflict_e2e.py before
+      - name: Upgrade with data present
+        run: |
+          cp "/tmp/$FIX" supabase/migrations/
+          supabase migration up --local
+      - name: Conflicts, saves, permissions and organizations
+        run: python3 scripts/qa/romax_conflict_e2e.py after
+      - name: Rollback and apply again
+        run: |
+          DB=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          psql "$DB" -v ON_ERROR_STOP=1 -f "supabase/rollback/$FIX"
+          python3 scripts/qa/romax_conflict_e2e.py rolled
+          psql "$DB" -v ON_ERROR_STOP=1 -f "supabase/migrations/$FIX"
+      - name: Fresh installation and the existing tests of these functions
+        run: |
+          supabase db reset --local
+          supabase test db supabase/tests/romax_r3_sol_2_review.test.sql
+          supabase test db supabase/tests/romax_r3_gmail_4e1_extraction.test.sql
+          supabase test db supabase/tests/facility_manager_work_orders_manage_access.test.sql
+          bash scripts/qa/romax_sol2_concurrency.sh
+          bash scripts/qa/romax_gmail4e1_concurrency.sh
+          bash scripts/qa/romax_gmail4e4c_concurrency.sh
+      - if: always()
+        run: supabase stop --no-backup

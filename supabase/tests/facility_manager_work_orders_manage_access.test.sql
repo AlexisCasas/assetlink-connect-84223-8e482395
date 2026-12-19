@@ -145,7 +145,7 @@ SELECT is((SELECT count(*)::int FROM public.audit_logs WHERE record_id='f6a00000
 SET LOCAL ROLE authenticated;
 SELECT pg_temp.as_user('f6100000-0000-0000-0000-000000000004');
 
-SELECT throws_ok($sql$ SELECT public.update_facility_management_internal_work_order_schedule('f6200000-0000-0000-0000-0000000000a1'::uuid,'f6a00000-0000-0000-0000-0000000000a3'::uuid,'medium',NULL,NULL,'urgent',NULL,NULL) $sql$,'40001',NULL,'Stale expected priority rejected');
+SELECT throws_ok($sql$ SELECT public.update_facility_management_internal_work_order_schedule('f6200000-0000-0000-0000-0000000000a1'::uuid,'f6a00000-0000-0000-0000-0000000000a3'::uuid,'medium',NULL,NULL,'urgent',NULL,NULL) $sql$,'PGRST',NULL,'Stale expected priority rejected');
 
 SELECT throws_ok($sql$ SELECT public.update_facility_management_internal_work_order_schedule('f6200000-0000-0000-0000-0000000000a1'::uuid,'f6a00000-0000-0000-0000-0000000000a3'::uuid,'high',NULL,NULL,'low',now()+interval '5 days',now()+interval '3 days') $sql$,'22023',NULL,'Start after due date rejected');
 
@@ -162,7 +162,7 @@ SELECT is((SELECT count(*)::int FROM public.audit_logs WHERE record_id='f6a00000
 SET LOCAL ROLE authenticated;
 SELECT pg_temp.as_user('f6100000-0000-0000-0000-000000000004');
 
-SELECT throws_ok($sql$ SELECT public.update_facility_management_internal_work_order_schedule('f6200000-0000-0000-0000-0000000000a1'::uuid,'f6a00000-0000-0000-0000-0000000000a3'::uuid,'urgent',NULL,NULL,'low',NULL,NULL) $sql$,'40001',NULL,'Stale dates rejected even when priority matches');
+SELECT throws_ok($sql$ SELECT public.update_facility_management_internal_work_order_schedule('f6200000-0000-0000-0000-0000000000a1'::uuid,'f6a00000-0000-0000-0000-0000000000a3'::uuid,'urgent',NULL,NULL,'low',NULL,NULL) $sql$,'PGRST',NULL,'Stale dates rejected even when priority matches');
 
 SELECT throws_ok($sql$ SELECT public.update_facility_management_internal_work_order_schedule('f6200000-0000-0000-0000-0000000000a1'::uuid,'f6a00000-0000-0000-0000-0000000000a2'::uuid,'urgent',NULL,NULL,'low',NULL,NULL) $sql$,'42501',NULL,'External OT cannot be modified');
 

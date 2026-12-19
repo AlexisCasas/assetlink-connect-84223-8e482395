@@ -72,7 +72,11 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
    }
    toast({title:'Cotización actualizada',description:'El historial conserva las versiones previas.'});
    await load();
-  }catch(e){setError(e instanceof Error?e.message:'Error al guardar');}
+  }catch(e){
+   // Someone else saved first: show their version, so it is reviewed before saving again.
+   if((e as {code?:string}|null)?.code==='40001'){await load();setError('La cotización cambió: otra persona guardó una versión. Se cargó la versión actual; revísala y vuelve a aplicar tus cambios antes de guardar.');}
+   else setError(e instanceof Error?e.message:'Error al guardar');
+  }
   finally{setWorking(false);}
  };
  if(!canEdit)return null;
