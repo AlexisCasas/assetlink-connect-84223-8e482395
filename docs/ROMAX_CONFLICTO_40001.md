@@ -29,6 +29,16 @@ Quien llame por SQL ve el SQLSTATE `PGRST` en vez de `40001`. Las pruebas que lo
 
 `scripts/qa/romax_backup_restore_drill.sh` (trabajo `backup-restore` del CI) vuelca una base desechable con datos sintéticos, la restaura en una vacía y compara nombres, cantidades y huellas, sin imprimir filas. Prueba el procedimiento, **no** es un respaldo de Cloud.
 
+La exportación estándar (`supabase db dump`) no basta por sí sola. El ensayo mostró y el script corrige:
+
+| Hueco | Efecto al restaurar sin corregir | Corrección |
+|---|---|---|
+| Permisos por defecto de un proyecto nuevo | casi todas las funciones quedan con permisos de más | retirarlos antes de cargar el esquema |
+| Políticas de `storage` y disparadores de `auth` | se pierden las reglas de acceso a archivos y el alta de usuarios | archivo adicional generado desde el origen |
+| Tareas programadas | no se restauran | se recrean **desactivadas** |
+| Comentarios dentro de funciones | la CLI borra algunas líneas | sin efecto en la ejecución |
+| Tablas internas de Storage (`buckets_vectors`, `vector_indexes`) | la carga se detiene | excluidas; este proyecto no las usa |
+
 Para respaldar Cloud hace falta la cadena de conexión con la contraseña de la base (solo en el equipo de quien lo ejecute, nunca en el repositorio ni en un informe), Supabase CLI con Docker, y un lugar cifrado fuera del repositorio. Los archivos de Storage, los secretos y las tareas programadas van aparte.
 
 ## Funciones de servidor pendientes (otro incremento)

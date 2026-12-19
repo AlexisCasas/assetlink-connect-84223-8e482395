@@ -17,8 +17,12 @@ select 'table '||n.nspname||'.'||c.relname||' '||(xpath('/row/h/text()',query_to
 from pg_class c join pg_namespace n on n.oid=c.relnamespace
 where c.relkind in ('r','p') and (n.nspname='public' or n.nspname like 'romax%'
   or (n.nspname,c.relname) in (('auth','users'),('auth','identities'),('storage','buckets'),('storage','objects'),
-                              ('supabase_migrations','schema_migrations'),('cron','job'),('vault','secrets')));
-select 'function '||p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||p.proowner::regrole::text
+                              ('supabase_migrations','schema_migrations'),('vault','secrets')));
+-- By name, schedule and command: ids differ and restored jobs are left disabled on purpose.
+select 'cron '||jobname||' '||md5(schedule||'|'||command) from cron.job;
+-- The Supabase CLI drops comment lines from the dump, so definitions are compared without them.
+select 'function '||p.oid::regprocedure::text||' '
+  ||md5(regexp_replace(pg_get_functiondef(p.oid),'\n[ \t]*(--[^\n]*)?(?=\n)','','g'))||' '||p.proowner::regrole::text
 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
 where p.prokind='f' and (n.nspname='public' or n.nspname like 'romax%');
 select 'grant '||p.oid::regprocedure::text||' '
@@ -26,7 +30,9 @@ select 'grant '||p.oid::regprocedure::text||' '
 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
 where p.prokind='f' and (n.nspname='public' or n.nspname like 'romax%');
 select 'tablegrant '||n.nspname||'.'||c.relname||' '
-  ||coalesce((select string_agg(a::text,',' order by a::text) from unnest(c.relacl) a),'default')
+  -- no list means the default of the owner: written out so both spellings compare equal
+  ||(select string_agg(a::text,',' order by a::text)
+     from unnest(coalesce(c.relacl,acldefault(case when c.relkind='S' then 's' else 'r' end::"char",c.relowner))) a)
 from pg_class c join pg_namespace n on n.oid=c.relnamespace
 where c.relkind in ('r','p','v','m','S') and (n.nspname='public' or n.nspname like 'romax%');
 select 'policy '||schemaname||'.'||tablename||' '||md5(concat_ws('|',policyname,permissive,roles::text,cmd,qual,with_check))
@@ -51,6 +57,19 @@ supabase db dump --local --data-only --use-copy -x storage.buckets_vectors -x st
   -f "$WORK/data.sql" >/dev/null
 supabase db dump --local --schema supabase_migrations -f "$WORK/history_schema.sql" >/dev/null
 supabase db dump --local --data-only --use-copy --schema supabase_migrations -f "$WORK/history_data.sql" >/dev/null
+# What the standard dump leaves out: policies and triggers on Supabase's own schemas, and scheduled jobs.
+PGOPTIONS='-c search_path=' psql "$DB" -v ON_ERROR_STOP=1 -At >"$WORK/extras.sql" <<'SQL'
+select format('create policy %I on %I.%I as %s for %s to %s%s%s;',policyname,schemaname,tablename,permissive,cmd,
+  (select string_agg(quote_ident(r),', ') from unnest(roles) r),
+  coalesce(' using ('||qual||')',''),coalesce(' with check ('||with_check||')',''))
+from pg_policies where schemaname in ('auth','storage');
+select pg_get_triggerdef(t.oid)||';' from pg_trigger t join pg_class c on c.oid=t.tgrelid
+join pg_namespace n on n.oid=c.relnamespace join pg_proc p on p.oid=t.tgfoid
+join pg_namespace f on f.oid=p.pronamespace
+where not t.tgisinternal and n.nspname in ('auth','storage') and (f.nspname='public' or f.nspname like 'romax%');
+select format('select cron.alter_job(cron.schedule(%L,%L,%L), active := false);',jobname,schedule,command)
+from cron.job;
+SQL
 wc -c "$WORK"/*.sql | sed "s#$WORK/##"
 
 cat >"$WORK/before_restore.sql" <<'SQL'
@@ -69,7 +88,8 @@ restore_status=0
 { supabase start >/dev/null &&
   psql "$DB" -q --single-transaction -v ON_ERROR_STOP=1 -v VERBOSITY=terse \
     -f "$WORK/roles.sql" -f "$WORK/before_restore.sql" -f "$WORK/schema.sql" -c 'SET session_replication_role = replica' -f "$WORK/data.sql" \
-    -f "$WORK/history_schema.sql" -f "$WORK/history_data.sql" >/dev/null 2>"$WORK/restore.log"; } || restore_status=$?
+    -f "$WORK/history_schema.sql" -f "$WORK/history_data.sql" \
+    -c 'SET session_replication_role = origin' -f "$WORK/extras.sql" >/dev/null 2>"$WORK/restore.log"; } || restore_status=$?
 rmdir supabase/migrations
 mv "$WORK/migrations" supabase/migrations
 if [ "$restore_status" != 0 ]; then
@@ -81,13 +101,13 @@ echo "== compare"
 fingerprint | sort >"$WORK/after"
 comm -23 "$WORK/before" "$WORK/after" >"$WORK/lost"
 comm -13 "$WORK/before" "$WORK/after" >"$WORK/extra"
-for kind in table function grant tablegrant policy trigger extension; do
+for kind in table function grant tablegrant policy trigger cron extension; do
   echo "REPORT $kind: $(grep -c "^$kind " "$WORK/before" || true) before, $(grep -c "^$kind " "$WORK/lost" || true) not equal after restoring"
   # Names, hashes and role names only: no row values.
   { grep "^$kind " "$WORK/lost" || true; } | head -8 | sed 's/^/REPORT   source:   /' | cut -c1-260
   { grep "^$kind " "$WORK/extra" || true; } | head -8 | sed 's/^/REPORT   restored: /' | cut -c1-260
 done
-if grep -Eq '^(table (public|romax)|function |grant |tablegrant |policy (public|romax)|trigger (public|romax))' "$WORK/lost"; then
+if grep -Eq '^(table |function |grant |tablegrant |policy |trigger |cron |extension )' "$WORK/lost"; then
   echo "ROMAX_BACKUP_RESTORE=FAIL application data or definitions differ"; exit 1
 fi
-echo "ROMAX_BACKUP_RESTORE=PASS application tables, functions, grants, policies and triggers are equal"
+echo "ROMAX_BACKUP_RESTORE=PASS application tables, functions, grants, policies, triggers and jobs are equal"
