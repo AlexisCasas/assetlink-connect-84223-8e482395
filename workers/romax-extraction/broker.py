@@ -73,10 +73,13 @@ def read_bounded(chunks, expected_size, expected_hash, deadline):
         raise Failure("source_changed")
     return bytes(result)
 
+READER_LABEL = "romax.reader=1"
+
+
 def docker_command(image, name):
     if not isinstance(image, str) or not IMAGE.fullmatch(image):
         raise Failure("worker_error")
-    return ["docker", "create", "--pull=never", "--name", name, "-i",
+    return ["docker", "create", "--pull=never", "--name", name, "--label=" + READER_LABEL, "-i",
             "--network=none", "--ipc=none", "--read-only", "--user=65532:65532",
             "--cap-drop=ALL", "--security-opt=no-new-privileges=true",
             "--memory=256m", "--memory-swap=256m", "--cpus=1", "--pids-limit=32",
