@@ -301,6 +301,8 @@ def main():
 
         item = document(34, TXT)
         psql("INSERT INTO romax_extract_private.reading_switch VALUES (:'org',true);", org=ORG)
+        # These scenarios predate the one-document gate; the gate has its own tests.
+        psql("DELETE FROM romax_extract_private.document_gate;")
         claims = "SELECT set_config('request.jwt.claim.sub','%s',false) \\g /dev/null\nSET ROLE authenticated;\n" % OWNER
         asked = json.loads(psql(claims + "SELECT public.romax_extract_request_read(:'org',:'op',:'doc',:'request',true,false);",
                                 org=ORG, op=OP, doc=item["doc"], request=uid(3999)))

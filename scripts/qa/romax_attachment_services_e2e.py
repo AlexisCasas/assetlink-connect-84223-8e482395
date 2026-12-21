@@ -640,6 +640,8 @@ def main():
     off = company("off", a["owner"])
     for who in (a, b):
         psql("INSERT INTO romax_extract_private.reading_switch VALUES (:'org',true);", org=who["org"])
+        # These scenarios predate the one-document gate; the gate has its own tests.
+        psql("DELETE FROM romax_extract_private.document_gate;")
     ordinary = {"email": "ordinary-%s@example.test" % secrets.token_hex(6), "password": secrets.token_hex(24)}
     status, raw = joint.http("POST", "/auth/v1/admin/users", SERVICE,
                              body=json.dumps(dict(ordinary, email_confirm=True)).encode())

@@ -29,6 +29,7 @@ SET LOCAL ROLE authenticated;
 SELECT throws_ok($q$SELECT public.romax_extract_request_read('f7a00000-0000-4000-8000-000000000001','f7a00000-0000-4000-8000-000000000004','f7a00000-0000-4000-8000-000000000010','f7a00000-0000-4000-8000-000000000040',true,false)$q$,'55000',NULL,'off by default');
 RESET ROLE;
 INSERT INTO romax_extract_private.reading_switch VALUES ('f7a00000-0000-4000-8000-000000000001',true);
+DELETE FROM romax_extract_private.document_gate; -- these cases predate the one-document gate
 SELECT set_config('request.jwt.claim.sub','f7a00000-0000-4000-8000-000000000003',true);
 SELECT set_config('request.jwt.claims','{"sub":"f7a00000-0000-4000-8000-000000000003","role":"authenticated"}',true);
 SET LOCAL ROLE authenticated;

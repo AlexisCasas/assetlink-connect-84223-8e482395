@@ -34,8 +34,25 @@ kept(){
  expect "select (count(*)=3)::text from pg_proc where pronamespace='romax_extract_private'::regnamespace and proname in ('enqueue','claim','finish')" t
 }
 
-echo "== all six present"; present t; kept
+gate(){ # $1 = t when the one-document gate is installed
+ expect "select (to_regclass('romax_extract_private.document_gate') is not null and to_regclass('romax_extract_private.document_authorizations') is not null)::text" "$1"
+ expect "select (count(*)=3)::text from pg_trigger where tgname in ('gate_job_insert','gate_job_claim','gate_run_insert') and not tgisinternal" "$1"
+}
+
+echo "== all six present, and the one-document gate"; present t; kept; gate t
+expect "select count(*)::text from romax_extract_private.document_gate" 1   # seeded closed
 JOBS=$(q "select count(*) from romax_extract_private.jobs")
+
+echo "== an authorization on record blocks the gate rollback unless accepted on purpose"
+psql "$DB" -q -v ON_ERROR_STOP=1 <<'SQL' >/dev/null
+SET session_replication_role = replica;
+INSERT INTO romax_extract_private.document_authorizations(organization_id,attachment_id,source_hash,expires_at,reference)
+VALUES(gen_random_uuid(),gen_random_uuid(),repeat('b',64),now()+interval '1 hour','synthetic');
+SQL
+fails -f "$R/20261221170000_romax_document_authorization.sql"
+gate t
+psql "$DB" -q -v ON_ERROR_STOP=1 -c "SET romax.allow_authorization_loss='yes'" -f "$R/20261221170000_romax_document_authorization.sql" >/dev/null
+gate f; kept
 
 echo "== roll back 6, 5, 4, 3"
 for f in 20261218230000_romax_api_identities 20261218220000_romax_reader_access 20261218210000_romax_worker_identity 20261218200000_romax_read_requests; do
@@ -72,7 +89,10 @@ echo "== apply the six migrations again, in order"
 for f in 20261218180000_romax_scan_receipts 20261218190000_romax_scan_route 20261218200000_romax_read_requests 20261218210000_romax_worker_identity 20261218220000_romax_reader_access 20261218230000_romax_api_identities; do
  psql "$DB" -q -v ON_ERROR_STOP=1 -f "$M/$f.sql" >/dev/null
 done
-present t; kept
+psql "$DB" -q -v ON_ERROR_STOP=1 -f "$M/20261221170000_romax_document_authorization.sql" >/dev/null
+present t; kept; gate t
+expect "select count(*)::text from romax_extract_private.document_gate" 1
+expect "select count(*)::text from romax_extract_private.document_authorizations" 0
 # Reading stays off: the switch table is empty and no application role can write to it.
 expect "select count(*)::text from romax_extract_private.reading_switch" 0
 echo "OK: rollback and re-apply verified"
