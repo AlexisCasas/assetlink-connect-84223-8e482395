@@ -19,20 +19,24 @@ Todas las cifras de este documento y de las pruebas son **sintéticas**. El arch
 - **Detalle interno** `Detalle_INTERNO_NO_ENVIAR_<referencia>_V<n>.xlsx`: por categoría (mano de obra, equipos y maquinaria, herramientas, materiales y consumibles, movilización, servicios y otros, gastos generales y utilidad): cantidad, precio unitario sin IGV, importe, costo de la tarifa (con IGV, tal como está guardado) y su equivalente sin IGV, margen, origen del precio y «por revisar». Subtotales con fórmulas y resultado. Cada hoja dice «NO ENVIAR AL CLIENTE».
 - Ambos salen del **mismo borrador validado** (`buildModel`): cantidades, precios, subtotal, IGV, total y versión son los del borrador; si las líneas no suman, no se genera nada.
 - Lo que no tiene dato sale **PENDIENTE** (costo de una partida con precio manual, movilización, pruebas, entregables, G.G., utilidad, tiempo de entrega). No se inventa ningún importe.
-- Los importes escritos por una persona para movilización, pruebas, entregables, G.G. y utilidad se muestran como categoría; G.G. y utilidad pueden ir en **una fila** (como los PDF de ROMAX) o **repartidos** entre las categorías con redondeo al centavo, para que el cliente no vea el margen.
+- **Decisiones aprobadas por ROMAX (2026-12-21):** (1) «Equipos y herramientas» es una fila propia del resumen comercial, **solo cuando el servicio tiene partidas de equipos o herramientas**; un servicio sin ellas no muestra la fila ni agrega costo alguno. (2) «Gastos generales y utilidad» va **juntos en una sola fila visible** en el Excel del cliente (sin desglose, sin porcentajes).
+- **Sin duplicar:** si los precios de las partidas ya incluyen gastos generales y utilidad, el panel tiene la casilla «Los precios de las partidas ya incluyen gastos generales y utilidad»: la fila dice «Incluidos en las partidas», no suma nada y escribir un importe de gastos generales o utilidad se rechaza. El reparto automático entre categorías se eliminó.
+- **Permisos:** el detalle interno solo se ofrece a quien tiene permiso de costos (`romax_can_read_rates` de la organización; si la consulta falla o aún no responde, no se ofrece). El archivo del cliente no depende de ese permiso porque no contiene datos internos. Todo se calcula en el navegador con los datos de la organización ya cargada (las reglas de acceso de la base no cambian).
 
 ## 3. Pruebas (CI, datos sintéticos)
 
-`tests/romax-document-quote-detailed.test.ts` (9) y `tests/ui/romax-quote-export-panel.test.tsx` (5): categorías propuestas y modificables; totales = borrador; costo y margen solo donde existe costo; reparto al centavo; borrador incoherente rechazado; cliente: una hoja visible, sin `<f>`, sin comentarios/nombres/ocultos/partes extra, sin ningún texto de costo, margen, origen ni motivo y sin precios unitarios ni importes de G.G./utilidad cuando están repartidos; interno: mismas cifras y versión que el cliente, sin motivos ni personas; nombres de archivo distintos. Las pruebas anteriores de no filtración se mantienen.
+`tests/romax-document-quote-detailed.test.ts` (11) y `tests/ui/romax-quote-export-panel.test.tsx` (7): categorías propuestas y modificables; totales = borrador; costo y margen solo donde existe costo; reparto al centavo; borrador incoherente rechazado; cliente: una hoja visible, sin `<f>`, sin comentarios/nombres/ocultos/partes extra, sin ningún texto de costo, margen, origen ni motivo y sin precios unitarios, sin gastos generales ni utilidad por separado y sin porcentajes (salvo IGV 18 %); con y sin equipos; gastos generales ya incluidos no se suman dos veces; el detalle interno solo con permiso de costos; interno: mismas cifras y versión que el cliente, sin motivos ni personas; nombres de archivo distintos. Las pruebas anteriores de no filtración se mantienen.
 
-## 4. Decisiones de formato por confirmar con ROMAX
+## 4. Decisiones de formato
 
-1. ¿«Equipos y herramientas» como fila propia (referencia) o dentro de materiales como en los PDF?
-2. G.G. y utilidad: ¿una fila visible (PDF) o repartidos en las categorías (no se ve el margen)? El panel permite elegir; falta el valor por defecto.
-3. ¿Mostrar precio unitario y parcial por actividad al cliente (los PDF sí muestran parciales)? Hoy no.
-4. Categoría de cada partida: la regla actual (tipo del análisis → categoría) es solo una propuesta.
-5. Si el IGV se muestra (referencia sí; PDF no).
-6. Porcentajes de G.G. y utilidad: hoy se escribe el importe; si ROMAX aprueba porcentajes por tramo, se calcularían (FII estándar 30/20/15 % no está aprobado para este fin).
-7. Tiempo de entrega y textos de seguridad/aclaraciones/condiciones por defecto (hoy los de la plantilla; entrega PENDIENTE).
-8. Metadatos del archivo del cliente: hoy autor «ROMAX» y fecha de generación; confirmar o dejarlos vacíos.
-9. El costo de la tarifa incluye IGV; se convierte a sin IGV dividiendo entre 1,18. Confirmar.
+Aprobadas: equipos y herramientas en fila propia cuando corresponda; gastos generales y utilidad en una sola fila visible.
+
+Siguen pendientes de confirmar con ROMAX:
+1. ¿Mostrar precio unitario y parcial por actividad al cliente (los PDF sí muestran parciales)? Hoy no.
+2. Categoría de cada partida: la regla actual (tipo del análisis → categoría) es solo una propuesta; la persona puede cambiarla.
+3. ¿Se muestra el IGV al cliente (la referencia sí, los PDF no)? Hoy sí.
+4. Porcentajes de gastos generales y utilidad: hoy se escribe el importe; si ROMAX aprueba porcentajes por tramo, se calcularían (el FII estándar 30/20/15 % no está aprobado para este fin).
+5. Tiempo de entrega y textos por defecto de seguridad, aclaraciones y condiciones (entrega queda PENDIENTE).
+6. Metadatos del archivo del cliente: hoy autor «ROMAX» y fecha de generación; confirmar o dejarlos vacíos.
+7. El costo de la tarifa incluye IGV; se convierte a sin IGV dividiendo entre 1,18. Confirmar.
+8. Cuando el cliente ve una sola fila de gastos generales y utilidad, puede deducir su proporción respecto al total; es consecuencia de la decisión 2 y se acepta expresamente.

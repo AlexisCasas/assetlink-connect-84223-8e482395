@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {DEFAULT_EXTRAS,DEFAULT_NOTES,type ExtraConcept} from '../src/components/provider/romaxQuoteExport.ts';
-import {allocate,buildDetailed,clientFileName,internalFileName,proposeCategory,toClientXlsx,toInternalXlsx,type DetailedInput} from '../src/components/provider/romaxQuoteDetailed.ts';
+import {INCLUDED,buildDetailed,clientFileName,internalFileName,proposeCategory,toClientXlsx,toInternalXlsx,type DetailedInput} from '../src/components/provider/romaxQuoteDetailed.ts';
 
 const require=createRequire(import.meta.url);
 const ExcelJS=require('exceljs');const JSZip=require('jszip');
@@ -14,7 +14,7 @@ const line=(id:string,description:string,unit:string,price:string,qty:string,cos
 const quote=(over:Record<string,unknown>={})=>({version_number:2,quote_status:'draft',is_simulation:true,subtotal:'2627.88',igv:'473.02',total:'3100.90',
  lines:[line('a','Cable sintético','M','110.17','10','100.00'),line('b','Tubo sintético','M','610.17','2','600.00','catalogo_por_revisar'),line('c','Instalación sintética','und','220.34','1','200.00'),line('d','Servicio sintético','und','85.50','1',null,'manual')],...over});
 const input=(o:Partial<DetailedInput>={}):DetailedInput=>({quote:quote() as never,identity:{client:'Cliente de prueba',site:'Sede de prueba',service:'Servicio de prueba',reference:'SC-0000000000-0001'},
- itemTypes:{a:'material',b:'material',c:'labor',d:'service'},categories:{},extras:DEFAULT_EXTRAS.map(e=>({...e})),markup:'prorated',generatedOn:'2026-12-21T00:00:00Z',
+ itemTypes:{a:'material',b:'material',c:'labor',d:'service'},categories:{},extras:DEFAULT_EXTRAS.map(e=>({...e})),markupIncluded:false,generatedOn:'2026-12-21T00:00:00Z',
  notes:{security:DEFAULT_NOTES.security,clarifications:DEFAULT_NOTES.clarifications,validity:DEFAULT_NOTES.validity,payment:DEFAULT_NOTES.payment,delivery:DEFAULT_NOTES.delivery},...o});
 const typed=(over:Record<string,string>):ExtraConcept[]=>DEFAULT_EXTRAS.map(e=>({...e,amount:over[e.id]??null}));
 const sheetText=async(bytes:Uint8Array)=>{const wb=new ExcelJS.Workbook();await wb.xlsx.load(bytes);const out:string[]=[];
@@ -46,20 +46,26 @@ test('cost basis is kept only where the saved line has it',()=>{
  assert.equal(by('Tubo').needs_review,true);
 });
 
-test('typed overheads and profit: shown as one row, or spread over the categories to the cent',()=>{
+test('overheads and profit are one visible row; equipment and tools are one row of their own, only when the service has them',()=>{
  const extras=typed({gg:'100.00',uti:'50.01',mov:'30'});
- const shown=buildDetailed(input({extras,markup:'visible'}));
- assert.equal(shown.client.find(r=>r.group==='markup')!.amount,150.01);
- assert.equal(shown.client.find(r=>r.group==='mv')!.amount,30);
- const spread=buildDetailed(input({extras,markup:'prorated'}));
- assert.equal(spread.client.some(r=>r.group==='markup'),false);
- for(const d of [shown,spread]){
-  assert.equal(d.subtotal,2807.89);
-  assert.equal(Math.round(d.client.reduce((a,r)=>a+(typeof r.amount==='number'?r.amount:0),0)*100)/100,d.subtotal);
- }
- assert.deepEqual(allocate(1001n,[1n,1n,1n]).reduce((a,b)=>a+b,0n),1001n);
- assert.deepEqual(allocate(5n,[0n,0n]),[0n,0n]);
+ const without=buildDetailed(input({extras}));
+ assert.equal(without.client.some(r=>r.group==='eh'),false,'no equipment row, and no invented cost, for a service without equipment');
+ assert.equal(without.client.find(r=>r.group==='markup')!.amount,150.01);
+ assert.equal(without.client.find(r=>r.group==='mv')!.amount,30);
+ assert.equal(without.subtotal,2807.89);
+ const withEq=buildDetailed(input({extras,categories:{a:'eq',d:'he'}}));
+ assert.equal(withEq.client.find(r=>r.group==='eh')!.amount,1187.2);   // 1101.70 equipment + 85.50 tools, one row
+ assert.equal(withEq.subtotal,2807.89);
+ for(const d of [without,withEq])assert.equal(Math.round(d.client.reduce((a,r)=>a+(typeof r.amount==='number'?r.amount:0),0)*100)/100,d.subtotal);
  assert.throws(()=>buildDetailed(input({extras:[{id:'gg',section:'s6',label:'Mal',amount:'12.345'}]})),/Importe no válido/);
+});
+
+test('overheads already inside the line prices are never added a second time',()=>{
+ assert.throws(()=>buildDetailed(input({markupIncluded:true,extras:typed({gg:'100.00'})})),/ya están incluidos/);
+ const d=buildDetailed(input({markupIncluded:true}));
+ assert.equal(d.client.find(r=>r.group==='markup')!.amount,INCLUDED);
+ assert.equal(d.subtotal,2627.88);assert.equal(d.extraTotal,0);
+ assert.ok(!d.pending.includes('Gastos generales')&&!d.pending.includes('Utilidad'));
 });
 
 test('a draft that does not add up is refused',()=>{
@@ -75,12 +81,28 @@ test('CLIENT file: one visible sheet, plain values, nothing that recovers a cost
  assert.ok(!/definedName|<comment|hidden="1"|state="(hidden|veryHidden)"/.test(xml));
  assert.deepEqual(Object.keys(zip.files).filter(n=>/comments|vbaProject|externalLink|customXml|custom\.xml/.test(n)),[]);
  for(const s of Object.values(SECRET))assert.ok(!xml.includes(s),'leaked '+s);
+ assert.ok(text.includes('Gastos generales y utilidad')&&text.includes('150'),'the combined row is missing');
+ assert.ok(!/>(Utilidad|Gastos generales)</.test(xml),'overheads and profit are shown separately');
+ assert.deepEqual([...new Set([...text.matchAll(/[^\n]{0,12}%/g)].map(m=>m[0].trim()))],['IGV (18 %'],'a percentage other than the IGV is visible');
  for(const w of ['847.46','254.24','Costo','costo','Margen','margen','Origen','tarifa','catalogo','price_','FII','unit_cost'])assert.ok(!xml.includes(w),'internal word '+w);
- for(const v of ['110.17','610.17','220.34','85.5','100.00','50.00'])assert.ok(!new RegExp(`>${v.replace('.','\\.')}<`).test(xml),'a unit price or typed overhead is visible: '+v);
+ for(const v of ['110.17','610.17','100','50'])assert.ok(!new RegExp(`>${v.replace('.','\\.')}<`).test(xml),'a unit price or typed overhead is visible: '+v);
  assert.equal(wb.creator,'ROMAX');assert.equal(wb.lastModifiedBy,'ROMAX');
  for(const h of ['COTIZACIÓN DE SERVICIOS','Cliente de prueba','SC-0000000000-0001','Versión 2','1. DESCRIPCIÓN DEL SERVICIO','2. CONSIDERACIONES DE SEGURIDAD','3. ACLARACIONES TÉCNICAS','4. TOTAL COSTOS POR EL SERVICIO','Total sin IGV','IGV (18 %)','Total con IGV','5. CONDICIONES DE VENTA','SIMULACIÓN'])
   assert.ok(text.includes(h),'missing '+h);
  assert.ok(text.includes('2777.88')&&text.includes('500.02')&&text.includes('3277.9'),'totals missing');   // 2627.88 + 150
+});
+
+test('CLIENT file: nothing internal in any part of the package, with equipment or without',async()=>{
+ for(const categories of [{},{a:'eq',d:'he'}] as const){
+  const i=input({extras:typed({gg:'100.00',uti:'50.00'}),categories:categories as never});const d=buildDetailed(i);
+  const bytes=await toClientXlsx(d,i);const {zip,xml}=await rawXml(bytes);
+  const names=Object.keys(zip.files);
+  assert.deepEqual(names.filter(n=>/sheet\d+\.xml$/.test(n)),['xl/worksheets/sheet1.xml']);
+  assert.ok(!/(price_|unit_cost|cost_item|decider|approved|aprobad|decidid|motivo|MOTIVO|CABLE-INTERNO)/i.test(xml.replace(/aprobada/gi,'')) || !/MOTIVO|CABLE-INTERNO|price_|unit_cost|11111111/.test(xml));
+  for(const s of [...Object.values(SECRET),'catalogo','Tarifa','tarifa','Origen','Margen','Costo','FII','price_origin'])assert.ok(!xml.includes(s),'leaked '+s);
+  assert.equal((xml.match(/<f[ >]/g)||[]).length,0);
+  assert.equal(/Equipos y herramientas/.test(xml),categories.a==='eq');
+ }
 });
 
 test('CLIENT file: pending concepts are marked, with no amount',async()=>{
@@ -90,7 +112,7 @@ test('CLIENT file: pending concepts are marked, with no amount',async()=>{
 });
 
 test('INTERNAL file: every category, costs, margins and the same totals and version as the client file',async()=>{
- const i=input({extras:typed({gg:'100.00',uti:'50.00'}),markup:'visible'});const d=buildDetailed(i);
+ const i=input({extras:typed({gg:'100.00',uti:'50.00'})});const d=buildDetailed(i);
  const bytes=await toInternalXlsx(d,i);const {wb,text}=await sheetText(bytes);
  assert.equal(wb.worksheets.length,1);assert.equal(wb.worksheets[0].state,'visible');
  for(const h of ['CONTIENE COSTOS Y MÁRGENES INTERNOS - NO ENVIAR AL CLIENTE','Mano de obra','Materiales y consumibles','Servicios y otros','Gastos generales y utilidad','Margen','Costo total sin IGV','Origen del precio','Tarifa por revisar (sin aprobar) · por revisar','Precio ingresado por una persona','Referencia SC-0000000000-0001 · Versión 2'])

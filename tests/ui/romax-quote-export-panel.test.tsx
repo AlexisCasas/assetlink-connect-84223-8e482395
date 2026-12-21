@@ -8,8 +8,8 @@ afterEach(cleanup);
 const quote = (over: Record<string, unknown> = {}) => ({ version_number: 3, quote_status: 'draft', is_simulation: true, subtotal: '220.34', igv: '39.66', total: '260.00',
   lines: [{ analysis_item_id: 'a', description: 'Partida de prueba', quantity: '2', unit_code: 'und', unit_price: '110.17', line_total: '220.34', price_reason: 'MOTIVO-INTERNO' }], ...over });
 const identity = { client: 'Cliente de prueba', site: 'Sede', service: 'Servicio', reference: 'REF 1' };
-const show = (over: Record<string, unknown> = {}, onDownload = vi.fn()) => {
-  render(<RomaxQuoteExportPanel quote={quote(over) as never} identity={identity} itemTypes={{ a: 'material' }} onClose={() => {}} onDownload={onDownload} />);
+const show = (over: Record<string, unknown> = {}, onDownload = vi.fn(), costAccess = true) => {
+  render(<RomaxQuoteExportPanel quote={quote(over) as never} identity={identity} itemTypes={{ a: 'material' }} costAccess={costAccess} onClose={() => {}} onDownload={onDownload} />);
   return onDownload;
 };
 
@@ -56,4 +56,19 @@ test('an invalid amount is refused instead of exported', () => {
   show();
   fireEvent.change(screen.getByLabelText('Monto de Entregables sin IGV'), { target: { value: '12.345' } });
   expect(screen.getByRole('alert').textContent).toMatch(/Importe no válido/);
+});
+
+test('the internal cost file is only offered with cost permission; the client file always', () => {
+  show({}, vi.fn(), false);
+  expect(screen.getByRole('button', { name: 'Descargar Excel del cliente' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Descargar detalle interno (no enviar)' })).toBeNull();
+});
+
+test('overheads already inside the prices cannot be added a second time', () => {
+  show();
+  fireEvent.click(screen.getByLabelText('Los precios de las partidas ya incluyen gastos generales y utilidad'));
+  expect(screen.getByTestId('export-totals').textContent).toMatch(/3 concepto\(s\) pendientes/);
+  fireEvent.change(screen.getByLabelText('Monto de Utilidad sin IGV'), { target: { value: '10' } });
+  expect(screen.getByRole('alert').textContent).toMatch(/ya están incluidos/);
+  expect((screen.getByRole('button', { name: 'Descargar Excel del cliente' }) as HTMLButtonElement).disabled).toBe(true);
 });
