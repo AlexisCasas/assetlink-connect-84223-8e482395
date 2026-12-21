@@ -9,13 +9,21 @@ DROP FUNCTION IF EXISTS public.romax_runtime_marker();
 DROP FUNCTION IF EXISTS romax_runtime_private.marker();
 DROP TABLE IF EXISTS romax_runtime_private.test_marker;
 DO $$
+DECLARE r text; s text;
 BEGIN
- IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='romax_worker') THEN
-  -- The creator of a role may administer it but does not inherit its privileges until it grants itself membership.
-  GRANT romax_worker TO CURRENT_USER;
-  DROP OWNED BY romax_worker;
-  DROP ROLE romax_worker;
- END IF;
+ -- Only privileges are involved (these roles own nothing): take them back one schema at a time, then drop the role.
+ FOREACH r IN ARRAY ARRAY['romax_worker'] LOOP
+  IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname=r) THEN
+   FOREACH s IN ARRAY ARRAY['public','storage','romax_scan_private','romax_runtime_private','romax_extract_private'] LOOP
+    IF to_regnamespace(s) IS NOT NULL THEN
+     EXECUTE format('REVOKE ALL ON ALL FUNCTIONS IN SCHEMA %I FROM %I',s,r);
+     EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA %I FROM %I',s,r);
+     EXECUTE format('REVOKE ALL ON SCHEMA %I FROM %I',s,r);
+    END IF;
+   END LOOP;
+   EXECUTE format('DROP ROLE %I',r);
+  END IF;
+ END LOOP;
 END $$;
 -- Fails (and rolls back) if anything of a later migration is still in the schema.
 DROP SCHEMA romax_runtime_private;
