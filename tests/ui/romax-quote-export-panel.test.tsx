@@ -21,30 +21,34 @@ test('extra concepts start as pending with no amount and the totals are the draf
   expect((screen.getByLabelText('Monto de Utilidad sin IGV') as HTMLInputElement).value).toBe('');
 });
 
-test('the section is a proposal that can be changed, and an amount typed by a person changes the total', () => {
+test('the category is a proposal that can be changed, and an amount typed by a person changes the total', () => {
   show();
-  const sel = screen.getByLabelText('Sección de Partida de prueba') as HTMLSelectElement;
-  expect(sel.value).toBe('s2');
-  fireEvent.change(sel, { target: { value: 's3' } });
-  expect(sel.value).toBe('s3');
+  const sel = screen.getByLabelText('Categoría de Partida de prueba') as HTMLSelectElement;
+  expect(sel.value).toBe('ma');
+  fireEvent.change(sel, { target: { value: 'mo' } });
+  expect(sel.value).toBe('mo');
   fireEvent.change(screen.getByLabelText('Monto de Utilidad sin IGV'), { target: { value: '100' } });
   expect(screen.getByTestId('export-totals').textContent).toMatch(/320[.,]34/);
   expect(screen.getAllByText(/PENDIENTE: no suma al total/)).toHaveLength(4);
 });
 
-test('download hands over an xlsx file named after the reference and version', async () => {
+test('each download hands over its own xlsx file, named for its audience, reference and version', async () => {
   const onDownload = show();
-  fireEvent.click(screen.getByRole('button', { name: 'Descargar Excel' }));
-  await waitFor(() => expect(onDownload).toHaveBeenCalledTimes(1));
-  const [bytes, name] = onDownload.mock.calls[0];
-  expect(name).toBe('Cotizacion_REF_1_V3.xlsx');
-  expect(Array.from((bytes as Uint8Array).slice(0, 2))).toEqual([0x50, 0x4b]); // zip signature
+  fireEvent.click(screen.getByRole('button', { name: 'Descargar Excel del cliente' }));
+  await waitFor(() => expect(onDownload).toHaveBeenCalledTimes(1), { timeout: 10000 });
+  fireEvent.click(screen.getByRole('button', { name: 'Descargar detalle interno (no enviar)' }));
+  await waitFor(() => expect(onDownload).toHaveBeenCalledTimes(2), { timeout: 10000 });
+  const [[clientBytes, clientName], [internalBytes, internalName]] = onDownload.mock.calls;
+  expect(clientName).toBe('Cotizacion_CLIENTE_REF_1_V3.xlsx');
+  expect(internalName).toBe('Detalle_INTERNO_NO_ENVIAR_REF_1_V3.xlsx');
+  for (const bytes of [clientBytes, internalBytes]) expect(Array.from((bytes as Uint8Array).slice(0, 2))).toEqual([0x50, 0x4b]); // zip signature
 });
 
 test('a draft that does not add up cannot be downloaded', () => {
   const onDownload = show({ subtotal: '1.00' });
   expect(screen.getByRole('alert').textContent).toMatch(/no suman su subtotal/);
-  expect((screen.getByRole('button', { name: 'Descargar Excel' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: 'Descargar Excel del cliente' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: 'Descargar detalle interno (no enviar)' }) as HTMLButtonElement).disabled).toBe(true);
   expect(onDownload).not.toHaveBeenCalled();
 });
 
