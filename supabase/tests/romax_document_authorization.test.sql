@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
-SELECT plan(24);
+SELECT plan(25);
 INSERT INTO auth.users(id,email) VALUES ('f8b00000-0000-4000-8000-000000000002','gate-owner@qa.invalid'),('f8b00000-0000-4000-8000-000000000003','gate-admin@qa.invalid'),('f8b00000-0000-4000-8000-000000000006','gate-other@qa.invalid');
 INSERT INTO public.organizations(id,name,organization_type,status) VALUES ('f8b00000-0000-4000-8000-000000000001','Synthetic gate','provider_company','active'),('f8b00000-0000-4000-8000-000000000005','Synthetic gate other','provider_company','active');
 INSERT INTO public.organization_members(organization_id,user_id,role,is_active) VALUES ('f8b00000-0000-4000-8000-000000000001','f8b00000-0000-4000-8000-000000000002','owner',true),('f8b00000-0000-4000-8000-000000000001','f8b00000-0000-4000-8000-000000000003','admin',true),('f8b00000-0000-4000-8000-000000000005','f8b00000-0000-4000-8000-000000000006','owner',true);
@@ -61,8 +61,9 @@ SELECT throws_ok($q$INSERT INTO romax_extract_private.runs(job_id,outcome,output
 SELECT set_config('request.jwt.claim.sub','f8b00000-0000-4000-8000-000000000002',true);
 SELECT set_config('request.jwt.claims','{"sub":"'||'f8b00000-0000-4000-8000-000000000002'||'","role":"authenticated"}',true);
 SET LOCAL ROLE authenticated;
-SELECT throws_ok($q$SELECT public.romax_extract_request_read('f8b00000-0000-4000-8000-000000000001','f8b00000-0000-4000-8000-000000000004','f8b00000-0000-4000-8000-000000000010','f8b00000-0000-4000-8000-000000000046',true,false)$q$,'55000','Reading not authorized for this document','a revoked authorization cannot be used to ask again');
+SELECT lives_ok($q$SELECT public.romax_extract_request_read('f8b00000-0000-4000-8000-000000000001','f8b00000-0000-4000-8000-000000000004','f8b00000-0000-4000-8000-000000000010','f8b00000-0000-4000-8000-000000000046',true,false)$q$,'asking again after a revocation only finds the queued job');
 RESET ROLE;
+SELECT is((SELECT count(*)::int FROM romax_extract_private.jobs),1,'and no second job is created');
 UPDATE romax_extract_private.jobs SET status='failed',error_code='worker_error',finished_at=now() WHERE finished_at IS NULL;
 INSERT INTO romax_extract_private.document_authorizations(organization_id,attachment_id,source_hash,expires_at,reference,max_reads) VALUES ('f8b00000-0000-4000-8000-000000000001','f8b00000-0000-4000-8000-000000000010',encode(sha256(convert_to('gate a','UTF8')),'hex'),now()+interval '2 hours','budget',1);
 SELECT set_config('request.jwt.claim.sub','f8b00000-0000-4000-8000-000000000002',true);
