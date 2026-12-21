@@ -61,6 +61,7 @@ env:
   PRIORITY_MIGRATION: supabase/migrations/20261216170000_romax_priority_and_quote_sent.sql
   RESPONSIBILITY_MIGRATION: supabase/migrations/20261216180000_romax_responsible_and_not_quoted.sql
   CONFLICT_MIGRATION: supabase/migrations/20261218235900_romax_conflict_without_retry.sql
+  SERVER_CONFLICT_MIGRATION: supabase/migrations/20261219000000_romax_server_conflict_without_retry.sql
 jobs:
   engine:
     runs-on: ubuntu-latest
@@ -267,6 +268,7 @@ jobs:
           mv "$PRIORITY_MIGRATION" /tmp/pri-01a.sql
           mv "$RESPONSIBILITY_MIGRATION" /tmp/resp-01a.sql
           mv "$CONFLICT_MIGRATION" /tmp/conflict-40001.sql
+          mv "$SERVER_CONFLICT_MIGRATION" /tmp/server-conflict-40001.sql
           git fetch --depth=1 origin "$HIST01_SHA"
           git show "$HIST01_SHA:$HIST01" >"$HIST01"
           grep -q 'CREATE TABLE public.commercial_quote_line_reviews' "$HIST01"
@@ -298,6 +300,7 @@ jobs:
           cp /tmp/pri-01a.sql "$PRIORITY_MIGRATION"
           cp /tmp/resp-01a.sql "$RESPONSIBILITY_MIGRATION"
           cp /tmp/conflict-40001.sql "$CONFLICT_MIGRATION"
+          cp /tmp/server-conflict-40001.sql "$SERVER_CONFLICT_MIGRATION"
           supabase migration up --local
           psql "$DB" -Atc "select to_jsonb(o) from public.romax_opportunities o order by id" | diff /tmp/before.txt -
           test "$(psql "$DB" -Atc "select count(*) from public.romax_gmail_ai_settings")" = 0
@@ -349,6 +352,7 @@ jobs:
           mv "$SYNC_MIGRATION" /tmp/gmail-ia-sync.sql
           mv "$RECONCILIATION_MIGRATION" /tmp/gmail-ia-reconciliation.sql
           mv "$FILTER_MIGRATION" /tmp/gmail-ia-filter.sql
+          mv "$SERVER_CONFLICT_MIGRATION" /tmp/server-conflict-40001.sql
           test ! -f supabase/.temp/project-ref
           supabase start
       - name: Preflight, install the shadow migration alone, postcheck
