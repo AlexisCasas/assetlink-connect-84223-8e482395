@@ -6,7 +6,8 @@ DB=${DB:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}
 M=supabase/migrations
 R=supabase/rollback
 q(){ psql "$DB" -At -v ON_ERROR_STOP=1 -c "$1"; }
-expect(){ test "$(q "$1")" = "$2" || { echo "FAILED: $1 -> expected $2, got $(q "$1")" >&2; exit 1; }; }
+norm(){ case "$1" in true) echo t;; false) echo f;; *) echo "$1";; esac; }
+expect(){ local got; got=$(norm "$(q "$1")"); test "$got" = "$2" || { echo "FAILED: $1 -> expected $2, got $got" >&2; exit 1; }; }
 fails(){ if psql "$DB" -q -v ON_ERROR_STOP=1 "$@" >/dev/null 2>&1; then echo "FAILED: expected an error: $*" >&2; exit 1; fi; }
 
 # Objects each migration adds. 1 = present, 0 = absent.
