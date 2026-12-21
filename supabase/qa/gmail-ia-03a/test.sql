@@ -73,7 +73,7 @@ begin
       item||jsonb_build_object('message_id','m5','thread_id','t5','fingerprint',repeat('5',64))),0,3,pool,false);
   if r->>'added'<>'1' then raise exception 'pilot conversation or duplicate text reached evaluation %',r; end if;
   begin perform public.romax_ai_shadow_add_items(a,owner,evaluation,'[]',0,9,pool,true);
-    raise exception 'stale sampling position'; exception when serialization_failure then null; end;
+    raise exception 'stale sampling position'; exception when serialization_failure or sqlstate 'PGRST' then null; end;
   begin perform public.romax_ai_shadow_add_items(a,owner,evaluation,'[]',3,4,repeat('b',64),true);
     raise exception 'changed pool accepted'; exception when object_not_in_prerequisite_state then null; end;
   perform public.romax_ai_shadow_add_items(a,owner,evaluation,'[]',3,3,pool,true);

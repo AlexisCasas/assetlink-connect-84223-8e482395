@@ -49,10 +49,15 @@ async function rereadCode(response:Response){
   catch { return 'GMAIL_REREAD_FORBIDDEN'; }
 }
 type Result = { audit?:AuditPage; sync?:SyncState; sync_now?:SyncNow; discovery?:{detected:number;registered:number;unchanged:number;partial:boolean}; quarantine?:{results:{id:string;status:string}[];skipped:number}; enrichment?: Proposal; status?: string; mailbox?: string; authorization_url?: string; state?: string; verified?: boolean; error?: string; outcome?: 'imported'|'already_exists'; opportunity_id?:string; opportunity_status?:string } & Partial<Preview>;
+export const GMAIL_SAVE_REFUSED = 'GMAIL_SAVE_REFUSED';
 export async function gmailConnection(organizationId: string, action: string, extra: Record<string,unknown> = {}): Promise<Result> {
   const { data, error } = await supabase.functions.invoke(GMAIL_FUNCTION_NAME, { body: { ...extra, organization_id:organizationId, action } });
   if (error && action === 'enrichment_preview' && error.context instanceof Response && error.context.status === 403) {
     throw new Error(await rereadCode(error.context));
+  }
+  // 409 on save means the server refused it: nothing was written.
+  if (error && action === 'save_enrichment' && error.context instanceof Response && error.context.status === 409) {
+    throw new Error(GMAIL_SAVE_REFUSED);
   }
   if (error || !data || data.error) throw new Error('No se pudo completar la operación. Comprueba la configuración o vuelve a conectar.');
   return data as Result;

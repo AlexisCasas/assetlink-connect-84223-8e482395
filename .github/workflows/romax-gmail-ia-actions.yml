@@ -66,6 +66,8 @@ env:
   WORKER_MIGRATION: supabase/migrations/20261218210000_romax_worker_identity.sql
   READER_MIGRATION: supabase/migrations/20261218220000_romax_reader_access.sql
   API_IDENTITY_MIGRATION: supabase/migrations/20261218230000_romax_api_identities.sql
+  CONFLICT_MIGRATION: supabase/migrations/20261218235900_romax_conflict_without_retry.sql
+  SERVER_CONFLICT_MIGRATION: supabase/migrations/20261219000000_romax_server_conflict_without_retry.sql
 jobs:
   engine:
     runs-on: ubuntu-latest
@@ -277,6 +279,8 @@ jobs:
           mv "$WORKER_MIGRATION" /tmp/worker-identity.sql
           mv "$READER_MIGRATION" /tmp/reader-access.sql
           mv "$API_IDENTITY_MIGRATION" /tmp/api-identities.sql
+          mv "$CONFLICT_MIGRATION" /tmp/conflict-40001.sql
+          mv "$SERVER_CONFLICT_MIGRATION" /tmp/server-conflict-40001.sql
           git fetch --depth=1 origin "$HIST01_SHA"
           git show "$HIST01_SHA:$HIST01" >"$HIST01"
           grep -q 'CREATE TABLE public.commercial_quote_line_reviews' "$HIST01"
@@ -313,6 +317,8 @@ jobs:
           cp /tmp/worker-identity.sql "$WORKER_MIGRATION"
           cp /tmp/reader-access.sql "$READER_MIGRATION"
           cp /tmp/api-identities.sql "$API_IDENTITY_MIGRATION"
+          cp /tmp/conflict-40001.sql "$CONFLICT_MIGRATION"
+          cp /tmp/server-conflict-40001.sql "$SERVER_CONFLICT_MIGRATION"
           supabase migration up --local
           psql "$DB" -Atc "select to_jsonb(o) from public.romax_opportunities o order by id" | diff /tmp/before.txt -
           test "$(psql "$DB" -Atc "select count(*) from public.romax_gmail_ai_settings")" = 0
@@ -364,6 +370,7 @@ jobs:
           mv "$SYNC_MIGRATION" /tmp/gmail-ia-sync.sql
           mv "$RECONCILIATION_MIGRATION" /tmp/gmail-ia-reconciliation.sql
           mv "$FILTER_MIGRATION" /tmp/gmail-ia-filter.sql
+          mv "$SERVER_CONFLICT_MIGRATION" /tmp/server-conflict-40001.sql
           test ! -f supabase/.temp/project-ref
           supabase start
       - name: Preflight, install the shadow migration alone, postcheck

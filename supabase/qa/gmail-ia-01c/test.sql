@@ -215,7 +215,7 @@ begin
   begin
     perform public.romax_gmail_ai_apply(j.organization_id,j.id,j.lease_token,pg_temp.payload('m-slow','create','quote_request'));
     raise exception 'expected failure missing';
-  exception when serialization_failure then null;
+  exception when serialization_failure or sqlstate 'PGRST' then null;
   end;
   if pg_temp.opportunities()<>n then raise exception 'effects after lease expiry'; end if;
 end $$;

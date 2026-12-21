@@ -5,7 +5,7 @@ type Row=Record<string,unknown>;
 function assert(value:unknown, label='Assertion failed') { if(!value) throw new Error(label); }
 function fixture(allowedActions?: ReadonlySet<string>, importEnabled=false, enrichmentEnabled=false, oldThread=false, discoveryEnabled=false, quarantineEnabled=false, unscannedEnabled=false, releaseMime='application/pdf') {
   const received=Date.now()-(oldThread?30*86400000:60000);
-  let remoteToken='test-attachment',legacyLocator='test-attachment',registeredRows:Row[]=[];
+  let saveConflict=false;const refusals=new Map<string,string>(),refusedCalls:string[]=[];let remoteToken='test-attachment',legacyLocator='test-attachment',registeredRows:Row[]=[];
   let uploads=0, binaryReads=0, quarantineDone=false, storageFailure=false, corruptObject=false, accessCommits=0; const rawDocument='%PDF-'+ 'x'.repeat(1019); const attachmentId='cccccccc-cccc-4ccc-8ccc-cccccccccccc',attemptId='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
   let rpcCalls=0, changed=false, discoveryWrites=0, wrongThread=false, revokeDuringRead=false, disconnectDuringRead=false; let reviewReceipt:{args:Row;result:Row}|null=null;
   let row:Row|null=null, profile=mailbox, scope=READ_SCOPE, exchangeCount=0, revokeCount=0, threadReads=0;
@@ -86,6 +86,8 @@ function fixture(allowedActions?: ReadonlySet<string>, importEnabled=false, enri
       assert(bucket==='romax-request-attachments'&&path==='quarantine/'+organization+'/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/'+attachmentId+'/'+attemptId);
       assert(blob.size===1024&&options.upsert===false);uploads++;return Promise.resolve({error:storageFailure?{message:'synthetic'}:null});
     },download:(path:string)=>{assert(bucket==='romax-request-attachments'&&path==='quarantine/'+organization+'/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/'+attachmentId+'/'+attemptId);return Promise.resolve({data:new Blob([corruptObject?'x'.repeat(1024):rawDocument]),error:null});}})},rpc:(name:string,args:Row)=>{
+    const refusal=refusals.get(name);
+    if(refusal&&(name!=='romax_unscanned_document_access'||args.p_commit===true)){refusedCalls.push(name);return Promise.resolve({data:null,error:{code:'40001',message:refusal}});}
     if(name==='romax_unscanned_document_access'){
       assert(args.p_org===organization&&args.p_actor==='owner'&&args.p_attachment===attachmentId&&args.p_ack===true);
       if(!quarantineDone)return Promise.resolve({data:null,error:{code:'22023'}});
@@ -122,6 +124,7 @@ function fixture(allowedActions?: ReadonlySet<string>, importEnabled=false, enri
       assert(args.p_org===organization&&args.p_actor==='owner');
       const proof=args.p_verified as {fields:Record<string,{value:string;message_id:string}>};
       assert(proof.fields.title?.value==='Solicitud de cotización'&&proof.fields.title?.message_id==='msgthread1');
+      if(saveConflict){rpcCalls++;return Promise.resolve({data:null,error:{code:'40001',message:'Review revision conflict'}});}
       rpcCalls++;reviewReceipt={args,result:{outcome:'saved',revision:1}};return Promise.resolve({data:reviewReceipt.result,error:null});
     }
     assert(name==='romax_confirm_gmail_import'&&args.p_org===organization&&args.p_actor==='owner'&&args.p_thread==='thread2'&&args.p_subject==='Solicitud de cotización');rpcCalls++;return Promise.resolve({data:{outcome:'imported',opportunity_id:'synthetic'},error:null});}}) as never,request,readEnv:name=>variables[name]??''},allowedActions);
@@ -129,7 +132,7 @@ function fixture(allowedActions?: ReadonlySet<string>, importEnabled=false, enri
     const response=await handler(new Request(origin+'/function',{method:'POST',headers:{Origin:requestOrigin,Authorization:user?'Bearer '+user:'','Content-Type':'application/json'},body:JSON.stringify({action,organization_id:organization,...extra})}));
     return {code:response.status,body:response.headers.get('Content-Type')==='application/octet-stream'?await response.text():await response.json(),headers:response.headers};
   };
-  return {call,rotateToken:()=>{remoteToken='rotated-attachment';},corruptObject:()=>{corruptObject=true;},get accessCommits(){return accessCommits;},get uploads(){return uploads;},get binaryReads(){return binaryReads;},storageFailure:()=>{storageFailure=true;},wrongThread:()=>{wrongThread=true;},revokeDuringRead:()=>{revokeDuringRead=true;},disconnectDuringRead:()=>{disconnectDuringRead=true;},get rpcCalls(){return rpcCalls;},change:()=>{changed=true;},get row(){return row;},get exchanges(){return exchangeCount;},get revokes(){return revokeCount;},get threadReads(){return threadReads;},setProfile:(v:string)=>{profile=v;},setScope:(v:string)=>{scope=v;},expire:()=>{if(row)row.attempt_expires_at=new Date(Date.now()-1000).toISOString();},deactivate:(v:string)=>owners.delete(v)};
+  return {call,refusedCalls,refuse:(name:string,message:string)=>{refusals.set(name,message);},conflictOnSave:()=>{saveConflict=true;},rotateToken:()=>{remoteToken='rotated-attachment';},corruptObject:()=>{corruptObject=true;},get accessCommits(){return accessCommits;},get uploads(){return uploads;},get binaryReads(){return binaryReads;},storageFailure:()=>{storageFailure=true;},wrongThread:()=>{wrongThread=true;},revokeDuringRead:()=>{revokeDuringRead=true;},disconnectDuringRead:()=>{disconnectDuringRead=true;},get rpcCalls(){return rpcCalls;},change:()=>{changed=true;},get row(){return row;},get exchanges(){return exchangeCount;},get revokes(){return revokeCount;},get threadReads(){return threadReads;},setProfile:(v:string)=>{profile=v;},setScope:(v:string)=>{scope=v;},expire:()=>{if(row)row.attempt_expires_at=new Date(Date.now()-1000).toISOString();},deactivate:(v:string)=>owners.delete(v)};
 }
 Deno.test('rejects missing authentication, wrong origin, tenant and non-owner',async()=>{
   const f=fixture();
@@ -260,6 +263,16 @@ Deno.test('SEC12: confirmed Edge save, lost-response recovery after expiry/disco
  f.deactivate('owner');assert((await f.call('save_enrichment',args)).code===403);
 });
 
+Deno.test('a save made stale by someone else is answered 409 once, without a retry',async()=>{
+ const f=fixture(undefined,false,true,true),id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+ const start=await f.call('start');assert((await f.call('complete',{state:start.body.state,code:'code'})).code===200);
+ const p=await f.call('enrichment_preview',{opportunity_id:id});assert(p.code===200);
+ f.conflictOnSave();
+ const snapshot={title:'Solicitud de cotización',provenance:{title:{source:'gmail_reviewed',evidence:'Solicitud de cotización'}}};
+ const refused=await f.call('save_enrichment',{confirmed:true,opportunity_id:id,request_id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc',expected_revision:0,snapshot,proof:p.body.enrichment.proof});
+ assert(refused.code===409&&f.rpcCalls===1&&!refused.body.review);
+});
+
 Deno.test('4B: explicit discovery disabled by default, denied actors and browser supplied IDs never read Gmail',async()=>{
  const off=fixture(),id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',args={opportunity_id:id,confirmed:true};
  assert((await off.call('discover_attachments',args)).code===403&&off.threadReads===0);
@@ -379,4 +392,28 @@ Deno.test('history audit is owner-only, bounded, read-only and issues no confirm
   assert(next.code===200&&next.body.audit.items[0].thread_id==='thread2'&&!next.body.audit.next_cursor);
   assert((await f.call('history_audit',{since,cursor:first.body.audit.next_cursor},'owner2')).code===400,'cursor bound to the user');
   assert(JSON.stringify(f.row)===before,'audit must not mutate the connection');
+});
+
+// What PostgREST answers for a server-side conflict since the refusals stopped being retried.
+Deno.test('a refused reservation is answered 409 once and nothing is downloaded',async()=>{
+ const f=fixture(undefined,false,false,false,false,true),args={opportunity_id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',attachment_ids:['cccccccc-cccc-4ccc-8ccc-cccccccccccc'],confirmed:true};
+ const start=await f.call('start');assert((await f.call('complete',{state:start.body.state,code:'code'})).code===200);
+ f.refuse('romax_claim_attachment_downloads','Download already reserved');
+ assert((await f.call('quarantine_attachments',args)).code===409);
+ assert(f.refusedCalls.length===1&&f.binaryReads===0&&f.uploads===0);
+});
+Deno.test('a refused completion is reported uncertain, without a second upload or call',async()=>{
+ const f=fixture(undefined,false,false,false,false,true),args={opportunity_id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',attachment_ids:['cccccccc-cccc-4ccc-8ccc-cccccccccccc'],confirmed:true};
+ const start=await f.call('start');assert((await f.call('complete',{state:start.body.state,code:'code'})).code===200);
+ f.refuse('romax_finish_attachment_download','Download reservation expired or superseded');
+ const q=await f.call('quarantine_attachments',args);
+ assert(q.code===200&&q.body.quarantine.results[0].status==='uncertain'&&f.refusedCalls.length===1&&f.uploads===1);
+});
+Deno.test('a document that changed before release is answered 409 and no bytes leave',async()=>{
+ const f=fixture(undefined,false,false,false,false,true,true),id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',doc='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+ const start=await f.call('start');assert((await f.call('complete',{state:start.body.state,code:'code'})).code===200);
+ assert((await f.call('quarantine_attachments',{opportunity_id:id,attachment_ids:[doc],confirmed:true})).code===200);
+ f.refuse('romax_unscanned_document_access','Document changed');
+ const a=await f.call('download_unscanned_attachment',{opportunity_id:id,attachment_id:doc,acknowledged:true});
+ assert(a.code===409&&typeof a.body!=='string'&&f.refusedCalls.length===1&&f.accessCommits===0);
 });
