@@ -15,6 +15,8 @@ DROP TABLE IF EXISTS romax_runtime_private.read_grants;
 DO $$
 BEGIN
  IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='romax_reader') THEN
+  -- The creator of a role may administer it but does not inherit its privileges until it grants itself membership.
+  GRANT romax_reader TO CURRENT_USER;
   DROP OWNED BY romax_reader;
   DROP ROLE romax_reader;
  END IF;
