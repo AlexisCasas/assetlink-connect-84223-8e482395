@@ -319,7 +319,7 @@ jobs:
           cp /tmp/api-identities.sql "$API_IDENTITY_MIGRATION"
           cp /tmp/conflict-40001.sql "$CONFLICT_MIGRATION"
           cp /tmp/server-conflict-40001.sql "$SERVER_CONFLICT_MIGRATION"
-          supabase migration up --local
+          supabase migration up --local --include-all
           psql "$DB" -Atc "select to_jsonb(o) from public.romax_opportunities o order by id" | diff /tmp/before.txt -
           test "$(psql "$DB" -Atc "select count(*) from public.romax_gmail_ai_settings")" = 0
       - name: Engine behaviour on the upgraded database

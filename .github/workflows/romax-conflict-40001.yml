@@ -52,7 +52,7 @@ jobs:
       - name: Upgrade with data present
         run: |
           cp "/tmp/$FIX" supabase/migrations/
-          supabase migration up --local
+          supabase migration up --local --include-all
       - name: Conflicts, saves, permissions and organizations
         run: python3 scripts/qa/romax_conflict_e2e.py after
       - name: Rollback and apply again
@@ -97,7 +97,7 @@ jobs:
       - name: Upgrade with data present
         run: |
           cp "/tmp/$FIX" supabase/migrations/
-          supabase migration up --local
+          supabase migration up --local --include-all
       - name: Conflicts, normal paths and permissions
         run: python3 scripts/qa/romax_server_conflict_e2e.py after
       - name: Rollback and apply again
