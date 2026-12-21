@@ -1,12 +1,11 @@
-import hashlib
 import json
 import os
 import subprocess
 import unittest
-import uuid
 import zipfile
-from broker import Failure, Scope, _run_container
-from xlsx_broker import XlsxQABroker, PARSER, CONFIG, MIME
+from broker import Failure
+from pipeline_fixtures import Ports
+from secure_pipeline import XLSX, container_runner
 from xlsx_contract import checked
 from xlsx_reader import extract, result
 from xlsx_fixtures import workbook, sheet, row, cell, head
@@ -123,60 +122,30 @@ class ReaderTests(unittest.TestCase):
         r=extract(workbook());r["candidates"][0]["proposal"]["price"]="100"
         with self.assertRaises(Failure): checked(encoded(r))
 
-def synthetic(data):
-    ids=[str(uuid.uuid4()) for _ in range(6)]
-    scope=Scope(*ids[:4])
-    source={"attempt":ids[4],"path":"/".join(("quarantine",scope.org,scope.opportunity,scope.document,ids[4])),
-            "hash":hashlib.sha256(data).hexdigest(),"size":len(data),"mime":MIME}
-    claim={"status":"running","job_id":scope.job,"lease":ids[5],"parser":PARSER,"config":CONFIG,"source":source}
-    class Control:
-        calls=[]
-        def claim(self,s):
-            assert s==scope
-            self.calls.append("claim")
-            return claim
-        def finish(self,s,l,h,r):
-            assert s==scope and l==ids[5] and h==source["hash"]
-            self.calls.append(r)
-            return r
-    class Storage:
-        calls=[]
-        def chunks(self,bucket,path,deadline):
-            assert bucket=="romax-request-attachments" and path==source["path"]
-            self.calls.append(path)
-            for i in range(0,len(data),1024): yield data[i:i+1024]
-    return scope,claim,Control(),Storage()
-
 class DockerReaderTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.image=os.environ["ROMAX_QA_XLSX_IMAGE_ID"]
 
-    def test_real_container_and_broker(self):
+    def test_real_route_through_the_container(self):
         # Large, incompressible-to-pipe test payload, entirely synthetic.
         data=workbook(mutate=lambda p:p.update({"docProps/core.xml":"<core>"+"x"*70000+"</core>"}),compression=zipfile.ZIP_STORED)
         self.assertGreater(len(data),65536)
-        scope,claim,control,storage=synthetic(data)
-        r=XlsxQABroker(control,storage,self.image,[claim["source"]["hash"]]).execute(scope,enabled=True)
-        self.assertEqual(r,extract(data))
-        self.assertEqual(r["status"],"succeeded")
-        self.assertEqual(len(control.calls),2)
+        ports=Ports(data,XLSX)
+        outcome=ports.run_route(container_runner({XLSX:self.image}))
+        self.assertEqual(outcome["status"],"succeeded",outcome)
+        self.assertEqual(ports.saved,[extract(data)])
 
     def test_real_container_rejects_unsafe_structure(self):
-        data=workbook(mutate=lambda p:p.update({"xl/vbaProject.bin":"fake"}))
-        scope,claim,control,storage=synthetic(data)
-        r=XlsxQABroker(control,storage,self.image,[claim["source"]["hash"]]).execute(scope,enabled=True)
-        self.assertEqual(r,result("unsupported","unsafe_structure"))
+        ports=Ports(workbook(mutate=lambda p:p.update({"xl/vbaProject.bin":"fake"})),XLSX)
+        ports.run_route(container_runner({XLSX:self.image}))
+        self.assertEqual(ports.saved,[result("unsupported","unsafe_structure")])
 
     def test_no_live_adapter_or_unapproved_digest(self):
-        data=workbook()
-        scope,claim,control,storage=synthetic(data)
-        b=XlsxQABroker(control,storage,self.image,[])
-        with self.assertRaises(Failure): b.execute(scope)
-        self.assertEqual(control.calls,[])
-        with self.assertRaises(Failure): b.execute(scope,enabled=True)
-        self.assertEqual(storage.calls,[])
-        self.assertEqual(control.calls,["claim"])
+        ports=Ports(workbook(),XLSX)
+        for override in ({"enabled":False},{"allowed_hashes":frozenset()}):
+            with self.assertRaises(Failure): ports.run_route(container_runner({XLSX:self.image}),**override)
+        self.assertEqual((ports.calls,ports.reads),([],0))
 
     def test_no_orphan(self):
         self.assertEqual(subprocess.check_output(["docker","ps","-aq","--filter","name=romax-qa-"],text=True).strip(),"")

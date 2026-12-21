@@ -15,10 +15,12 @@ SELECT ('e4e10000-0000-4000-8000-0000000000'||lpad((n+10)::text,2,'0'))::uuid,'e
  'quarantine/e4e10000-0000-4000-8000-000000000001/e4e10000-0000-4000-8000-000000000004/e4e10000-0000-4000-8000-0000000000'||lpad(n::text,2,'0')||'/e4e10000-0000-4000-8000-0000000000'||lpad((n+10)::text,2,'0'),
  'quarantined','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',1024,now() FROM generate_series(10,13) n;
 INSERT INTO storage.objects(bucket_id,name,metadata) SELECT 'romax-request-attachments',object_path,jsonb_build_object('size',1024) FROM romax_docs_private.download_attempts WHERE organization_id='e4e10000-0000-4000-8000-000000000001' AND attachment_id<>'e4e10000-0000-4000-8000-000000000012';
+INSERT INTO romax_scan_private.receipts(organization_id,opportunity_id,attachment_id,source_attempt_id,source_hash,source_size,verdict,engine_version,database_version,database_published_at)
+ SELECT organization_id,opportunity_id,attachment_id,id,checksum_sha256,size_bytes,'clean','synthetic','1',now() FROM romax_docs_private.download_attempts WHERE organization_id='e4e10000-0000-4000-8000-000000000001';
 
 CREATE TEMP TABLE qa_extract(name text PRIMARY KEY,v jsonb);
 GRANT ALL ON qa_extract TO service_role,authenticated;
-SELECT is((SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='romax_extract_private' AND c.relkind='r' AND c.relrowsecurity),6::bigint,'all six extraction tables RLS');
+SELECT is((SELECT string_agg(c.relname||':'||c.relrowsecurity,',' ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='romax_extract_private' AND c.relkind='r'),'candidates:true,evidence_blocks:true,jobs:true,reading_switch:true,receipts:true,review_events:true,runs:true','every extraction table is known and has RLS');
 SELECT ok(NOT has_table_privilege('service_role','romax_extract_private.jobs','INSERT'),'service cannot bypass job RPC');
 SELECT ok(NOT has_table_privilege('authenticated','romax_extract_private.evidence_blocks','SELECT'),'no direct evidence access');
 SELECT ok(NOT has_function_privilege('authenticated','public.romax_extract_enqueue(uuid,uuid,uuid,uuid,text,text,uuid,boolean,boolean)','EXECUTE'),'enqueue service-only');

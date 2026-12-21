@@ -6,8 +6,10 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Card,CardHeader,CardTitle,CardDescription,CardContent} from '@/components/ui/card';
 import {downloadQuotationPdf,type QuoteSnapshot} from './RomaxQuotationPdf';
+import {RomaxQuoteExportPanel} from './RomaxQuoteExportPanel';
+import {cards,summary,ORIGIN_LABEL,type Candidate,type Decided} from './romaxQuoteDraft';
 
-type Item={id:string;description:string;quantity:number;unit_code:string};
+type Item={id:string;item_type:string;description:string;quantity:number;unit_code:string;suggested_cost_item_id:string|null};
 type Props={opportunityId:string;organizationId:string;refreshKey:number;activeTab:'technical'|'economic'|'history'};
 // Quote tables and functions are not yet in the generated database types.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -18,8 +20,14 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
  const {toast}=useToast();
  const [quotes,setQuotes]=useState<QuoteSnapshot[]>([]);
  const [items,setItems]=useState<Item[]>([]);
- const [prices,setPrices]=useState<Record<string,string>>({});
+ const [candidates,setCandidates]=useState<Candidate[]>([]);
+ const [decisions,setDecisions]=useState<Decided[]>([]);
+ const [reasons,setReasons]=useState<Record<string,string>>({});
+ const [manual,setManual]=useState<Record<string,string>>({});
+ const [search,setSearch]=useState<Record<string,string>>({});
+ const [pricingAccess,setPricingAccess]=useState(true);
  const [identity,setIdentity]=useState({client:'Cliente',site:'Sede',service:'Servicio',reference:'Referencia'});
+ const [exporting,setExporting]=useState<string|null>(null);
  const [simulated,setSimulated]=useState(true);
  const [loading,setLoading]=useState(true);
  const [working,setWorking]=useState(false);
@@ -37,13 +45,21 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
    ]);
    if(saved.error||latest.error||opp.error)throw new Error('No se pudo cargar la cotización.');
    if(!latest.data)return;
-   const result=await db.from('romax_opportunity_analysis_items').select('id,description,quantity,unit_code').eq('organization_id',organizationId).eq('analysis_id',latest.data.id).order('created_at');
+   const result=await db.from('romax_opportunity_analysis_items').select('id,item_type,description,quantity,unit_code,suggested_cost_item_id').eq('organization_id',organizationId).eq('analysis_id',latest.data.id).order('created_at');
    if(result.error)throw new Error('No se encontraron las partidas.');
    const current=(saved.data??[]) as QuoteSnapshot[];
    const nextItems=(result.data??[]) as Item[];
    setQuotes(current);setItems(nextItems);
-   const amounts=new Map(current[0]?.lines.map(row=>[row.analysis_item_id,row.unit_price])??[]);
-   setPrices(Object.fromEntries(nextItems.map(row=>[row.id,amounts.get(row.id)===null||amounts.get(row.id)===undefined?'':String(amounts.get(row.id))])));
+   // Rates are only offered to people with pricing access; the others type prices by hand.
+   const [offered,made,access]=await Promise.all([
+    db.rpc('romax_price_candidates',{p_opportunity_id:opportunityId}),
+    db.from('romax_item_price_decisions').select('id,analysis_item_id,price_origin,unit_price,reason,rate_id').eq('organization_id',organizationId).eq('analysis_id',latest.data.id).order('decided_at',{ascending:false}),
+    db.rpc('romax_can_read_rates',{p_org:organizationId})
+   ]);
+   setCandidates(offered.error?[]:((offered.data??[]) as Candidate[]));
+   setPricingAccess(access.data===true);
+   const seen=new Set<string>();
+   setDecisions(((made.data??[]) as (Decided&{id:string})[]).filter(row=>!seen.has(row.analysis_item_id)&&!!seen.add(row.analysis_item_id)).map(row=>({...row,decision_id:row.id})));
    setSimulated(current[0]?.is_simulation??true);
    const o=opp.data;
    const [client,site]=await Promise.all([
@@ -56,14 +72,36 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
  },[opportunityId,organizationId]);
  useEffect(()=>{void load();},[load,refreshKey]);
  const latest=quotes[0];
- const valid=items.length>0&&items.every(row=>/^\d{1,6}(\.\d{1,2})?$/.test(prices[row.id]??'')&&Number(row.quantity)>0);
- const subtotal=useMemo(()=>Math.round(items.reduce((sum,row)=>sum+Number(row.quantity)*Number(prices[row.id]||0),0)*100)/100,[items,prices]);
+ const today=new Date().toISOString().slice(0,10);
+ const list=useMemo(()=>cards(items,candidates,decisions,today),[items,candidates,decisions,today]);
+ const totals=useMemo(()=>summary(list,simulated),[list,simulated]);
+ const decide=async(itemId:string,kind:'rate'|'manual',rate?:Candidate)=>{
+  setWorking(true);setError('');
+  try{
+   const res=await db.rpc('romax_decide_item_price',{p_item_id:itemId,p_kind:kind,p_rate_id:rate?.id??null,p_manual_price:kind==='manual'?(manual[itemId]??'').trim():null,p_reason:(reasons[itemId]??'').trim()||null});
+   if(res.error)throw res.error;
+   // Remember the resource so the next quote starts from it; a failure here does not undo the decision.
+   if(rate)await db.rpc('romax_link_item_resource',{p_item_id:itemId,p_cost_item_id:rate.cost_item_id});
+   toast({title:'Precio confirmado',description:'Queda registrado quién lo confirmó y de dónde salió.'});
+   await load();
+  }catch(e){setError(e instanceof Error?e.message:(e as {message?:string})?.message??'No se pudo confirmar el precio');}
+  finally{setWorking(false);}
+ };
+ const look=async(itemId:string)=>{
+  setWorking(true);setError('');
+  try{
+   const res=await db.rpc('romax_price_candidates',{p_opportunity_id:opportunityId,p_item_id:itemId,p_search:(search[itemId]??'').trim()});
+   if(res.error)throw res.error;
+   setCandidates(prev=>[...prev.filter(row=>row.analysis_item_id!==itemId),...((res.data??[]) as Candidate[])]);
+  }catch(e){setError((e as {message?:string})?.message??'No se pudo buscar en el catálogo');}
+  finally{setWorking(false);}
+ };
  const act=async(kind:'save'|'submit'|'approve'|'reject',quote?:QuoteSnapshot)=>{
   setWorking(true);setError('');
   try{
    if(kind==='save'){
-    if(!valid)throw new Error('Completa los precios unitarios con hasta dos decimales.');
-    const res=await db.rpc('romax_save_quote_draft',{p_opportunity_id:opportunityId,p_expected_version:latest?.version_number??0,p_unit_prices:Object.fromEntries(items.map(item=>[item.id,prices[item.id]])),p_simulation:simulated});
+    if(!totals.ready)throw new Error(totals.blockers[0]??'Confirma el precio de cada partida.');
+    const res=await db.rpc('romax_save_quote_draft_v2',{p_opportunity_id:opportunityId,p_expected_version:latest?.version_number??0,p_simulation:simulated});
     if(res.error)throw res.error;
    }else{
     if(!quote)throw new Error('Selecciona una cotización.');
@@ -88,16 +126,35 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
    {loading?<p role="status">Cargando cotizaciones…</p>:<>
     <section id="romax-panel-economic" role="tabpanel" aria-labelledby="romax-tab-economic" hidden={activeTab!=='economic'} className="space-y-4">
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={simulated} onChange={e=>setSimulated(e.target.checked)}/>Precios simulados (no aprobables)</label>
-    <div className="space-y-2">
-     {items.map((row,i)=><div key={row.id} className="grid gap-2 rounded-md border p-2 sm:grid-cols-[1fr_82px_130px]">
-      <span className="text-sm">{i+1}. {row.description} · {row.quantity} {row.unit_code||'und'}</span>
-      <span className="self-center text-xs">S/ unidad</span>
-      <Input aria-label={'Precio unitario '+row.description} type="number" min="0" max="999999" step="0.01" value={prices[row.id]??''} onChange={e=>setPrices(v=>({...v,[row.id]:e.target.value}))}/>
+    {!pricingAccess&&<p role="note" className="rounded-md border p-2 text-sm">Sin acceso a tarifas del catálogo: puedes ingresar los precios a mano, con su motivo. Pide acceso de lectura de costos si necesitas ver tarifas.</p>}
+    <div className="space-y-3">
+     {list.map((card,i)=><div key={card.item.id} className="space-y-2 rounded-md border p-3" data-testid={'item-'+card.item.id}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+       <span className="text-sm font-medium">{i+1}. {card.item.description} · {card.item.quantity??'sin cantidad'} {card.item.unit_code||'und'}</span>
+       <span className={'text-xs '+(card.decided?'':'text-destructive')}>{card.decided?`Confirmado: ${ORIGIN_LABEL[card.decided.price_origin]??card.decided.price_origin} · ${money(Number(card.decided.unit_price))}`:card.state==='sin_tarifa'?'Sin tarifa en el catálogo: ingresa el precio':'Precio sin confirmar'}</span>
+      </div>
+      {card.decided?.reason&&<p className="text-xs text-muted-foreground">Motivo: {card.decided.reason}</p>}
+      {!card.quantity_ok&&<p className="text-xs text-destructive">Falta la cantidad en el análisis técnico.</p>}
+      {card.offers.map(o=><div key={o.candidate.id} className="grid gap-2 rounded bg-muted/40 p-2 text-sm sm:grid-cols-[1fr_auto]">
+       <div><strong>{o.candidate.cost_item_name}</strong> ({o.candidate.cost_item_code}) · v{o.candidate.version_number} · {ORIGIN_LABEL[o.suggestion.origin]}
+        <p className="text-xs">{o.suggestion.unit_price?`Precio de venta sugerido: ${money(Number(o.suggestion.unit_price))} sin IGV`:'Sin precio utilizable'}</p>
+        {o.suggestion.flags.map(f=><p key={f} className="text-xs text-muted-foreground">⚠ {f}</p>)}</div>
+       <Button type="button" size="sm" variant="outline" disabled={working||!o.can_accept||(o.needs_reason&&!(reasons[card.item.id]??'').trim())} onClick={()=>void decide(card.item.id,'rate',o.candidate)}>Aceptar esta tarifa</Button>
+      </div>)}
+      {pricingAccess&&<div className="flex flex-wrap gap-2"><Input aria-label={'Buscar recurso para '+card.item.description} className="max-w-xs" placeholder="Buscar recurso del catálogo (3+ letras)" value={search[card.item.id]??''} onChange={e=>setSearch(v=>({...v,[card.item.id]:e.target.value}))}/>
+       <Button type="button" size="sm" variant="outline" disabled={working||(search[card.item.id]??'').trim().length<3} onClick={()=>void look(card.item.id)}>Buscar</Button></div>}
+      <div className="grid gap-2 sm:grid-cols-[130px_1fr_auto]">
+       <Input aria-label={'Precio manual '+card.item.description} type="number" min="0" max="999999" step="0.01" placeholder="S/ unidad" value={manual[card.item.id]??''} onChange={e=>setManual(v=>({...v,[card.item.id]:e.target.value}))}/>
+       <Input aria-label={'Motivo '+card.item.description} placeholder="Motivo (obligatorio para precio manual o tarifa sin aprobar/vencida)" value={reasons[card.item.id]??''} onChange={e=>setReasons(v=>({...v,[card.item.id]:e.target.value}))}/>
+       <Button type="button" size="sm" disabled={working||!card.quantity_ok||!/^\d{1,6}(\.\d{1,2})?$/.test((manual[card.item.id]??'').trim())||!(reasons[card.item.id]??'').trim()} onClick={()=>void decide(card.item.id,'manual')}>Confirmar precio manual</Button>
+      </div>
      </div>)}
     </div>
-    <div className="rounded-md bg-muted/40 p-3 text-sm">Subtotal: {money(subtotal)} · IGV (18%): {money(Math.round(subtotal*18)/100)} · <strong>Total: {money(subtotal+Math.round(subtotal*18)/100)}</strong></div>
-    <Button type="button" disabled={working||!valid} onClick={()=>void act('save')}>Guardar nueva versión</Button>
-    <p className="text-xs text-muted-foreground">Los importes se recalculan en Supabase; guardar no modifica las versiones técnicas ni envía PDF al cliente.</p>
+    <div className="rounded-md bg-muted/40 p-3 text-sm">Subtotal: {money(Number(totals.subtotal))} · IGV (18%): {money(Number(totals.igv))} · <strong>Total: {money(Number(totals.total))}</strong>
+     {totals.needs_review>0&&<p className="text-xs">⚠ {totals.needs_review} partida(s) usan tarifas sin aprobar o vencidas.</p>}
+     {totals.blockers.length>0&&<ul className="mt-1 list-disc pl-4 text-xs text-muted-foreground">{totals.blockers.slice(0,4).map(b=><li key={b}>{b}</li>)}</ul>}</div>
+    <Button type="button" disabled={working||!totals.ready} onClick={()=>void act('save')}>Guardar nueva versión</Button>
+    <p className="text-xs text-muted-foreground">Los precios y totales los recalcula Supabase a partir de lo confirmado; guardar no modifica las versiones técnicas ni envía PDF al cliente.</p>
     </section>
     <section id="romax-panel-history-quotes" aria-label="Versiones económicas y PDF" hidden={activeTab!=='history'} className="space-y-3">
     <h3 className="font-semibold">Versiones económicas, documentos y aprobación</h3>
@@ -106,12 +163,14 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
      <div><strong>V{row.version_number}</strong> · {row.is_simulation?'Simulación':'Precio real por revisar'} · {row.quote_status}<p className="text-xs text-muted-foreground">{money(row.total)}</p></div>
      <div className="flex flex-wrap gap-2">
       <Button type="button" size="sm" variant="outline" disabled={working} onClick={()=>void downloadQuotationPdf(row,identity).catch(()=>setError('No se pudo generar el PDF.'))}>Generar PDF</Button>
+      <Button type="button" size="sm" variant="outline" disabled={working} onClick={()=>setExporting(exporting===row.id?null:row.id)}>Exportar Excel</Button>
       {canReview&&!row.is_simulation&&row.quote_status==='draft'&&<Button type="button" size="sm" disabled={working} onClick={()=>void act('submit',row)}>Solicitar aprobación</Button>}
       {canReview&&!row.is_simulation&&row.quote_status==='in_review'&&<>
        <Button type="button" size="sm" disabled={working} onClick={()=>void act('approve',row)}>Aprobar</Button>
        <Button type="button" size="sm" variant="outline" disabled={working} onClick={()=>void act('reject',row)}>Rechazar</Button>
       </>}
      </div>
+     {exporting===row.id&&<div className="w-full"><RomaxQuoteExportPanel quote={row as never} identity={identity} itemTypes={Object.fromEntries(items.map(i=>[i.id,i.item_type]))} onClose={()=>setExporting(null)}/></div>}
     </div>)}
     </section>
    </>}

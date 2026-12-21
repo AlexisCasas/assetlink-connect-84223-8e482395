@@ -9,6 +9,19 @@ async function read(name:ReadName,args:Record<string,string|number>,signal:Abort
 }
 export async function loadJobs(org:string,op:string,offset:number,signal:AbortSignal){return parseJobs(await read('romax_extract_read_jobs',{p_org:org,p_op:op,p_offset:offset,p_limit:50},signal));}
 export async function loadCandidates(org:string,op:string,run:string,after:number,signal:AbortSignal){return parseCandidates(await read('romax_extract_read_candidates',{p_org:org,p_op:op,p_run:run,p_after:after,p_limit:50},signal));}
+/** Asks for one attachment to be read. The reader, its limits and the scan are decided by the server. */
+export async function requestRead(org:string,op:string,doc:string,request:string,retry:boolean){
+ return reviewRpc('romax_extract_request_read',{p_org:org,p_op:op,p_doc:doc,p_request:request,p_ack:true,p_retry:retry});
+}
+export async function loadAllEvidence(org:string,op:string,run:string,signal:AbortSignal){
+ const all=[] as Awaited<ReturnType<typeof loadEvidence>>;
+ // At most 1000 blocks per run, served 50 at a time.
+ for(let after=0,page=0;page<20;page++){
+  const rows=await loadEvidence(org,op,run,after,signal);
+  all.push(...rows);if(rows.length<50)break;after=rows[rows.length-1].ordinal;
+ }
+ return all;
+}
 export async function loadEvidence(org:string,op:string,run:string,after:number,signal:AbortSignal){return parseEvidence(await read('romax_extract_read_evidence',{p_org:org,p_op:op,p_run:run,p_after:after,p_limit:50},signal));}
 
 type ReviewArgs={p_org:string;p_op:string;p_doc:string;p_generation:number;p_run:string;p_candidate:number;p_expected:number;p_request:string;p_decision:string;p_correction:unknown;p_reason:string|null;p_partial_ack:boolean};

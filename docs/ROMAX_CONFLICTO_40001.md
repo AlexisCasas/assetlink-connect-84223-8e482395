@@ -5,7 +5,7 @@
 | Incremento | Estado |
 |---|---|
 | Cuatro funciones que llaman personas con sesión (PR #226) | **Publicado** el 2026-12-18: fusión `4d0f6d0f633157affd2fb3e4ba0fca086992a574`, migración `romax_conflict_without_retry` aplicada sola (historial de 140 a 141) y pantalla desplegada |
-| Funciones de servidor (`20261219000000`) | Candidato de repositorio. **No aplicado en Cloud** |
+| Diez funciones de servidor (PR #227) | **Publicado** el 2026-12-21: fusión `b5706b4ee0b4b953cd96a11b5b6bed1904c87725`, migración `romax_server_conflict_without_retry` aplicada sola (historial 141 → 142), sin despliegue. Verificado en solo lectura; las pruebas funcionales con actividad real siguen pendientes (ver más abajo) |
 | Funciones de prioridad y responsables | No instaladas; corrección propuesta abajo |
 
 En la publicación del PR #226 se verificaron definiciones, dueño, permisos y configuración; no se guardó nada en producción, así que las pruebas funcionales con sesión siguen pendientes.
@@ -100,7 +100,28 @@ No hay que volver a desplegar ninguna función ni la pantalla. Quien llame por S
 
 El trabajo `server-api` de `ROMAX conflict without retries` usa PostgREST 14.5 con datos sintéticos: reproduce las repeticiones y la ejecución tardía, actualiza con datos presentes y comprueba recorrido normal, cada conflicto, que repetir la llamada no produce efectos, permisos y reversión. `handler.test.ts` cubre las tres respuestas de la función de adjuntos.
 
-## Publicación (requiere autorización aparte)
+## Publicación del PR #227 (hecha)
+
+Con autorización expresa, sobre el commit revisado `20f9f52a944c85fcf61add7643b80a5b169271af` y sin copia completa previa de la base:
+
+1. Antes de actuar coincidían el commit y la base (`4d0f6d0`), las 19 comprobaciones del CI, las huellas de las diez funciones en Cloud y el archivo de reversión; no había llamadas repitiéndose.
+2. Se fusionó el PR en `productization/mvp`. El contenido fusionado es idéntico al revisado. No se generó ningún despliegue: Vercel sigue en `4d0f6d0`.
+3. Se aplicó únicamente la migración, con su texto del repositorio, sin `supabase db push`.
+
+**Verificado después (solo lectura):** historial en 142 migraciones, la última es la nueva; las diez funciones cambiaron y ninguna conserva un rechazo `40001` activo (el original queda en un comentario `/*was …*/`); cada una responde con `PGRST`, estado 409, mismo código y mensaje; dueño, `security definer`, permisos y configuración iguales a los de antes (solo el rol de servidor las llama; `assert_source` no es ejecutable por ningún rol de la API); sin errores en los registros de Postgres desde la aplicación; ninguna llamada en curso.
+
+**Pruebas funcionales pendientes** (necesitan actividad real y autorización; no se provocan conflictos en producción):
+
+- Una descarga y una lectura de adjunto reales de Gmail recorren las funciones modificadas sin error.
+- Cuando ocurra un conflicto real, el registro del servidor muestra una sola respuesta 409, no miles de ejecuciones.
+- Las funciones de cola de extracción no tienen aún quien las llame en producción: se probarán cuando se publique la cadena de adjuntos.
+- Los efectos del PR #226 con una sesión real (guardar una cotización con una versión desactualizada).
+
+El archivo de reversión sigue siendo el de la sección siguiente; con él vuelven también las repeticiones.
+
+## Publicación del PR #227: plan original
+
+(Conservado como referencia; ya se ejecutó como se indica arriba.)
 
 1. Comprobar que las diez funciones siguen siendo las revisadas (la migración lo exige) y que no hay llamadas repitiéndose.
 2. Aplicar solo `20261219000000_romax_server_conflict_without_retry.sql` como una transacción, en horario de poco uso. Sin `supabase db push`.

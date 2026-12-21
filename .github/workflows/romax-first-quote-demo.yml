@@ -1,0 +1,60 @@
+name: ROMAX first quote demo (synthetic)
+# Disposable database and synthetic data only. No Cloud, secrets, deployment or real attachments.
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/rollback/**"
+      - "supabase/qa/first-quote/**"
+      - "scripts/qa/romax_first_quote_demo.ts"
+      - "src/components/provider/romaxQuote*.ts"
+      - ".github/workflows/romax-first-quote-demo.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@v1
+        with:
+          version: "2.79.0"
+      - name: Disposable database with every migration
+        run: |
+          test ! -f supabase/.temp/project-ref
+          supabase start
+      - name: Request, confirmed prices and saved draft (real functions, real roles)
+        run: psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -v ON_ERROR_STOP=1 -f supabase/qa/first-quote/demo.sql
+      - name: Export the saved draft to Excel and check it
+        run: |
+          DB=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          psql "$DB" -At -v ON_ERROR_STOP=1 -c "select json_build_object('quote',to_jsonb(q),'items',(select json_agg(json_build_object('id',i.id,'item_type',i.item_type)) from public.romax_opportunity_analysis_items i where i.analysis_id=q.analysis_id)) from public.romax_opportunity_quote_versions q where q.opportunity_id='d1300000-0000-4000-8000-000000000001' order by q.version_number desc limit 1" > /tmp/quote.json
+          mkdir -p out
+          node --experimental-strip-types scripts/qa/romax_first_quote_demo.ts /tmp/quote.json out/Cotizacion_demo_sintetica.xlsx
+      - name: Rollback removes only the new objects, then apply again
+        run: |
+          DB=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          BEFORE=$(psql "$DB" -At -c "select count(*) from public.romax_opportunity_quote_versions")
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/rollback/20261221150000_romax_item_price_decisions.sql
+          test "$(psql "$DB" -At -c "select count(*) from pg_proc where proname in ('romax_save_quote_draft_v2','romax_decide_item_price','romax_price_candidates','romax_link_item_resource','romax_can_read_rates','romax_sale_price_without_igv')")" = 0
+          test "$(psql "$DB" -At -c "select to_regclass('public.romax_item_price_decisions') is null")" = t
+          test "$(psql "$DB" -At -c "select count(*) from pg_proc where proname='romax_save_quote_draft'")" = 1
+          test "$(psql "$DB" -At -c "select count(*) from public.romax_opportunity_quote_versions")" = "$BEFORE"
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/migrations/20261221150000_romax_item_price_decisions.sql
+          test "$(psql "$DB" -At -c "select count(*) from pg_proc where proname in ('romax_save_quote_draft_v2','romax_decide_item_price','romax_price_candidates','romax_link_item_resource','romax_can_read_rates','romax_sale_price_without_igv')")" = 6
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cotizacion-demo-sintetica
+          path: out/Cotizacion_demo_sintetica.xlsx
+          retention-days: 7
+      - if: always()
+        run: supabase stop --no-backup
