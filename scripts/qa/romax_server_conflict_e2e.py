@@ -72,6 +72,12 @@ INSERT INTO romax_docs_private.download_attempts(id,organization_id,opportunity_
 VALUES ('{attempt}','{org}','{op}','{doc}','{owner}','{at}',now(),'{path}','quarantined','{hash}',1024,now());
 INSERT INTO storage.objects(bucket_id,name,metadata)
  VALUES ('romax-request-attachments','{path}',jsonb_build_object('size',1024));
+-- Where the scan-receipt gate is installed, a file needs a current clean receipt to be claimed.
+DO $gate$ BEGIN IF to_regclass('romax_scan_private.receipts') IS NOT NULL THEN
+ INSERT INTO romax_scan_private.receipts(organization_id,opportunity_id,attachment_id,source_attempt_id,source_hash,
+  source_size,verdict,engine_version,database_version,database_published_at)
+ VALUES ('{org}','{op}','{doc}','{attempt}','{hash}',1024,'clean','1.0.0','1',now());
+END IF; END $gate$;
 """.format(hash=HASH, doc=doc, attempt=attempt, org=self.org, op=self.op, owner=self.owner, at=CONNECTED, path=path))
         return doc
 

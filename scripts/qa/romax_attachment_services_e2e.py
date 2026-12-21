@@ -579,7 +579,10 @@ def permissions(processes):
     who, scope = items[0][0]["who"], items[0][1]
     status, body = rpc("romax_svc_claim", {"p_org": who["org"], "p_op": who["op"], "p_job": scope.job},
                        joint.ANON, work_token)
-    assert status == 400 and body["code"] == "P0001" and "Job not claimable" in body["message"], (status, body)
+    # Once the server-side 40001 fix is installed the refusal reaches the wrapper as PGRST (409, code 40001) and
+    # is not converted; before it, the wrapper turns it into an ordinary error (400, P0001). Either way it is
+    # answered once, and the worker classifies both by their message ("Job not claimable" means busy).
+    assert (status, body["code"]) in ((400, "P0001"), (409, "40001")) and "Job not claimable" in body["message"], (status, body)
     assert time.monotonic() - began < 10
     print("PASS a busy or finished job is refused at once, not retried by the API")
     print("PASS service roles cannot log in to the database and no exposed function makes HTTP calls for them")
