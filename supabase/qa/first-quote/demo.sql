@@ -26,8 +26,8 @@ INSERT INTO public.provider_pricing_access_grants(organization_id,user_id,capabi
  ('d1200000-0000-4000-8000-00000000000a','d1100000-0000-4000-8000-000000000003','market_cost.validate','d1100000-0000-4000-8000-000000000001'),
  ('d1200000-0000-4000-8000-00000000000a','d1100000-0000-4000-8000-000000000004','market_cost.read','d1100000-0000-4000-8000-000000000001');
 INSERT INTO public.provider_cost_items(id,organization_id,code,name,category_code,default_unit_code) VALUES
- ('d1600000-0000-4000-8000-000000000001','d1200000-0000-4000-8000-00000000000a','DEMO-CABLE','Cable sintético de demostración','MATERIAL','M'),
- ('d1600000-0000-4000-8000-000000000002','d1200000-0000-4000-8000-00000000000a','DEMO-TUBO','Tubo sintético de demostración','MATERIAL','M');
+ ('d1600000-0000-4000-8000-000000000001','d1200000-0000-4000-8000-00000000000a','DEMO-CABLE','Recurso interno RX-CABLE','MATERIAL','M'),
+ ('d1600000-0000-4000-8000-000000000002','d1200000-0000-4000-8000-00000000000a','DEMO-TUBO','Recurso interno RX-TUBO','MATERIAL','M');
 -- Step 2: logistics registers the rates; a second person approves only one of them.
 SELECT pg_temp.as_user('d1100000-0000-4000-8000-000000000002');
 INSERT INTO public.provider_cost_rates(organization_id,cost_item_id,unit_code,currency_code,unit_cost_original,fx_rate_to_pen,fx_source,fx_date,tax_treatment,source_type,valid_from,valid_until,status) VALUES
