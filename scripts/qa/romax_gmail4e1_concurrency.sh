@@ -7,6 +7,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 sed -n '/^INSERT INTO auth.users/,/^CREATE TEMP TABLE qa_extract/{ /^CREATE TEMP TABLE qa_extract/!p; }' supabase/tests/romax_r3_gmail_4e1_extraction.test.sql > "$tmp/fixture.sql"
 psql "$DB" -v ON_ERROR_STOP=1 -f "$tmp/fixture.sql"
+# These cases predate the one-document gate; the gate has its own tests.
+psql "$DB" -v ON_ERROR_STOP=1 -c "DELETE FROM romax_extract_private.document_gate"
 
 for n in 70 71; do
  psql "$DB" -v ON_ERROR_STOP=1 -At >"$tmp/enqueue-$n" 2>&1 <<SQL &
