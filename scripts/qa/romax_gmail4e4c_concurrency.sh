@@ -12,6 +12,8 @@ cleanup() {
 trap cleanup EXIT
 psql() { command timeout --signal=TERM --kill-after=5s 60s psql "$@"; }
 export PGOPTIONS='-c statement_timeout=30000 -c lock_timeout=10000'
+# These cases predate the one-document gate; the gate has its own tests.
+psql "$DB" -v ON_ERROR_STOP=1 -c "DELETE FROM romax_extract_private.document_gate"
 job=$(psql "$DB" -Atc "SELECT id FROM romax_extract_private.jobs WHERE attachment_id='e4e10000-0000-4000-8000-000000000010'")
 lease=$(psql "$DB" -Atc "SELECT lease_token FROM romax_extract_private.jobs WHERE id='$job'")
 psql "$DB" -v ON_ERROR_STOP=1 -At <<SQL > /dev/null

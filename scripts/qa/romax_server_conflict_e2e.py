@@ -38,6 +38,7 @@ class World:
 
     def __init__(self, tag):
         self.tag = tag
+        psql("DELETE FROM romax_extract_private.document_gate")  # these cases predate the one-document gate
         self.org, self.owner, self.op = self.id(1), self.id(2), self.id(3)
         sql_file("""
 INSERT INTO auth.users(id,email) VALUES ('{owner}','server-conflict-{tag}@example.test');
