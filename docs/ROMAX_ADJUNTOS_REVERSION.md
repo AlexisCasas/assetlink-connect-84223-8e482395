@@ -15,9 +15,15 @@ Se ejecutan como propietario del proyecto, **en este orden** (inverso al de apli
 | 5 | `20261218190000_romax_scan_route` | revocaciones y funciones de ruta; restaura `record()` y `require_clean()` a su primera versión |
 | 6 | `20261218180000_romax_scan_receipts` | constancias de escaneo, las dos reglas que exigen constancia al tomar y al guardar, rol `romax_scanner`, esquema `romax_scan_private` |
 
+## Hallazgos de la prueba (importan también en Cloud)
+
+- `DROP OWNED BY <rol>` cerró la conexión del servidor en la base desechable; por eso los scripts retiran los privilegios explícitamente y luego eliminan el rol.
+- Quien crea un rol puede administrarlo pero no hereda sus privilegios.
+- **La reversión solo se probó en la base local desechable.** El rol `postgres` de Cloud no es idéntico: no ejecutarla allí sin ensayarla antes en un proyecto de pruebas.
+
 ## Qué prueba el CI
 
-Con las seis aplicadas: revierte 1–4; comprueba que las reglas de escaneo siguen vigentes y que la cola de extracción anterior intacta; revierte 5 y 6 comprobando que **se niegan** si existe una revocación o una constancia, y que con la aceptación explícita proceden; comprueba que no queda ningún objeto, rol ni política; vuelve a aplicar las seis migraciones y comprueba que quedan todas, con la lectura apagada.
+El job `rollback` pasó en el commit `3b0bfa4`. Con las seis aplicadas: revierte 1–4; comprueba que las reglas de escaneo siguen vigentes y que la cola de extracción anterior queda intacta; revierte 5 y 6 comprobando que **se niegan** si existe una revocación o una constancia, y que con la aceptación explícita proceden; comprueba que no queda ningún objeto, rol ni política; vuelve a aplicar las seis migraciones y comprueba que quedan todas, con la lectura apagada.
 
 ## Qué no se puede revertir de forma segura
 
