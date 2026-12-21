@@ -27,5 +27,7 @@ jobs:
           supabase start
       - name: Roll back the six migrations, check the guards, apply them again
         run: bash scripts/qa/romax_attachment_rollback.sh
+      - if: failure()
+        run: docker logs "$(docker ps -aqf name=supabase_db | head -1)" 2>&1 | tail -60
       - if: always()
         run: supabase stop --no-backup
