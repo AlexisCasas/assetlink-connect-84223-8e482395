@@ -36,7 +36,7 @@ export const DEFAULT_NOTES={
  validity:'30 días',payment:'Facturación a 30 días',delivery:PENDING};
 
 export type LineLike={analysis_item_id:string;description:string;quantity:number|string;unit_code:string|null;unit_price:number|string;line_total:number|string};
-export type QuoteLike={version_number:number;quote_status:string;is_simulation:boolean;subtotal:number|string|null;igv:number|string|null;total:number|string|null;lines:LineLike[]};
+export type QuoteLike={id?:string;version_number:number;quote_status:string;is_simulation:boolean;subtotal:number|string|null;igv:number|string|null;total:number|string|null;lines:LineLike[]};
 export type Identity={client:string;site:string;service:string;reference:string};
 export type Notes={security:string[];clarifications:string[];validity:string;payment:string;delivery:string};
 export type ExportInput={quote:QuoteLike;identity:Identity;itemTypes:Record<string,string>;sections:Record<string,SectionKey|undefined>;extras:ExtraConcept[];notes:Notes};
