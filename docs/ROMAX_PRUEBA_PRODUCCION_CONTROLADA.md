@@ -24,7 +24,11 @@ Migración candidata `20261221170000_romax_document_authorization` (con reversi�
 | `scripts/qa/romax_attachment_rollback.sh` (CI) | la reversión de la compuerta con guarda de historial, y reaplicación de las siete migraciones |
 | escenarios previos (`joint`, `services`, pgTAP de constancias y solicitudes) | siguen pasando; se adaptaron a desactivar la compuerta porque son anteriores a ella |
 
-Limitación: no se probó una lectura completa **con** la compuerta activa a través de los contenedores reales; la compuerta y el límite de los servicios se probaron por separado. Eso es parte del ensayo previo en un proyecto de pruebas (sección 4, paso 3).
+| `scripts/qa/romax_attachment_services_e2e.py`, escenario `gated` (CI, trabajo `services`, **con la compuerta activa, ClamAV real, lector en contenedor aislado y datos sintéticos**) | (1) nada se acepta sin autorización; (2) con el documento autorizado: otro documento de la misma organización, un documento de otra organización y el propietario de la otra organización son rechazados (cero trabajos creados) y el documento permitido se escanea y se lee hasta «hecho» con constancia limpia; (3) una autorización con la huella de otros bytes se rechaza; (4) una autorización que vence entre pedir y leer deja el trabajo sin tocar (nada guardado) y luego se cancela; (5) `stop_reading` revoca 1 autorización y apaga todos los interruptores, y con los interruptores encendidos de nuevo la revocación sola sigue bloqueando; (6) con el antivirus detenido (SIGSTOP) no se certifica ni se lee nada (`scanner_unavailable`) y al reanudarlo el trabajo termina; un archivo ya condenado (EICAR) sigue rechazado aunque tenga autorización |
+
+Resultado: CI 32/32 en verde en el commit `e9c56c5`. Hallazgo de la prueba: cuando una autorización vence o se revoca **con un trabajo ya en cola**, el escáner puede alcanzar a certificar los bytes (constancia «limpia») antes de que la compuerta rechace la toma del trabajo; no se lee ni se guarda nada. Es aceptable (escanear no expone contenido), pero queda anotado para el revisor.
+
+Limitaciones que **no** cubre CI: (a) el modo `controlled` exige la URL del proyecto de producción, así que se probó por separado (pruebas de unidad y pgTAP), no de extremo a extremo contra producción; esa prueba extremo a extremo es precisamente la etapa A de la sección 4; (b) la reversión se probó solo en una base local desechable; (c) los contenedores corrieron en el entorno de CI, no en el servidor definitivo.
 
 ## 3. Estado verificado hoy en producción (solo lectura)
 
@@ -34,32 +38,54 @@ Limitación: no se probó una lectura completa **con** la compuerta activa a tra
 
 ## 4. Plan exacto para producción (no ejecutar sin autorización expresa)
 
-**Antes**
-1. Decidir en el proyecto: proveedor, tope de gasto, responsable, revisor de seguridad (sección 7) y el documento concreto (organización, adjunto, huella).
-2. **Copia de seguridad.** No hay una completa verificada. Hay que comprobar en el panel de Supabase qué respaldo ofrece el plan (no verificado aquí) y, como mínimo, exportar antes las tablas `romax_extract_private.*` (2 trabajos y 2 ejecuciones) y la lista de migraciones aplicadas. Las migraciones **solo crean** objetos nuevos y añaden reglas a trabajos/ejecuciones; no modifican ni borran datos existentes.
-3. **Ensayo previo en un proyecto de pruebas aparte**, con el servidor real, EICAR, firmas vencidas, reinicios y la compuerta activa. Sin este ensayo no se pasa a producción.
-4. Dejar Gmail, cron y piloto como están; confirmar que el botón de la interfaz sigue sin variable de entorno.
+Decisión vigente: se trabaja en producción; **no** se crea ni contrata un proyecto de pruebas aparte. Por eso el ensayo se hace en dos etapas, cada una con su propia autorización escrita.
 
-**Aplicar** (una por una, en este orden, con comprobación después de cada una)
-1. `20261218180000` → `…190000` → `…200000` → `…210000` → `…220000` → `…230000` → `20261221170000`. Tras cada una: lista de migraciones, existencia de los objetos y `reading_switch` vacío (lectura apagada).
-2. Cargar la marca del proyecto (`romax_runtime_private.test_marker`) con la referencia de producción: es un acto deliberado, parte de la autorización expresa.
-3. Crear los usuarios de Auth y credenciales de los cinco roles fuera del repositorio. Nunca en el chat ni en archivos.
+**Etapa 0 — Preparación (nada cambia en producción)**
+1. Revisión independiente de seguridad terminada y sus hallazgos resueltos (sección 7).
+2. Servidor elegido y configurado, con tope de gasto, responsable y destino de alertas definidos (secciones 5 y 6).
+3. **Copia de seguridad.** No hay una completa verificada. Hay que comprobar en el panel de Supabase qué respaldo ofrece el plan (no verificado aquí) y, como mínimo, exportar antes las tablas `romax_extract_private.*` (2 trabajos y 2 ejecuciones) y la lista de migraciones aplicadas. Las migraciones **solo crean** objetos nuevos y no tocan filas existentes.
+4. Gmail, cron y piloto quedan como están; el botón de la interfaz sigue sin variable de entorno.
 
-**Probar**
-1. Con la compuerta cerrada: pedir una lectura debe ser rechazado.
-2. Insertar la autorización (SQL del propietario; huella tomada de `download_attempts`), activar `reading_switch` solo de esa organización y la variable del botón solo para el propietario.
-3. Una lectura; revisar la propuesta a mano; **no** guardar en cotizaciones sin revisión.
+**Migraciones** (una por una, **sin `supabase db push`**, con el método que apruebe el responsable —p. ej. pegar cada archivo revisado en el editor SQL del panel— y comprobación después de cada una)
+| # | Archivo | Qué crea | Comprobación posterior |
+|---|---|---|---|
+| 1 | `20261218180000_romax_scan_receipts` | esquema `romax_scan_private`, constancias, revocaciones, compuertas de toma/publicación | tabla existe; sin filas; `reading_switch` vacío |
+| 2 | `20261218190000_romax_scan_route` | ruta de escaneo | función existe |
+| 3 | `20261218200000_romax_read_requests` | solicitud de lectura y cola | función `romax_extract_request_read` existe |
+| 4 | `20261218210000_romax_worker_identity` | identidad del trabajador | roles `romax_scanner`, `romax_worker` |
+| 5 | `20261218220000_romax_reader_access` | acceso del lector | rol `romax_reader` |
+| 6 | `20261218230000_romax_api_identities` | identidades de API | roles `romax_scan_api`, `romax_work_api` |
+| 7 | `20261221170000_romax_document_authorization` | compuerta de un documento, `stop_reading` | `document_gate` con una fila; `document_authorizations` vacía |
+Después de cada una: lista de migraciones aplicadas, existencia de los objetos y `reading_switch` sin filas habilitadas (lectura apagada). Si una falla: detenerse; no continuar con la siguiente.
 
-**Detener (en este orden)**
-1. `SELECT romax_extract_private.stop_reading('motivo')`.
+**Configuración y credenciales** (todo fuera del repositorio, nunca en el chat)
+- Marca del proyecto `romax_runtime_private.test_marker` con la referencia de producción: acto deliberado, parte de la autorización.
+- Cinco roles de base de datos con contraseña propia, más los usuarios de Auth de las dos APIs; secreto de firma de constancias; claves guardadas en el gestor de secretos del servidor.
+- Variables del modo controlado: `ROMAX_ENVIRONMENT=controlled`, `ROMAX_CONTROLLED_PROJECT_REF`, `ROMAX_CONTROLLED_ORGANIZATION`, `ROMAX_CONTROLLED_ATTACHMENT`, `ROMAX_CONTROLLED_UNTIL_EPOCH` (máximo 72 h) y un archivo con **una sola** huella. Los servicios rechazan el arranque si falta o sobra algo.
+
+**Etapa A — Archivo ficticio en producción** (autorización propia)
+1. Crear una oportunidad y un adjunto **sintéticos**, marcados como prueba, en una organización de prueba (no la de ROMAX), con un archivo ficticio sin datos de clientes.
+2. Con la compuerta cerrada: pedir la lectura debe ser rechazado.
+3. Insertar la autorización del archivo ficticio (≤ 72 h), activar el interruptor solo de esa organización, arrancar los servicios en modo controlado y hacer **una** lectura. Comprobar: constancia limpia, trabajo «hecho», propuesta revisada a mano.
+4. Probar en producción los mismos rechazos que en CI: otro documento, otra organización, autorización vencida, `stop_reading`.
+5. Cerrar: `stop_reading`, parar servicios, revisar costo y registros. Resultado escrito antes de pasar a la etapa B.
+
+**Etapa B — Documento real** (autorización **distinta**, posterior a la etapa A y a la revisión)
+1. ROMAX y el cliente autorizan por escrito ese documento (organización, adjunto, huella, ventana).
+2. Una nueva autorización y nueva configuración controlada para ese único documento; la de la etapa A queda revocada.
+3. Una lectura; revisión humana; **no** se guarda en cotizaciones sin revisión.
+4. Cerrar igual que en A.
+
+**Detener (en este orden, en cualquier etapa)**
+1. `SELECT romax_extract_private.stop_reading('motivo')` (revoca autorizaciones y apaga todos los interruptores).
 2. Parar los servicios y revocar las credenciales.
 3. Quitar la variable del botón.
-4. Si hay que deshacer las migraciones: `ROMAX_ADJUNTOS_REVERSION.md` (la reversión no se probó en Cloud).
+4. Si hay que deshacer las migraciones: `ROMAX_ADJUNTOS_REVERSION.md` (la reversión no se probó en Cloud; hacerlo solo con orden expresa y copia previa).
 
 **Qué no se puede revertir**
 - Constancias de escaneo, detecciones y revocaciones (registro de solo anexar): se conservan o se pierde el bloqueo permanente de un archivo infectado.
 - Historial de autorizaciones (guardia explícita para borrarlo).
-- Propuestas ya publicadas, trabajos y ejecuciones.
+- Propuestas ya publicadas, trabajos y ejecuciones; los datos sintéticos de la etapa A quedan como registros de prueba.
 - Copias del documento en Storage (retención sin definir) y todo lo que un proveedor externo ya haya recibido.
 - Roles y usuarios de Auth creados a mano; la extensión `pgcrypto`.
 
@@ -78,7 +104,7 @@ Requisitos: ≥ 4 GB de memoria (ClamAV), Linux, usuarios separados para escáne
 ## 6. Qué decide ROMAX / el responsable (faltan para ejecutar)
 
 1. Proveedor, región y tope mensual; quién opera y recibe las alertas (hoy salen al registro del servicio).
-2. Autorizar un proyecto de pruebas aparte para el ensayo (puede generar costo).
+2. Confirmado: no hay proyecto de pruebas aparte; el ensayo es la etapa A en producción con un archivo ficticio (requiere su propia autorización).
 3. El documento concreto: organización, adjunto, huella y fecha de ventana; autorización escrita de ROMAX y del cliente.
 4. Plazo de conservación y borrado de copias; descarga sin escanear: apagar o aceptar.
 5. Si el contenido puede salir hacia un proveedor de IA (hoy: no).
@@ -100,3 +126,9 @@ A revisar antes de procesar el documento real:
 6. Reversión: ensayarla en un proyecto de pruebas, no solo en la base local.
 7. Que ni el chat, ni el repositorio, ni los registros contengan credenciales ni datos del cliente.
 Resultado esperado: una lista firmada de hallazgos con su resolución. Un CI en verde no sustituye esta revisión.
+
+### Paquete para quien revise
+
+- **Cambios exactos**: el diff del PR #229 (`productization/mvp`): siete migraciones en `supabase/migrations/` (la séptima es `20261221170000`), sus reversiones en `supabase/rollback/`, pruebas en `supabase/tests/` y `scripts/qa/`, servicios en `workers/romax-extraction/` (`service_config.py`, `scanner_service.py`, `worker_service.py`), flujos en `.github/workflows/` y documentos en `docs/`.
+- **Controles a verificar**: (1) cada vía que inserta en `jobs`/`runs` pasa por `require_authorization()`; (2) `stop_reading` solo lo ejecuta el propietario y deja todo apagado; (3) un archivo infectado queda bloqueado por huella aunque se autorice; (4) el modo controlado rechaza proyecto de pruebas, ventanas > 72 h, 0 o 2 huellas y claves de administrador; (5) lector sin red, 256 MB, usuarios del sistema separados; (6) ningún registro contiene contenido de documentos ni secretos.
+- **Riesgos pendientes**: una autorización vencida pero no revocada ocupa el único espacio de «abierta» hasta revocarla; el escáner puede certificar bytes antes del rechazo de la compuerta; las alertas solo salen al registro del servicio; la reversión y el modo controlado no se probaron de extremo a extremo en la nube; precios y disponibilidad de Hetzner y Cloud Run sin verificar; sin copia de seguridad completa verificada; el servidor definitivo no existe aún.
