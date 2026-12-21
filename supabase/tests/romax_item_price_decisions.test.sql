@@ -3,7 +3,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = public, extensions;
-SELECT plan(66);
+SELECT plan(69);
 CREATE FUNCTION pg_temp.as_user(p_id uuid) RETURNS void LANGUAGE sql AS $$
  SELECT set_config('request.jwt.claim.sub',coalesce(p_id::text,''),true);
  SELECT set_config('request.jwt.claims',json_build_object('sub',p_id,'role','authenticated')::text,true);
@@ -143,6 +143,12 @@ SELECT pg_temp.as_user('f5100000-0000-4000-8000-000000000006');
 SELECT is((SELECT count(*) FROM public.romax_item_price_decisions),0::bigint,'a viewer sees no decisions');
 SELECT pg_temp.as_user('f5100000-0000-4000-8000-000000000004');
 SELECT is((SELECT count(*) FROM public.romax_item_price_decisions WHERE opportunity_id='f5300000-0000-4000-8000-000000000001'),5::bigint,'a quote manager sees the decisions of the organization');
+SELECT ok((SELECT count(*) FROM public.romax_opportunity_quote_versions WHERE opportunity_id='f5300000-0000-4000-8000-000000000001')>=1,'a quote manager can read the saved quote versions that the Excel export is built from');
+SELECT pg_temp.as_user('f5100000-0000-4000-8000-000000000006');
+SELECT is((SELECT count(*) FROM public.romax_opportunity_quote_versions),0::bigint,'a viewer cannot read quote versions, so cannot export them');
+SELECT pg_temp.as_user('f5100000-0000-4000-8000-000000000007');
+SELECT is((SELECT count(*) FROM public.romax_opportunity_quote_versions),0::bigint,'another organization cannot read quote versions, so cannot export them');
+SELECT pg_temp.as_user('f5100000-0000-4000-8000-000000000004');
 SELECT throws_ok($$UPDATE public.romax_item_price_decisions SET unit_price=1$$,'42501',NULL,'decisions cannot be edited');
 SELECT throws_ok($$DELETE FROM public.romax_item_price_decisions$$,'42501',NULL,'decisions cannot be deleted');
 RESET ROLE;

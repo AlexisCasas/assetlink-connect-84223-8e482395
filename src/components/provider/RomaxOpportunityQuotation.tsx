@@ -6,6 +6,7 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Card,CardHeader,CardTitle,CardDescription,CardContent} from '@/components/ui/card';
 import {downloadQuotationPdf,type QuoteSnapshot} from './RomaxQuotationPdf';
+import {RomaxQuoteExportPanel} from './RomaxQuoteExportPanel';
 import {cards,summary,ORIGIN_LABEL,type Candidate,type Decided} from './romaxQuoteDraft';
 
 type Item={id:string;item_type:string;description:string;quantity:number;unit_code:string;suggested_cost_item_id:string|null};
@@ -26,6 +27,7 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
  const [search,setSearch]=useState<Record<string,string>>({});
  const [pricingAccess,setPricingAccess]=useState(true);
  const [identity,setIdentity]=useState({client:'Cliente',site:'Sede',service:'Servicio',reference:'Referencia'});
+ const [exporting,setExporting]=useState<string|null>(null);
  const [simulated,setSimulated]=useState(true);
  const [loading,setLoading]=useState(true);
  const [working,setWorking]=useState(false);
@@ -161,12 +163,14 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
      <div><strong>V{row.version_number}</strong> · {row.is_simulation?'Simulación':'Precio real por revisar'} · {row.quote_status}<p className="text-xs text-muted-foreground">{money(row.total)}</p></div>
      <div className="flex flex-wrap gap-2">
       <Button type="button" size="sm" variant="outline" disabled={working} onClick={()=>void downloadQuotationPdf(row,identity).catch(()=>setError('No se pudo generar el PDF.'))}>Generar PDF</Button>
+      <Button type="button" size="sm" variant="outline" disabled={working} onClick={()=>setExporting(exporting===row.id?null:row.id)}>Exportar Excel</Button>
       {canReview&&!row.is_simulation&&row.quote_status==='draft'&&<Button type="button" size="sm" disabled={working} onClick={()=>void act('submit',row)}>Solicitar aprobación</Button>}
       {canReview&&!row.is_simulation&&row.quote_status==='in_review'&&<>
        <Button type="button" size="sm" disabled={working} onClick={()=>void act('approve',row)}>Aprobar</Button>
        <Button type="button" size="sm" variant="outline" disabled={working} onClick={()=>void act('reject',row)}>Rechazar</Button>
       </>}
      </div>
+     {exporting===row.id&&<div className="w-full"><RomaxQuoteExportPanel quote={row as never} identity={identity} itemTypes={Object.fromEntries(items.map(i=>[i.id,i.item_type]))} onClose={()=>setExporting(null)}/></div>}
     </div>)}
     </section>
    </>}

@@ -100,3 +100,28 @@ La función publicada `romax_save_quote_draft` no se modificó. La pantalla (`Ro
 Pruebas: `supabase/tests/romax_item_price_decisions.test.sql` (permisos, separación entre organizaciones, persistencia, cambio de precio, recorrido normal y sin tarifa, no modificar decisiones) y `tests/romax-document-quote-screen.test.ts` (modelo de la pantalla). Datos 100 % sintéticos.
 
 Pendiente para exportar al formato de ROMAX: ver la sección «Qué falta».
+
+## Exportación a Excel en el formato de ROMAX (demostración sintética)
+
+Desde el historial de cotizaciones, cada versión tiene el botón **Exportar Excel**. Abre un panel de revisión y genera el archivo en el navegador; no hay envío al cliente.
+
+- **Estructura** (tomada del formato propio de ROMAX, leído sin modificarlo): encabezado con cliente, sede, servicio y referencia; 1. Resumen de costos con seis secciones y subtotal por sección; 2. Consideraciones de seguridad; 3. Aclaraciones técnicas; 4. Total sin IGV (IGV y total referenciales); 5. Condiciones de venta.
+- **Sección de cada partida**: es una propuesta (materiales y equipos → Suministro, mano de obra → Mano de obra, resto → Servicios) que una persona puede cambiar por partida. ROMAX no ha confirmado la regla; el archivo no la presenta como definitiva.
+- **Conceptos que no vienen del análisis** (movilización, pruebas y protocolos, entregables, gastos generales, utilidad): salen como PENDIENTE y no suman al total. Solo suman si una persona escribe un monto sin IGV.
+- **Totales**: con los conceptos pendientes, subtotal, IGV y total son exactamente los del borrador guardado. Si las partidas no suman su propio subtotal, el export se rechaza. Los subtotales y totales del Excel son fórmulas con su resultado calculado.
+- **Datos internos**: solo salen descripción, unidad, cantidad, precio unitario y total de cada partida. No salen costos, tarifas, origen del precio, motivos ni quién decidió (verificado con valores centinela en las pruebas, también en el XML del archivo).
+- **Permisos**: el export solo lee versiones de cotización, que ya solo ven propietario, administrador, gerente y gestor de cotizaciones de la misma organización (pruebas pgTAP). Un visualizador u otra organización no ven versiones.
+- **Pendiente de ROMAX**: confirmar secciones por tipo de partida, textos de seguridad/aclaraciones/condiciones y si el formato cambia por cliente.
+
+### Demostración de punta a punta (CI, base desechable)
+
+El flujo `romax-first-quote-demo` ejecuta con las funciones y roles reales: tarifas registradas por logística → una aprobada por una segunda persona → precios confirmados por una persona (tarifa aprobada, tarifa pendiente con motivo, precio manual con motivo) → borrador guardado por el servidor → Excel desde ese borrador → verificación de totales y de que no hay datos internos. Sube el Excel como artefacto.
+
+| Paso | Estado |
+| --- | --- |
+| Solicitud y adjunto leído | **Simulado**: el adjunto es solo una referencia en el ítem; no se escanea ni se lee ningún archivo. La cadena real de escaneo y lectura se prueba en su propio trabajo de CI. |
+| Ítems del análisis revisados | Insertados como datos de prueba; la pantalla que los pasa al análisis se prueba aparte. |
+| Tarifas, aprobación, decisiones y borrador | Real (funciones y permisos reales en base desechable). |
+| Excel | Real (mismo código que el botón). |
+| Cloud, despliegue, correo, adjuntos reales | No ejecutado. La migración nueva no está aplicada en Cloud. |
+
