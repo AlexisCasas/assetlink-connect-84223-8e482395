@@ -16,6 +16,8 @@ DECLARE r text;
 BEGIN
  FOREACH r IN ARRAY ARRAY['romax_scan_api','romax_work_api'] LOOP
   IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname=r) THEN
+   -- The creator of a role may administer it but does not inherit its privileges until it grants itself membership.
+   EXECUTE format('GRANT %I TO CURRENT_USER',r);
    EXECUTE format('DROP OWNED BY %I',r);
    EXECUTE format('DROP ROLE %I',r);
   END IF;

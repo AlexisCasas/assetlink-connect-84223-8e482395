@@ -22,6 +22,8 @@ DROP TABLE IF EXISTS romax_scan_private.receipts;
 DO $$
 BEGIN
  IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='romax_scanner') THEN
+  -- The creator of a role may administer it but does not inherit its privileges until it grants itself membership.
+  GRANT romax_scanner TO CURRENT_USER;
   DROP OWNED BY romax_scanner;
   DROP ROLE romax_scanner;
  END IF;
