@@ -26,6 +26,7 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
  const [manual,setManual]=useState<Record<string,string>>({});
  const [search,setSearch]=useState<Record<string,string>>({});
  const [pricingAccess,setPricingAccess]=useState(true);
+ const [costAccess,setCostAccess]=useState(false);   // fail closed: only the server's answer opens the internal cost file
  const [identity,setIdentity]=useState({client:'Cliente',site:'Sede',service:'Servicio',reference:'Referencia'});
  const [exporting,setExporting]=useState<string|null>(null);
  const [simulated,setSimulated]=useState(true);
@@ -57,7 +58,7 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
     db.rpc('romax_can_read_rates',{p_org:organizationId})
    ]);
    setCandidates(offered.error?[]:((offered.data??[]) as Candidate[]));
-   setPricingAccess(access.data===true);
+   setPricingAccess(access.data===true);setCostAccess(access.error==null&&access.data===true);
    const seen=new Set<string>();
    setDecisions(((made.data??[]) as (Decided&{id:string})[]).filter(row=>!seen.has(row.analysis_item_id)&&!!seen.add(row.analysis_item_id)).map(row=>({...row,decision_id:row.id})));
    setSimulated(current[0]?.is_simulation??true);
@@ -170,7 +171,7 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
        <Button type="button" size="sm" variant="outline" disabled={working} onClick={()=>void act('reject',row)}>Rechazar</Button>
       </>}
      </div>
-     {exporting===row.id&&<div className="w-full"><RomaxQuoteExportPanel quote={row as never} identity={identity} itemTypes={Object.fromEntries(items.map(i=>[i.id,i.item_type]))} onClose={()=>setExporting(null)}/></div>}
+     {exporting===row.id&&<div className="w-full"><RomaxQuoteExportPanel quote={row as never} identity={identity} itemTypes={Object.fromEntries(items.map(i=>[i.id,i.item_type]))} costAccess={costAccess} onClose={()=>setExporting(null)}/></div>}
     </div>)}
     </section>
    </>}
