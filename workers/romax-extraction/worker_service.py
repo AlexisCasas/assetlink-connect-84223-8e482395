@@ -191,10 +191,12 @@ class Dispatcher:
     """One job at a time. A job that could not finish is left alone for a while, and after
     MAX_FAILURES technical failures in a row it is parked and an alert is raised."""
 
-    def __init__(self, queue, issuer, storage, run, allowed, clock=time.monotonic, alert=raise_alert, limit=MAX_FAILURES):
+    def __init__(self, queue, issuer, storage, run, allowed, clock=time.monotonic, alert=raise_alert, limit=MAX_FAILURES,
+                 controlled=None):
         self.queue, self.issuer, self.storage, self.run = queue, issuer, storage, run
         self.allowed, self.clock, self.waiting = allowed, clock, {}
         self.alert, self.limit, self.parked = alert, limit, set()
+        self.controlled, self.foreign = controlled, set()
 
     def _delay(self, job, busy):
         # Waiting for a free slot is normal and never counts toward parking.
@@ -207,6 +209,9 @@ class Dispatcher:
         return failures
 
     def handle(self, scope):
+        # A controlled run touches one organization's one document and nothing else, even if the queue holds more.
+        if self.controlled is not None and not self.controlled.allows(scope.org, scope.document):
+            return {"status": "blocked", "reason": "out_of_scope", "stored": False}
         try:
             return process(scope, queue=self.queue, issuer=self.issuer,
                            storage=JobStorage(self.queue, self.storage, scope),
@@ -231,6 +236,12 @@ class Dispatcher:
         done = []
         for item in self.queue.pending(100):
             job = item["job"]
+            if self.controlled is not None and not self.controlled.allows(item["org"], item["doc"]):
+                # Not ours to read: leave it untouched, say so once, never open it.
+                if job not in self.foreign:
+                    self.foreign.add(job)
+                    self.alert({"alert": "job_out_of_scope", "job": job})
+                continue
             if job in self.parked or self.waiting.get(job, (0, 0))[1] > self.clock():
                 continue
             outcome = self.handle(Scope(item["org"], item["op"], item["doc"], job))
@@ -270,7 +281,8 @@ def build(env):
     database.verify()
     storage.sign_in()
     return Dispatcher(Queue(database), RemoteIssuer(path, scanner_uid), storage,
-                      RemoteRunner(box, box_uid), lambda: service_config.allowed_hashes(listed))
+                      RemoteRunner(box, box_uid), lambda: service_config.allowed_hashes(listed),
+                      controlled=settings["limit"])
 
 
 def main():

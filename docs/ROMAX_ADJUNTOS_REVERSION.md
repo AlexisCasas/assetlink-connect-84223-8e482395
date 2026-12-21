@@ -4,6 +4,8 @@ Fecha: 2026-12-21. Candidato solo en repositorio: **nada se aplicó en Cloud**. 
 
 ## Scripts
 
+La séptima migración (`20261221170000_romax_document_authorization`, la compuerta de un solo documento) se revierte **antes** que las seis: su script se niega a borrar el historial de autorizaciones salvo `SET romax.allow_authorization_loss='yes'`. Quitarla elimina el límite de «un documento»: hacerlo solo con la lectura apagada.
+
 Se ejecutan como propietario del proyecto, **en este orden** (inverso al de aplicación), cada uno en una transacción:
 
 | Orden | Script | Quita |
