@@ -1,6 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
 SELECT plan(26);
+DELETE FROM romax_extract_private.document_gate; -- these cases predate the one-document gate
 INSERT INTO auth.users(id,email) VALUES ('e5ca0000-0000-4000-8000-000000000002','scan-owner@qa.invalid');
 INSERT INTO public.organizations(id,name,organization_type,status) VALUES ('e5ca0000-0000-4000-8000-000000000001','Synthetic scan','provider_company','active');
 INSERT INTO public.organization_members(organization_id,user_id,role,is_active) VALUES ('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000002','owner',true);

@@ -513,6 +513,8 @@ def main():
     for who in (a, b):
         owners[who["org"]] = who["owner"]["id"]
         psql("INSERT INTO romax_extract_private.reading_switch VALUES (:'org',true);", org=who["org"])
+        # These scenarios predate the one-document gate; the gate has its own tests.
+        psql("DELETE FROM romax_extract_private.document_gate;")
     try:
         saved = clean_files(a)
         virus(a)

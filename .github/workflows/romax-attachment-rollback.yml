@@ -1,0 +1,33 @@
+name: ROMAX attachment migrations rollback (synthetic)
+# Disposable local database only. No Cloud, secrets, deployment or real attachments.
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/202612182*.sql"
+      - "supabase/rollback/202612182*.sql"
+      - "scripts/qa/romax_attachment_rollback.sh"
+      - ".github/workflows/romax-attachment-rollback.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: "2.79.0"
+      - name: Disposable database with every migration
+        run: |
+          test ! -f supabase/.temp/project-ref
+          supabase start
+      - name: Roll back the six migrations, check the guards, apply them again
+        run: bash scripts/qa/romax_attachment_rollback.sh
+      - if: failure()
+        run: docker logs "$(docker ps -aqf name=supabase_db | head -1)" 2>&1 | tail -60
+      - if: always()
+        run: supabase stop --no-backup
