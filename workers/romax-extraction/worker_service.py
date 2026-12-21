@@ -179,16 +179,32 @@ class RemoteIssuer:
         """Already recorded by the scanner service before it answered."""
 
 
-class Dispatcher:
-    """One job at a time. A job that could not finish is left alone for a while."""
+MAX_FAILURES = 6  # consecutive technical failures before a job is left alone until the service restarts
 
-    def __init__(self, queue, issuer, storage, run, allowed, clock=time.monotonic):
+
+def raise_alert(event):
+    """One JSON line with identifiers only: the log shipper or a person watching turns it into a notice."""
+    print(json.dumps(event), file=sys.stderr, flush=True)
+
+
+class Dispatcher:
+    """One job at a time. A job that could not finish is left alone for a while, and after
+    MAX_FAILURES technical failures in a row it is parked and an alert is raised."""
+
+    def __init__(self, queue, issuer, storage, run, allowed, clock=time.monotonic, alert=raise_alert, limit=MAX_FAILURES):
         self.queue, self.issuer, self.storage, self.run = queue, issuer, storage, run
         self.allowed, self.clock, self.waiting = allowed, clock, {}
+        self.alert, self.limit, self.parked = alert, limit, set()
 
     def _delay(self, job, busy):
-        failures = self.waiting.get(job, (0, 0))[0] + 1
-        self.waiting[job] = (failures, self.clock() + (2 if busy else min(300, 5 * 2 ** min(failures, 6))))
+        # Waiting for a free slot is normal and never counts toward parking.
+        failures, _ = self.waiting.get(job, (0, 0))
+        if busy:
+            self.waiting[job] = (failures, self.clock() + 2)
+            return failures
+        failures += 1
+        self.waiting[job] = (failures, self.clock() + min(300, 5 * 2 ** min(failures, 6)))
+        return failures
 
     def handle(self, scope):
         try:
@@ -215,13 +231,19 @@ class Dispatcher:
         done = []
         for item in self.queue.pending(100):
             job = item["job"]
-            if self.waiting.get(job, (0, 0))[1] > self.clock():
+            if job in self.parked or self.waiting.get(job, (0, 0))[1] > self.clock():
                 continue
             outcome = self.handle(Scope(item["org"], item["op"], item["doc"], job))
             if outcome["stored"]:
                 self.waiting.pop(job, None)
             else:
-                self._delay(job, outcome["reason"] == "busy")
+                failures = self._delay(job, outcome["reason"] == "busy")
+                # One notice on the first failure; repeats stay quiet until the job is parked.
+                if outcome["reason"] != "busy" and failures == 1:
+                    self.alert({"alert": "job_blocked", "job": job, "reason": outcome["reason"], "failures": failures})
+                if failures >= self.limit:
+                    self.parked.add(job)
+                    self.alert({"alert": "job_parked", "job": job, "failures": failures})
             done.append(dict(outcome, job=job))
             # Identifiers and outcome only: never names, paths or content.
             print(json.dumps(done[-1]), flush=True)
@@ -261,6 +283,7 @@ def main():
                 dispatcher.once()
             except (Unavailable, Refused):
                 print(json.dumps({"service": "worker", "status": "queue unavailable"}), flush=True)
+                dispatcher.alert({"alert": "queue_unavailable", "service": "worker"})
             if "--once" in sys.argv:
                 return
             time.sleep(5)

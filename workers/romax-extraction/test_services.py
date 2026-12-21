@@ -215,6 +215,51 @@ class Dispatching(unittest.TestCase):
         self.assertEqual(len(dispatcher.once()), 1)
         self.assertEqual(closed, [item["job"]] * 2)
 
+    def _dispatcher(self, refusal, limit=3):
+        now, alerts = [0], []
+        item = {k: str(uuid.uuid4()) for k in ("org", "op", "doc", "job")}
+
+        class Queue:
+            def pending(self, size):
+                return [item]
+
+            def close_read(self, scope):
+                pass
+
+        class Issuer:
+            def source(self, scope):
+                raise worker_service.Refused(refusal)
+
+            def scanner_for(self, scope):
+                return lambda *a: None
+        dispatcher = worker_service.Dispatcher(Queue(), Issuer(), None, lambda *a: None, set,
+                                               clock=lambda: now[0], alert=alerts.append, limit=limit)
+        return dispatcher, now, alerts, item["job"]
+
+    def test_retries_are_limited_then_the_job_is_parked_with_one_alert(self):
+        dispatcher, now, alerts, job = self._dispatcher("scanner_unavailable")
+        for _ in range(6):
+            dispatcher.once()
+            now[0] += 100000
+        self.assertEqual(sum(1 for a in alerts if a["alert"] == "job_parked"), 1)
+        self.assertIn(job, dispatcher.parked)
+        self.assertEqual(dispatcher.waiting[job][0], 3)  # nothing was tried after parking
+
+    def test_a_busy_slot_is_not_a_failure(self):
+        dispatcher, now, alerts, job = self._dispatcher("busy")
+        for _ in range(10):
+            dispatcher.once()
+            now[0] += 10
+        self.assertEqual(dispatcher.parked, set())
+        self.assertEqual(alerts, [])
+
+    def test_alerts_carry_identifiers_only(self):
+        dispatcher, now, alerts, job = self._dispatcher("scanner_unavailable")
+        dispatcher.once()
+        text = str(alerts)
+        self.assertIn(job, text)
+        self.assertFalse({"name", "path", "filename", "content"} & {k for a in alerts for k in a})
+
 
 if __name__ == "__main__":
     unittest.main()
