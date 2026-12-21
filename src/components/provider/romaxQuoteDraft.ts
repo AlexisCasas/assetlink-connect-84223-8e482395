@@ -91,3 +91,41 @@ export function build(items:Item[],rates:Rate[],decisions:Record<string,Decision
  return {lines,subtotal:fmt(sub),igv:fmt(igv),total:fmt(sub+igv),priced,missing:lines.length-priced,
   needs_review:lines.filter(l=>l.needs_review).length,complete:lines.length>0&&priced===lines.length};
 }
+
+// ---- Screen model: what the page shows for each item, from the server's candidates and decisions ----
+export type Candidate=Rate&{analysis_item_id?:string;cost_item_code:string;cost_item_name:string;linked:boolean;expired:boolean};
+export type Decided={decision_id:string;analysis_item_id:string;price_origin:string;unit_price:number|string;reason:string|null;rate_id:string|null};
+export type Offer={candidate:Candidate;suggestion:Suggestion;needs_reason:boolean;can_accept:boolean};
+export type Card={item:Item;offers:Offer[];decided:Decided|null;state:'confirmado'|'sin_confirmar'|'sin_tarifa';quantity_ok:boolean};
+export const ORIGIN_LABEL:Record<string,string>={manual:'Precio ingresado por una persona',catalogo_aprobado:'Tarifa aprobada',
+ catalogo_por_revisar:'Tarifa por revisar (sin aprobar)',catalogo_vencido:'Tarifa vencida',catalogo_borrador:'Antecedente en borrador (sin precio)',sin_precio:'Sin precio'};
+
+/** One card per item. Offers are only suggestions: nothing is priced until a decision exists. */
+export function cards(items:Item[],candidates:Candidate[],latestDecisions:Decided[],today:string):Card[]{
+ const byItem=new Map(latestDecisions.map(x=>[x.analysis_item_id,x]));
+ return items.map(item=>{
+  const q=parse(item.quantity),quantity_ok=q!==null&&q>0n;
+  const offers=candidates.filter(c=>c.analysis_item_id===item.id).map(candidate=>{
+   const suggestion=suggest({...item,suggested_cost_item_id:candidate.cost_item_id},[candidate],today) as Suggestion;
+   return {candidate,suggestion,needs_reason:suggestion.origin!=='catalogo_aprobado',
+    can_accept:quantity_ok&&suggestion.unit_price!==null&&suggestion.origin!=='catalogo_borrador'};
+  });
+  const decided=byItem.get(item.id)??null;
+  return {item,offers,decided,quantity_ok,state:decided?'confirmado':offers.length?'sin_confirmar':'sin_tarifa'} as Card;
+ });
+}
+
+/** Totals only from confirmed prices; says exactly what still blocks saving. */
+export function summary(list:Card[],simulation:boolean){
+ let sub=0n,needs_review=0;const blockers:string[]=[];
+ for(const c of list){
+  if(!c.quantity_ok)blockers.push(`Falta la cantidad en: ${c.item.description}`);
+  if(!c.decided){blockers.push(`Falta confirmar el precio de: ${c.item.description}`);continue;}
+  const price=parse(c.decided.unit_price),q=parse(c.item.quantity);
+  if(price!==null&&q!==null)sub+=half(half(price*100n,S)*q,S);
+  if(c.decided.price_origin==='catalogo_por_revisar'||c.decided.price_origin==='catalogo_vencido')needs_review++;
+ }
+ if(!simulation&&needs_review>0)blockers.push('Hay tarifas sin aprobar o vencidas: guarda como simulación o aprueba las tarifas');
+ const igv=half(sub*18n,100n);
+ return {subtotal:fmt(sub),igv:fmt(igv),total:fmt(sub+igv),needs_review,blockers,ready:blockers.length===0&&list.length>0};
+}

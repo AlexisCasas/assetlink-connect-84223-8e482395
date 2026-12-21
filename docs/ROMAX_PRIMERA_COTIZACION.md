@@ -82,3 +82,21 @@ Todo el recorrido de adjuntos es **una sola cadena de ramas** (cada PR contiene 
 4. Aprobar tarifas: lo hace otra persona distinta de quien las registró. Hoy hay una aprobada; 57 vigentes por revisar; el resto vencidas.
 5. Exportar a Excel/PDF según el formato propio de ROMAX.
 6. Para un documento real: servidor de escaneo con firmas al día, entorno aislado para los lectores y presupuesto (ver `ROMAX_ADJUNTOS_ENTORNO_Y_PLAN.md`).
+
+## Recorrido conectado a la pantalla (demostración sintética)
+
+Migración `20261221150000_romax_item_price_decisions.sql` (**no aplicada en Cloud**; solo probada en bases desechables):
+
+| Pieza | Qué hace |
+|---|---|
+| `romax_item_price_decisions` | Registro que solo crece: cada decisión de precio de una partida (tarifa o manual), con quién, cuándo, el motivo y una copia de cómo se veía la tarifa (estado, vigencia, unidad, costo, revisor). Nadie puede editarla ni borrarla. |
+| `romax_price_candidates` | Tarifas que el catálogo ofrece para cada partida (por recurso vinculado o por búsqueda). Solo para quien tiene acceso de lectura de costos; sin acceso devuelve vacío y la pantalla pide precio manual. |
+| `romax_decide_item_price` | Registra la decisión. El servidor **recalcula** el precio de venta desde la tarifa (no confía en el importe de la pantalla). Rechaza tarifas en borrador, rechazadas o archivadas, de otra organización, en otra unidad, en dólares o sin IGV definido. Una tarifa sin aprobar o vencida exige un motivo; un precio manual también. |
+| `romax_link_item_resource` | Guarda la elección de recurso para la próxima cotización; no toca precios. |
+| `romax_save_quote_draft_v2` | Arma el borrador **solo desde las decisiones**; cada línea guarda origen del precio, decisión, tarifa y motivo. Con tarifas sin aprobar o vencidas solo permite simulación. Un conflicto de versión responde una sola vez (409), sin reintentos. |
+
+La función publicada `romax_save_quote_draft` no se modificó. La pantalla (`RomaxOpportunityQuotation.tsx`) usa el módulo `romaxQuoteDraft.ts` para mostrar la etiqueta de cada tarifa (aprobada / por revisar / vencida / antecedente / sin tarifa), pero el importe que cuenta es el que calcula el servidor.
+
+Pruebas: `supabase/tests/romax_item_price_decisions.test.sql` (permisos, separación entre organizaciones, persistencia, cambio de precio, recorrido normal y sin tarifa, no modificar decisiones) y `tests/romax-document-quote-screen.test.ts` (modelo de la pantalla). Datos 100 % sintéticos.
+
+Pendiente para exportar al formato de ROMAX: ver la sección «Qué falta».
