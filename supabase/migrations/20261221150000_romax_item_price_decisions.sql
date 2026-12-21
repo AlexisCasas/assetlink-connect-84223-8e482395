@@ -68,8 +68,8 @@ BEGIN
  THEN RAISE EXCEPTION 'Not authorized' USING ERRCODE='42501'; END IF;
  -- Without pricing access the page offers manual prices only.
  IF NOT public.romax_can_read_rates(v_org) THEN RETURN; END IF;
- SELECT id INTO v_analysis FROM public.romax_opportunity_analyses
-  WHERE organization_id=v_org AND opportunity_id=p_opportunity_id ORDER BY version_number DESC LIMIT 1;
+ SELECT an.id INTO v_analysis FROM public.romax_opportunity_analyses an
+  WHERE an.organization_id=v_org AND an.opportunity_id=p_opportunity_id ORDER BY an.version_number DESC LIMIT 1;
  IF v_analysis IS NULL THEN RETURN; END IF;
  v_term:=NULLIF(btrim(p_search),'');
  IF v_term IS NOT NULL AND length(v_term)<3 THEN RAISE EXCEPTION 'Search needs at least 3 characters'; END IF;
