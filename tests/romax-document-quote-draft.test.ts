@@ -80,3 +80,26 @@ test('sections follow the ROMAX quotation format and mixed drafts total only pri
  assert.equal(d.priced,2);assert.equal(d.missing,2);assert.equal(d.subtotal,'460.00');assert.equal(d.complete,false);
  assert.equal(build([],[],{},TODAY).complete,false);
 });
+
+// ---- the page must say when the screen is not the saved version the Excel is made from ----
+import {cards as _cards,hasUnsavedChanges,exportWarnings} from '../src/components/provider/romaxQuoteDraft.ts';
+{
+ const item=(id:string)=>({id,item_type:'service',description:'P '+id,quantity:2,unit_code:'und',suggested_cost_item_id:null});
+ const dec=(id:string,price:string)=>({decision_id:'d'+id,analysis_item_id:id,price_origin:'manual',unit_price:price,reason:'r',rate_id:null});
+ const saved=(over={})=>({id:'q1',version_number:1,is_simulation:true,total:'620.89',lines:[{analysis_item_id:'a',quantity:'2',unit_price:'110.17'}],...over});
+ test('unsaved changes: same prices are not a change; a new price, a new line or the simulation flag are',()=>{
+  const same=_cards([item('a')],[],[dec('a','110.17')],'2026-12-21');
+  assert.equal(hasUnsavedChanges(same,true,saved()),false);
+  assert.equal(hasUnsavedChanges(_cards([item('a')],[],[dec('a','120.00')],'2026-12-21'),true,saved()),true);
+  assert.equal(hasUnsavedChanges(_cards([item('a'),item('b')],[],[dec('a','110.17'),dec('b','5')],'2026-12-21'),true,saved()),true);
+  assert.equal(hasUnsavedChanges(same,false,saved()),true);
+  assert.equal(hasUnsavedChanges(same,true,undefined),false);
+ });
+ test('export warnings: unsaved changes and older versions are both said, with both totals',()=>{
+  assert.deepEqual(exportWarnings(saved() as never,saved() as never,false,'620.89'),[]);
+  const w=exportWarnings(saved() as never,saved() as never,true,'738.89');
+  assert.equal(w.length,1);assert.match(w[0],/cambios sin guardar/);assert.match(w[0],/738[.,]89/);assert.match(w[0],/620[.,]89/);
+  const old=exportWarnings(saved({id:'q0',version_number:1}) as never,saved({id:'q1',version_number:2}) as never,false,'0');
+  assert.match(old[0],/V1 no es la versión más reciente \(V2\)/);
+ });
+}

@@ -7,7 +7,7 @@ import {Input} from '@/components/ui/input';
 import {Card,CardHeader,CardTitle,CardDescription,CardContent} from '@/components/ui/card';
 import {downloadQuotationPdf,type QuoteSnapshot} from './RomaxQuotationPdf';
 import {RomaxQuoteExportPanel} from './RomaxQuoteExportPanel';
-import {cards,summary,ORIGIN_LABEL,type Candidate,type Decided} from './romaxQuoteDraft';
+import {cards,summary,hasUnsavedChanges,exportWarnings,ORIGIN_LABEL,type Candidate,type Decided} from './romaxQuoteDraft';
 
 type Item={id:string;item_type:string;description:string;quantity:number;unit_code:string;suggested_cost_item_id:string|null};
 type Props={opportunityId:string;organizationId:string;refreshKey:number;activeTab:'technical'|'economic'|'history'};
@@ -76,6 +76,8 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
  const today=new Date().toISOString().slice(0,10);
  const list=useMemo(()=>cards(items,candidates,decisions,today),[items,candidates,decisions,today]);
  const totals=useMemo(()=>summary(list,simulated),[list,simulated]);
+ // What the page shows vs what is saved: the Excel only ever contains the saved version, so any difference is said out loud.
+ const unsaved=hasUnsavedChanges(list,simulated,latest);
  const decide=async(itemId:string,kind:'rate'|'manual',rate?:Candidate)=>{
   setWorking(true);setError('');
   try{
@@ -154,7 +156,9 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
     <div className="rounded-md bg-muted/40 p-3 text-sm">Subtotal: {money(Number(totals.subtotal))} · IGV (18%): {money(Number(totals.igv))} · <strong>Total: {money(Number(totals.total))}</strong>
      {totals.needs_review>0&&<p className="text-xs">⚠ {totals.needs_review} partida(s) usan tarifas sin aprobar o vencidas.</p>}
      {totals.blockers.length>0&&<ul className="mt-1 list-disc pl-4 text-xs text-muted-foreground">{totals.blockers.slice(0,4).map(b=><li key={b}>{b}</li>)}</ul>}</div>
+    {unsaved&&<p role="status" className="rounded border border-destructive/50 bg-destructive/10 p-2 text-xs font-medium text-destructive">Hay cambios sin guardar: el total de la pantalla ({money(Number(totals.total))}) no es el de la última versión guardada (V{latest?.version_number}, {money(Number(latest?.total))}). El Excel exporta solo versiones guardadas.</p>}
     <Button type="button" disabled={working||!totals.ready} onClick={()=>void act('save')}>Guardar nueva versión</Button>
+    <p className="text-xs text-muted-foreground">Gastos generales, utilidad, movilización u otros importes: agrégalos como partidas del análisis técnico, confirma su precio y guarda la versión. El Excel no permite escribirlos aparte, para que siempre coincida con la versión guardada.</p>
     <p className="text-xs text-muted-foreground">Los precios y totales los recalcula Supabase a partir de lo confirmado; guardar no modifica las versiones técnicas ni envía PDF al cliente.</p>
     </section>
     <section id="romax-panel-history-quotes" aria-label="Versiones económicas y PDF" hidden={activeTab!=='history'} className="space-y-3">
@@ -171,7 +175,7 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
        <Button type="button" size="sm" variant="outline" disabled={working} onClick={()=>void act('reject',row)}>Rechazar</Button>
       </>}
      </div>
-     {exporting===row.id&&<div className="w-full"><RomaxQuoteExportPanel quote={row as never} identity={identity} itemTypes={Object.fromEntries(items.map(i=>[i.id,i.item_type]))} costAccess={costAccess} onClose={()=>setExporting(null)}/></div>}
+     {exporting===row.id&&<div className="w-full"><RomaxQuoteExportPanel quote={row as never} identity={identity} itemTypes={Object.fromEntries(items.map(i=>[i.id,i.item_type]))} costAccess={costAccess} warnings={exportWarnings(row,latest,unsaved,totals.total)} onClose={()=>setExporting(null)}/></div>}
     </div>)}
     </section>
    </>}

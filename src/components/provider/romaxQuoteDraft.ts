@@ -129,3 +129,21 @@ export function summary(list:Card[],simulation:boolean){
  const igv=half(sub*18n,100n);
  return {subtotal:fmt(sub),igv:fmt(igv),total:fmt(sub+igv),needs_review,blockers,ready:blockers.length===0&&list.length>0};
 }
+
+// ---- Traceability between the page and the saved versions (the Excel only ever holds a saved version) ----
+type SavedLike={id:string;version_number:number;is_simulation:boolean;total:number|string|null;lines?:{analysis_item_id:string;quantity:number|string;unit_price:number|string}[]};
+const moneyPen=(n:number)=>new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN'}).format(n);
+/** True when the confirmed prices/quantities on screen (or the simulation flag) differ from the latest saved version. */
+export function hasUnsavedChanges(list:Card[],simulated:boolean,latest:SavedLike|undefined):boolean{
+ if(!latest)return false;
+ const screen=list.filter(c=>c.decided).map(c=>[c.item.id,Number(c.item.quantity),Number(c.decided!.unit_price)].join('|')).sort().join(';');
+ const saved=(latest.lines??[]).map(l=>[l.analysis_item_id,Number(l.quantity),Number(l.unit_price)].join('|')).sort().join(';');
+ return screen!==saved||simulated!==latest.is_simulation;
+}
+/** What the export screen must say so nobody sends an Excel that is not the version they think it is. */
+export function exportWarnings(row:SavedLike,latest:SavedLike|undefined,unsaved:boolean,screenTotal:string):string[]{
+ const out:string[]=[];
+ if(latest&&row.id!==latest.id)out.push(`V${row.version_number} no es la versión más reciente (V${latest.version_number}). Este Excel refleja V${row.version_number}.`);
+ if(unsaved&&latest)out.push(`Hay cambios sin guardar en la pantalla (total ${moneyPen(Number(screenTotal))} frente a ${moneyPen(Number(latest.total))} de V${latest.version_number}). El Excel solo contiene lo guardado en V${row.version_number}: guarda una nueva versión y exporta esa.`);
+ return out;
+}

@@ -40,3 +40,18 @@ Siguen pendientes de confirmar con ROMAX:
 6. Metadatos del archivo del cliente: hoy autor «ROMAX» y fecha de generación; confirmar o dejarlos vacíos.
 7. El costo de la tarifa incluye IGV; se convierte a sin IGV dividiendo entre 1,18. Confirmar.
 8. Cuando el cliente ve una sola fila de gastos generales y utilidad, puede deducir su proporción respecto al total; es consecuencia de la decisión 2 y se acepta expresamente.
+
+## 7. Trazabilidad: el Excel es exactamente una versión guardada
+
+**Problema detectado en la prueba QA.** La versión guardada V1 sumaba S/ 620.89, pero el panel permitía escribir gastos generales y utilidad solo en pantalla; el Excel salía con S/ 738.89 y no existía ninguna versión guardada con ese total.
+
+**Regla nueva (sin migraciones, reutilizando el versionado existente):**
+
+1. El Excel solo contiene lo que tiene la versión guardada: mismas partidas, mismas cantidades, mismos precios, mismo subtotal, IGV y total. El panel ya no tiene casillas de importe; un importe escrito fuera de la versión se rechaza (nunca se suma).
+2. Gastos generales, utilidad, movilización u otros importes se agregan como **partidas del análisis técnico**, se les confirma precio y se guarda una **nueva versión**. Luego se exporta esa versión.
+3. Una partida cuya descripción dice «gastos generales» o «utilidad» se propone en la categoría «Gastos generales y utilidad» y sale en el Excel del cliente como la fila única de ese nombre (no como actividad). Una partida de movilización cubre «Movilización y desmovilización».
+4. «No aplica / ya está en las partidas» quita la etiqueta PENDIENTE de pruebas o entregables, pero nunca agrega importe. La casilla «los precios ya incluyen gastos generales y utilidad» no se puede combinar con una partida de gastos generales/utilidad (evita duplicarlos).
+5. Relación archivo ↔ versión: el nombre lleva la versión (`_V2`), el archivo del cliente guarda en sus propiedades «Versión guardada V2 · <8 primeros caracteres del id> · total con IGV», y el detalle interno lo muestra en una fila visible.
+6. La pantalla avisa, antes de los botones de descarga y junto a «Guardar nueva versión»: (a) cambios sin guardar (total en pantalla frente al total guardado); (b) que se exporta una versión que no es la más reciente.
+
+Pruebas: `tests/romax-document-quote-detailed.test.ts`, `tests/romax-document-quote-draft.test.ts` (avisos), `tests/ui/romax-quote-export-panel.test.tsx`. No cambia tarifas, base de datos, adjuntos, Gmail, cron ni piloto.
