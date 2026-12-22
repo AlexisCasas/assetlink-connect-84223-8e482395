@@ -6,11 +6,13 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=romax-box
-Group=romax-box
+Group=romax-link
+# The group of the runtime folder (setgid) decides who may open the socket: the reading service is in romax-link.
 SupplementaryGroups=romax-link docker
 EnvironmentFile=/etc/romax/box.env
 WorkingDirectory=/opt/romax/workers/romax-extraction
-ExecStart=/usr/bin/python3 -I /opt/romax/workers/romax-extraction/box_service.py
+# Not -I: since Python 3.11 it also drops the script folder from the module path and the service would not find its own modules.
+ExecStart=/usr/bin/python3 -E -s -B /opt/romax/workers/romax-extraction/box_service.py
 RuntimeDirectory=romax-box
 RuntimeDirectoryMode=2750
 # Exit 78 = configuration refused, 69 = database/Docker unavailable: do not loop on a refused configuration.

@@ -10,7 +10,8 @@ Group=romax-work
 SupplementaryGroups=romax-link
 EnvironmentFile=/etc/romax/worker.env
 WorkingDirectory=/opt/romax/workers/romax-extraction
-ExecStart=/usr/bin/python3 -I /opt/romax/workers/romax-extraction/worker_service.py
+# Not -I: since Python 3.11 it also drops the script folder from the module path and the service would not find its own modules.
+ExecStart=/usr/bin/python3 -E -s -B /opt/romax/workers/romax-extraction/worker_service.py
 RuntimeDirectory=romax-work
 RuntimeDirectoryMode=2750
 # Exit 78 = configuration refused, 69 = database/Docker unavailable: do not loop on a refused configuration.

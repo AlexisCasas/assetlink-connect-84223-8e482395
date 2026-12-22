@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {parseUtpPilotWorkbook,stripXlsxCommentsForPilot,type UtpPilotExtraction} from './romaxUtpPilotXlsx';
+import { itemPayload, ownOrigin as ownOriginFor, saveFunction } from './romaxAnalysisSave';
 
 type Props = { opportunityId?: string };
 type WorkspaceTab = 'technical' | 'economic' | 'history';
@@ -68,11 +69,8 @@ const visitResultsEnabled = import.meta.env.VITE_ROMAX_VISIT_RESULTS_ENABLED ===
 const historyReferenceEnabled = import.meta.env.VITE_ROMAX_HISTORY_REFERENCE_ENABLED === 'true';
 // DOC-ORIGIN-01: a document origin is only sent once its migration is applied (older v3 refuses unknown origins).
 const documentOriginEnabled = import.meta.env.VITE_ROMAX_DOCUMENT_ORIGIN_ENABLED === 'true';
-const ownOrigin = (value: unknown): Origin | null => {
-  const type = (value as { type?: string } | null)?.type;
-  if (type === 'document_proposal') return documentOriginEnabled ? value as Origin : null;
-  return type === 'historical_quote_line' || type === 'finished_quote_line' ? value as Origin : null;
-};
+const originFlags = { historyReference: historyReferenceEnabled, documentOrigin: documentOriginEnabled };
+const ownOrigin = (value: unknown): Origin | null => ownOriginFor<Origin>(value, originFlags);
 const emptyItem = (): AnalysisItem => ({
   item_type: 'material',
   description: '',
@@ -212,22 +210,14 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
       // A single SECURITY INVOKER RPC saves the analysis and its items, then
       // supersedes the previous version in the same transaction. No partial
       // versions are possible when an item fails validation.
-      const { data, error } = await db.rpc(historyReferenceEnabled ? 'romax_save_opportunity_analysis_v3' : 'romax_save_opportunity_analysis_v2', {
+      const { data, error } = await db.rpc(saveFunction(originFlags), {
         p_opportunity_id: opportunityId,
         p_requested_service: requestedService.trim() || null,
         p_scope_of_work: scope.trim() || null,
         p_missing_information: missingInformation.split('\n').map((value) => value.trim()).filter(Boolean),
         p_technical_considerations: technicalConsiderations.split('\n').map((value) => value.trim()).filter(Boolean),
         p_risks: risks.split('\n').map((value) => value.trim()).filter(Boolean),
-        p_items: validItems.map((item) => ({
-          item_type: item.item_type,
-          description: item.description.trim(),
-          quantity: item.quantity.trim() ? Number(item.quantity) : null,
-          unit_code: item.unit_code.trim() || null,
-          technical_specification: item.technical_specification.trim() || null,
-          suggested_cost_item_id: item.suggested_cost_item_id || null,
-          ...(historyReferenceEnabled ? { source_reference: ownOrigin(item.source_reference) } : {}),
-        })),
+        p_items: validItems.map((item) => itemPayload(item, originFlags)),
       });
       if (error) throw new Error(error.message);
       const savedVersion = Array.isArray(data) ? data[0]?.version_number : null;

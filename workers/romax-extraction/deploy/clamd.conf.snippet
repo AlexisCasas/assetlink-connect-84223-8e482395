@@ -1,0 +1,6 @@
+# Add to /etc/clamav/clamd.conf (replace any existing line with the same name).
+LocalSocket /run/clamav/clamd.ctl
+LocalSocketGroup romax-av
+LocalSocketMode 660
+# The scanner reads the engine and database date with VERSION. Some distributions ship it disabled.
+EnableVersionCommand yes

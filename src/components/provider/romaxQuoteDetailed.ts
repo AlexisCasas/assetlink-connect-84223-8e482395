@@ -108,7 +108,7 @@ export const traceText=(d:Detailed,input:DetailedInput)=>`Versión guardada V${d
 /** CLIENT workbook: one visible sheet, plain values. Nothing here can be used to recover a cost or a margin. */
 export async function toClientXlsx(d:Detailed,input:DetailedInput):Promise<Uint8Array>{
  const ExcelJS=await loadExcel();const wb=new ExcelJS.Workbook();meta(wb,input.generatedOn);
- wb.subject=traceText(d,input);
+ wb.subject='Versión '+d.base.version;   // the client file never carries the internal version id; the internal detail and the system keep it
  const ws=wb.addWorksheet('Propuesta',{pageSetup:{orientation:'portrait',fitToPage:true,fitToWidth:1,fitToHeight:0}});
  ws.columns=[{width:3},{width:34},{width:46},{width:10},{width:12},{width:18}];
  const bold={bold:true};const fill=(argb:string)=>({type:'pattern' as const,pattern:'solid' as const,fgColor:{argb}});

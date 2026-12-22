@@ -30,7 +30,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Reference rules and neighbouring rules
-        run: node --experimental-strip-types --test tests/romax-attachment-journey.test.ts tests/romax-historical-reference.test.ts tests/romax-document-analysis.test.ts tests/romax-document-proposals.test.ts
+        run: node --experimental-strip-types --test tests/romax-attachment-journey.test.ts tests/romax-historical-reference.test.ts tests/romax-document-analysis.test.ts tests/romax-analysis-origin-save.test.ts tests/romax-document-proposals.test.ts
       - name: Reference panel and every existing screen
         run: |
           npm i --no-save vitest@3.2.4 jsdom@26.1.0 @testing-library/react@16.3.0 @testing-library/dom@10.4.0

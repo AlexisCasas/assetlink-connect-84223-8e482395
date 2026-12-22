@@ -17,7 +17,7 @@ NEEDED = {"scanner": {"ROMAX_ATTACHMENTS_ENABLED", "ROMAX_ENVIRONMENT", "ROMAX_A
                       "ROMAX_CLAMD_SOCKET", "ROMAX_CLAMD_UID", "ROMAX_CLAMD_GID", "ROMAX_WORKER_UID"},
           "worker": {"ROMAX_ATTACHMENTS_ENABLED", "ROMAX_ENVIRONMENT", "ROMAX_API_URL", "ROMAX_API_ANON_KEY", "ROMAX_ALLOWED_HASHES_FILE",
                      "ROMAX_WORKER_EMAIL", "ROMAX_WORKER_PASSWORD", "ROMAX_READER_EMAIL", "ROMAX_READER_PASSWORD", "ROMAX_SCANNER_SOCKET",
-                     "ROMAX_BOX_SOCKET", "ROMAX_SCANNER_UID", "ROMAX_BOX_UID", "ROMAX_CLAMD_SOCKET"},
+                     "ROMAX_BOX_SOCKET", "ROMAX_SCANNER_UID", "ROMAX_BOX_UID"},
           "box": {"ROMAX_ATTACHMENTS_ENABLED", "ROMAX_BOX_SOCKET", "ROMAX_WORKER_UID", "ROMAX_READER_IMAGE_TXT", "ROMAX_READER_IMAGE_DOCX",
                   "ROMAX_READER_IMAGE_PDF", "ROMAX_READER_IMAGE_XLSX"}}
 
@@ -85,6 +85,25 @@ class Templates(unittest.TestCase):
             self.assertIn("NoNewPrivileges=true", unit)
             self.assertNotRegex(unit, r"(?i)password|secret|token")
             self.assertTrue(os.path.exists(os.path.join(HERE, script)))
+
+    def test_rehearsal_defects_stay_fixed(self):
+        # Found in the controlled rehearsal of 2026-12-22.
+        for short in ("scan", "work", "box"):
+            unit = read("romax-%s.service" % short)
+            self.assertNotRegex(unit, r"python3 -I ", "-I implies -P since Python 3.11 and hides the service's own modules")
+            self.assertIn("python3 -E -s -B ", unit)
+        for short in ("scan", "box"):  # the reading service is in romax-link and must reach these sockets
+            self.assertIn("Group=romax-link\n", read("romax-%s.service" % short))
+        self.assertNotIn("ROMAX_CLAMD_SOCKET", env_of("worker.env.example"))  # the worker refuses to start with it
+        clamd = read("romax-clamd.service")
+        self.assertIn("User=clamav", clamd)
+        self.assertNotRegex(clamd, r"(?m)^(Requires|Wants|After)=.*clamav-daemon")  # not tied to the distribution's socket activation
+        snippet = read("clamd.conf.snippet")
+        self.assertIn("EnableVersionCommand yes", snippet)
+        self.assertIn("LocalSocketGroup romax-av", snippet)
+        setup = read("host_setup.sh")
+        self.assertIn("install -d -m 755 -o root -g root /etc/romax", setup)
+        self.assertIn("-m 644 -o root -g root /dev/null /etc/romax/allowed-hashes.txt", setup)
 
     def test_host_setup_creates_no_credentials_and_starts_nothing(self):
         text = read("host_setup.sh")
