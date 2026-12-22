@@ -5,6 +5,7 @@ on:
     paths:
       - 'src/components/provider/**'
       - 'tests/romax-historical-reference.test.ts'
+      - 'scripts/qa/romax_history_reference_conflict_api.py'
       - 'tests/ui/**'
       - 'supabase/migrations/**'
       - 'supabase/rollback/20261223120000_romax_historical_reference.sql'
@@ -63,6 +64,8 @@ jobs:
           supabase start
       - name: Origins, decisions, permissions and isolation
         run: supabase test db supabase/tests/romax_historical_reference.test.sql
+      - name: Conflicts through PostgREST 14.5, concurrency and permissions
+        run: python3 scripts/qa/romax_history_reference_conflict_api.py
       - name: Rollback removes only the new objects, then apply again
         run: |
           BEFORE=$(psql "$DB" -At -c "select count(*) from public.romax_opportunity_analysis_items")
