@@ -76,7 +76,7 @@ SELECT is(hr_t.decide(303,0,2,'include'),'not_finished','a simulation cannot be 
 SELECT is(hr_t.decide(301,0,3,'include'),'saved','a person offers the approved, real quotation as reference');
 SELECT is(hr_t.decide(301,0,3,'include'),'unchanged','a retry is idempotent');
 SELECT throws_ok($q$SELECT hr_t.decide(301,0,3,'exclude')$q$,'22023',NULL,'a request id cannot carry another decision');
-SELECT throws_ok($q$SELECT hr_t.decide(301,0,4,'exclude')$q$,'40001',NULL,'a stale revision is rejected');
+SELECT throws_ok($q$SELECT hr_t.decide(301,0,4,'exclude')$q$,'PGRST',NULL,'a stale revision is rejected');
 SELECT throws_ok($q$SELECT hr_t.decide(301,1,5,'exclude','short')$q$,'22023',NULL,'a reason is required');
 SELECT is((SELECT actor_name IS NOT NULL AND created_at IS NOT NULL FROM public.romax_quote_reference_decisions WHERE revision=1),true,'the decision keeps who and when');
 SELECT is(hr_t.save(1,'{"type":"finished_quote_line","quote_version_id":"f6a00000-0000-4000-8000-000000000301","analysis_item_id":"x"}','From finished quote'),3,'an item can now point at the finished quotation');
