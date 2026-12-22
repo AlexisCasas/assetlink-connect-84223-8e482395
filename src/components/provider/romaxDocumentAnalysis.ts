@@ -42,7 +42,10 @@ export function addReviewed(draft:Draft,reviewed:Reviewed[]):{draft:Draft;added:
   const unit=(value.unit_raw??'').trim(),quantity=/^\d{1,12}(\.\d{1,8})?$/.test(value.quantity??'')?value.quantity!:'';
   const same=next.items.find(i=>squash(i.description)===squash(description)&&squash(i.unit_code)===squash(unit));
   if(same){
-   if(Number(same.quantity||NaN)!==Number(quantity||NaN)&&(same.quantity||quantity))skip('Ya existe con otra cantidad ('+(same.quantity||'sin cantidad')+' frente a '+(quantity||'sin cantidad')+'); revisar a mano.');
+   const sameQuantity=!(Number(same.quantity||NaN)!==Number(quantity||NaN)&&(same.quantity||quantity));
+   // The same item saved before without its origin (for example by an older screen): it keeps its place and only gains the origin. Nothing is duplicated.
+   if(sameQuantity&&!same.source_reference&&attachment_id&&run_id){same.source_reference={type:'document_proposal',attachment_id,run_id,candidate:candidate.ordinal,revision:candidate.revision,decision:candidate.decision,filename,location:candidate.location} satisfies DocumentOrigin;added++;continue;}
+   if(!sameQuantity)skip('Ya existe con otra cantidad ('+(same.quantity||'sin cantidad')+' frente a '+(quantity||'sin cantidad')+'); revisar a mano.');
    continue;
   }
   if(next.items.length>=maxItems){skip('El análisis admite como máximo '+maxItems+' partidas.');continue;}

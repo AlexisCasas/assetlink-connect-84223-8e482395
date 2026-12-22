@@ -75,3 +75,27 @@ test('saving the same reviewed draft twice sends identical payloads (no new vers
  const d=reviewed();
  assert.equal(JSON.stringify(save(d,flags).rows),JSON.stringify(save(d,flags).rows));
 });
+
+test('re-adding the accepted proposals to a version saved WITHOUT origin gives each item its origin and duplicates nothing',()=>{
+ const input=['Luminarias ficticias|12|und','Pintura ficticia|85|m2','Limpieza ficticia|1|glb'].map((s,i)=>{const [d,q,u]=s.split('|');
+  return {candidate:candidate(i+1,d,q,u),filename:'PRUEBA_FICTICIA_ROMAX.xlsx',attachment_id:'11111111-1111-4111-8111-111111111111',run_id:'22222222-2222-4222-8222-222222222222'};});
+ const manual:Draft={...empty,items:input.map(r=>({item_type:'other',description:r.candidate.proposal.description,quantity:String(r.candidate.proposal.quantity),unit_code:String(r.candidate.proposal.unit_raw),technical_specification:'x',suggested_cost_item_id:'',source_reference:null}))};
+ const frozen=JSON.stringify(manual);
+ const r=addReviewed(manual,input);
+ assert.equal(JSON.stringify(manual),frozen);                       // the stored draft is not modified in place
+ assert.equal(r.draft.items.length,3);                                // nothing duplicated
+ assert.deepEqual(r.draft.items.map(i=>i.description),manual.items.map(i=>i.description));
+ assert.ok(r.draft.items.every(i=>(i.source_reference as {type:string})?.type==='document_proposal'));
+ assert.deepEqual(r.draft.items.map(i=>[i.quantity,i.unit_code,i.technical_specification]),manual.items.map(i=>[i.quantity,i.unit_code,i.technical_specification]));
+ assert.equal(addReviewed(r.draft,input).added,0);                    // repeating again adds nothing
+ const flags={historyReference:false,documentOrigin:true};
+ const again=reopen(save(r.draft,flags).rows,flags) as {source_reference:{type:string}|null}[];
+ assert.ok(again.every(x=>x.source_reference?.type==='document_proposal'));
+});
+
+test('a same-named item with another quantity is not touched and not given an origin',()=>{
+ const c={candidate:candidate(1,'Pintura ficticia','85','m2'),filename:'f.xlsx',attachment_id:'11111111-1111-4111-8111-111111111111',run_id:'22222222-2222-4222-8222-222222222222'};
+ const d:Draft={...empty,items:[{item_type:'other',description:'Pintura ficticia',quantity:'80',unit_code:'m2',technical_specification:'',suggested_cost_item_id:'',source_reference:null}]};
+ const r=addReviewed(d,[c]);
+ assert.equal(r.added,0);assert.equal(r.skipped.length,1);assert.equal(r.draft.items[0].source_reference,null);
+});
