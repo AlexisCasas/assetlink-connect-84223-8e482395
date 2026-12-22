@@ -1,0 +1,18 @@
+[Unit]
+Description=ClamAV daemon for the ROMAX scanner (own socket, owner clamav, group romax-av)
+After=network.target
+
+[Service]
+User=clamav
+Group=clamav
+SupplementaryGroups=romax-av
+RuntimeDirectory=clamav
+RuntimeDirectoryMode=0755
+# Needs these lines in /etc/clamav/clamd.conf (see clamd.conf.snippet). Do not use the distribution's clamav-daemon.socket:
+# a socket made by systemd belongs to root and the scanner refuses it.
+ExecStart=/usr/sbin/clamd --foreground=true
+Restart=on-failure
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

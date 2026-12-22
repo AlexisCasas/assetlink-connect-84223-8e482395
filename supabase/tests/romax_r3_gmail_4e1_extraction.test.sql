@@ -1,6 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
 SELECT plan(80);
+DELETE FROM romax_extract_private.document_gate; -- these cases predate the one-document gate
 INSERT INTO auth.users(id,email) VALUES ('e4e10000-0000-4000-8000-000000000002','extract-owner@qa.invalid'),('e4e10000-0000-4000-8000-000000000003','extract-manager@qa.invalid'),('e4e10000-0000-4000-8000-000000000007','extract-outsider@qa.invalid');
 INSERT INTO public.organizations(id,name,organization_type,status) VALUES ('e4e10000-0000-4000-8000-000000000001','Synthetic extraction','provider_company','active'),('e4e10000-0000-4000-8000-000000000006','Synthetic foreign','provider_company','active');
 INSERT INTO public.organization_members(organization_id,user_id,role,is_active) VALUES ('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000002','owner',true),('e4e10000-0000-4000-8000-000000000001','e4e10000-0000-4000-8000-000000000003','manager',true),('e4e10000-0000-4000-8000-000000000006','e4e10000-0000-4000-8000-000000000007','owner',true);
@@ -20,7 +21,7 @@ INSERT INTO romax_scan_private.receipts(organization_id,opportunity_id,attachmen
 
 CREATE TEMP TABLE qa_extract(name text PRIMARY KEY,v jsonb);
 GRANT ALL ON qa_extract TO service_role,authenticated;
-SELECT is((SELECT string_agg(c.relname||':'||c.relrowsecurity,',' ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='romax_extract_private' AND c.relkind='r'),'candidates:true,evidence_blocks:true,jobs:true,reading_switch:true,receipts:true,review_events:true,runs:true','every extraction table is known and has RLS');
+SELECT is((SELECT string_agg(c.relname||':'||c.relrowsecurity,',' ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='romax_extract_private' AND c.relkind='r'),'candidates:true,document_authorizations:true,document_gate:true,evidence_blocks:true,jobs:true,reading_switch:true,receipts:true,review_events:true,runs:true','every extraction table is known and has RLS');
 SELECT ok(NOT has_table_privilege('service_role','romax_extract_private.jobs','INSERT'),'service cannot bypass job RPC');
 SELECT ok(NOT has_table_privilege('authenticated','romax_extract_private.evidence_blocks','SELECT'),'no direct evidence access');
 SELECT ok(NOT has_function_privilege('authenticated','public.romax_extract_enqueue(uuid,uuid,uuid,uuid,text,text,uuid,boolean,boolean)','EXECUTE'),'enqueue service-only');

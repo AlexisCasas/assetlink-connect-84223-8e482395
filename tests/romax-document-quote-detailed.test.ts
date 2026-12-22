@@ -107,7 +107,8 @@ test('CLIENT file: one visible sheet, plain values, nothing that recovers a cost
  for(const h of ['COTIZACIÓN DE SERVICIOS','Cliente de prueba','SC-0000000000-0001','Versión 2','1. DESCRIPCIÓN DEL SERVICIO','2. CONSIDERACIONES DE SEGURIDAD','3. ACLARACIONES TÉCNICAS','4. TOTAL COSTOS POR EL SERVICIO','Total sin IGV','IGV (18 %)','Total con IGV','5. CONDICIONES DE VENTA','SIMULACIÓN'])
   assert.ok(text.includes(h),'missing '+h);
  assert.ok(text.includes('2807.89')&&text.includes('505.42')&&text.includes('3313.31'),'totals missing');   // the saved version's own
- assert.equal(wb.subject,'Versión guardada V2 · 4ce152bb · total con IGV S/ 3313.31');   // traceability to the saved version
+ assert.equal(wb.subject,'Versión 2');   // no internal id in the client file's properties
+ for(const w of ['4ce152bb','Versión guardada','3313.31 ·'])assert.ok(!(wb.subject??'').includes(w),'internal trace in properties: '+w);
 });
 
 test('CLIENT file: nothing internal in any part of the package, with equipment or without',async()=>{

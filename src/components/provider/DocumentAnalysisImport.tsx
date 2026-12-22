@@ -21,7 +21,7 @@ async function loadReviewed(org:string,op:string,signal:AbortSignal):Promise<Rev
   if(!filename||!job.run_id||!['succeeded','partial'].includes(job.status))continue;
   for(let after=0,page=0;page<10;page++){
    const rows=await loadCandidates(org,op,job.run_id,after,signal);
-   result.push(...rows.filter(c=>c.decision==='accepted'||c.decision==='corrected').map(candidate=>({candidate,filename})));
+   result.push(...rows.filter(c=>c.decision==='accepted'||c.decision==='corrected').map(candidate=>({candidate,filename,attachment_id:job.attachment_id,run_id:job.run_id})));
    if(rows.length<50)break;after=rows[rows.length-1].ordinal;
   }
  }
