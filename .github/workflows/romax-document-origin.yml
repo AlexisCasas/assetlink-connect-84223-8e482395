@@ -8,6 +8,7 @@ on:
       - 'tests/ui/**'
       - 'supabase/migrations/**'
       - 'supabase/rollback/20261224120000_romax_document_origin.sql'
+      - 'scripts/qa/romax_attachment_health.sql'
       - '.github/workflows/romax-document-origin.yml'
   workflow_dispatch:
 permissions:
@@ -72,6 +73,12 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/migrations/20261224120000_romax_document_origin.sql
           test "$(has)" = t
           test "$(psql "$DB" -At -c "select count(*) from pg_proc where proname='origin_is_reviewed'")" = 1
+      - name: Health check runs read-only and is quiet on an empty database
+        run: |
+          out=$(psql "$DB" -At -F '|' -v ON_ERROR_STOP=1 -f scripts/qa/romax_attachment_health.sql)
+          echo "$out"
+          test "$(echo "$out" | wc -l)" = 8
+          test "$(echo "$out" | grep -c '|ALERT$')" = 0
       - name: Earlier reference tests still pass
         run: supabase test db supabase/tests/romax_historical_reference.test.sql
       - if: always()
