@@ -10,6 +10,9 @@ import { OpportunityAnalysisHistory } from '@/components/provider/OpportunityAna
 import { RomaxOpportunityQuotation } from './RomaxOpportunityQuotation';
 import DocumentAnalysisImport from './DocumentAnalysisImport';
 import VisitResultsImport from './VisitResultsImport';
+import HistoricalReferencePanel from './HistoricalReferencePanel';
+import QuoteReferenceDecision from './QuoteReferenceDecision';
+import type {Origin} from './romaxHistoricalReference';
 import { analysisGaps } from './romaxVisitResults';
 import DocumentDataImport from './DocumentDataImport';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -40,6 +43,7 @@ type AnalysisItem = {
   unit_code: string;
   technical_specification: string;
   suggested_cost_item_id: string;
+  source_reference?: Origin | null;
 };
 
 type Analysis = {
@@ -60,6 +64,12 @@ const db = supabase as any;
 
 // VISIT-02: off until its migration is applied.
 const visitResultsEnabled = import.meta.env.VITE_ROMAX_VISIT_RESULTS_ENABLED === 'true';
+// HIST-REF-01: off until its migration is applied. With it on, items keep where they came from.
+const historyReferenceEnabled = import.meta.env.VITE_ROMAX_HISTORY_REFERENCE_ENABLED === 'true';
+const ownOrigin = (value: unknown): Origin | null => {
+  const type = (value as { type?: string } | null)?.type;
+  return type === 'historical_quote_line' || type === 'finished_quote_line' ? value as Origin : null;
+};
 const emptyItem = (): AnalysisItem => ({
   item_type: 'material',
   description: '',
@@ -123,7 +133,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
         setMissingInformation(toLines(analysis.missing_information).join('\n'));
         setTechnicalConsiderations(toLines(analysis.technical_considerations).join('\n'));
         setRisks(toLines(analysis.risks).join('\n'));
-        const itemResult = await db.from('romax_opportunity_analysis_items').select('id,item_type,description,quantity,unit_code,technical_specification,suggested_cost_item_id').eq('analysis_id', analysis.id).eq('organization_id', organizationId).order('created_at');
+        const itemResult = await db.from('romax_opportunity_analysis_items').select('id,item_type,description,quantity,unit_code,technical_specification,suggested_cost_item_id,source_reference').eq('analysis_id', analysis.id).eq('organization_id', organizationId).order('created_at');
         if (itemResult.error) throw new Error(itemResult.error.message);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         setItems((itemResult.data ?? []).map((row: any) => ({
@@ -134,6 +144,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
           unit_code: row.unit_code ?? '',
           technical_specification: row.technical_specification ?? '',
           suggested_cost_item_id: row.suggested_cost_item_id ?? '',
+          source_reference: ownOrigin(row.source_reference),
         })));
       } else {
         // Clear the previous opportunity's draft when navigating to an
@@ -198,7 +209,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
       // A single SECURITY INVOKER RPC saves the analysis and its items, then
       // supersedes the previous version in the same transaction. No partial
       // versions are possible when an item fails validation.
-      const { data, error } = await db.rpc('romax_save_opportunity_analysis_v2', {
+      const { data, error } = await db.rpc(historyReferenceEnabled ? 'romax_save_opportunity_analysis_v3' : 'romax_save_opportunity_analysis_v2', {
         p_opportunity_id: opportunityId,
         p_requested_service: requestedService.trim() || null,
         p_scope_of_work: scope.trim() || null,
@@ -212,6 +223,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
           unit_code: item.unit_code.trim() || null,
           technical_specification: item.technical_specification.trim() || null,
           suggested_cost_item_id: item.suggested_cost_item_id || null,
+          ...(historyReferenceEnabled ? { source_reference: ownOrigin(item.source_reference) } : {}),
         })),
       });
       if (error) throw new Error(error.message);
@@ -286,6 +298,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
       {pilotAllowed&&<Card><CardHeader><CardTitle className="text-base">Piloto UTP · extraer Excel local</CardTitle><CardDescription>La imagen de cuarentena no se descarga aquí. Selecciona el requerimiento original o la matriz preliminar UTP Lima Norte desde tu equipo. Lectura local sin antivirus previa, solo en este expediente. No se envía el archivo a un servidor ni se guarda automáticamente el análisis.</CardDescription></CardHeader><CardContent className="space-y-3"><Input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={pilotBusy||saving} onChange={event=>{void readPilotXlsx(event.target.files?.[0]);event.target.value='';}} />{pilotBusy&&<p role="status">Leyendo Excel…</p>}{pilotError&&<p role="alert" className="text-sm text-destructive">{pilotError}</p>}{pilotPreview&&<div className="space-y-2 rounded border p-3"><p className="font-medium">Propuesta de extracción · {pilotPreview.quantity} mallas · {pilotPreview.rooms.length} ubicaciones</p><ul className="list-disc pl-5 text-sm">{pilotPreview.rooms.map(room=><li key={room}>{room} — 1 malla provisional</li>)}</ul><p className="text-xs text-amber-800 dark:text-amber-300">La distribución de 1 malla por ubicación es una hipótesis. No hay dimensiones, especificaciones exactas ni precios. Se reemplazarán las partidas del borrador actual, sin guardar hasta tu confirmación posterior.</p><label className="flex gap-2 text-sm"><input type="checkbox" checked={pilotAcknowledged} onChange={e=>setPilotAcknowledged(e.target.checked)} />He contrastado las 7 ubicaciones y revisaré las cantidades antes de guardar.</label><Button type="button" disabled={!pilotAcknowledged||saving} onClick={applyPilotDraft}>Cargar 7 partidas en borrador</Button></div>}</CardContent></Card>}
       {visitResultsEnabled&&opportunityId&&<VisitResultsImport key={'visit:'+opportunityId} org={organizationId} op={opportunityId} disabled={loading||saving} draft={{requestedService,scope,missingInformation,technicalConsiderations,risks,items}} onApply={(draft)=>{setRequestedService(draft.requestedService);setScope(draft.scope);setMissingInformation(draft.missingInformation);setTechnicalConsiderations(draft.technicalConsiderations);setRisks(draft.risks);setItems(draft.items);}} />}
       {import.meta.env.VITE_ROMAX_EXTRACTION_REVIEW_ENABLED==='true'&&opportunityId&&<DocumentAnalysisImport key={opportunityId} org={organizationId} op={opportunityId} disabled={loading||saving} draft={{requestedService,scope,missingInformation,technicalConsiderations,risks,items}} onApply={(draft)=>{setRequestedService(draft.requestedService);setScope(draft.scope);setMissingInformation(draft.missingInformation);setTechnicalConsiderations(draft.technicalConsiderations);setRisks(draft.risks);setItems(draft.items);}} />}
+      {historyReferenceEnabled&&opportunityId&&<HistoricalReferencePanel key={'ref:'+opportunityId} org={organizationId} clientId={opportunity?.commercial_client_id??null} siteId={opportunity?.commercial_site_id??null} disabled={loading||saving} draft={{requestedService,scope,missingInformation,technicalConsiderations,risks,items}} onApply={(draft)=>{setItems(draft.items as AnalysisItem[]);}} />}
       {import.meta.env.VITE_ROMAX_EXTRACTION_REVIEW_ENABLED==='true'&&opportunityId&&<DocumentDataImport key={'data:'+opportunityId} org={organizationId} op={opportunityId} disabled={loading||saving} draft={{requestedService,scope,missingInformation,technicalConsiderations,risks,items}} onApply={(draft)=>{setRequestedService(draft.requestedService);setScope(draft.scope);setMissingInformation(draft.missingInformation);setTechnicalConsiderations(draft.technicalConsiderations);setRisks(draft.risks);setItems(draft.items);}} />}
       <form className="space-y-5" onSubmit={saveAnalysis}>
         <Card>
@@ -310,6 +323,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
                 <Input value={item.description} onChange={(event) => updateItem(index, { description: event.target.value })} placeholder="Descripción" />
                 <Input type="number" min="0" step="any" value={item.quantity} onChange={(event) => updateItem(index, { quantity: event.target.value })} placeholder="Cantidad" />
                 <Input value={item.unit_code} onChange={(event) => updateItem(index, { unit_code: event.target.value })} placeholder="Unidad" />
+                {item.source_reference&&<p className="md:col-span-4 text-xs text-muted-foreground">Referencia: {item.source_reference.reference??item.source_reference.title} ({item.source_reference.type==='historical_quote_line'?'trabajo anterior':'cotización terminada'}). Antecedente, no confirmado para este trabajo: complete descripción, unidad y cantidad.</p>}
                 <Textarea className="md:col-span-4" rows={2} value={item.technical_specification} onChange={(event) => updateItem(index, { technical_specification: event.target.value })} placeholder="Especificación / detalle técnico" />
                 <select className="h-10 rounded-md border bg-background px-3 text-sm md:col-span-3" value={item.suggested_cost_item_id} onChange={(event) => updateItem(index, { suggested_cost_item_id: event.target.value })}>
                   <option value="">Sin recurso del catálogo todavía</option>
@@ -338,6 +352,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
       <section id="romax-panel-history" role="tabpanel" aria-labelledby="romax-tab-history" hidden={workspaceTab!=='history'} className="space-y-5">
         <OpportunityAnalysisHistory organizationId={organizationId} opportunityId={opportunityId} refreshKey={historyReload} />
       </section>
+      {historyReferenceEnabled&&opportunityId&&workspaceTab==='history'&&<QuoteReferenceDecision key={'qref:'+opportunityId} org={organizationId} opportunityId={opportunityId} />}
       {opportunityId && <RomaxOpportunityQuotation organizationId={organizationId} opportunityId={opportunityId} refreshKey={historyReload} activeTab={workspaceTab}/> }
     </div>
   );

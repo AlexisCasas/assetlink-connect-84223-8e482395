@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const migration=readFileSync(new URL('../supabase/migrations/20261205231437_romax_hist01_sales_and_line_reviews.sql',import.meta.url),'utf8');
 const attestation=readFileSync(new URL('../supabase/data/romax_hist01_sale_attestation.sql',import.meta.url),'utf8');
-const review=readFileSync(new URL('../src/components/provider/HistoricalQuoteReviewPanel.tsx',import.meta.url),'utf8');
+// The suggested line types now live in a shared module (also used by the reference search); both files are the review rules.
+const review=readFileSync(new URL('../src/components/provider/HistoricalQuoteReviewPanel.tsx',import.meta.url),'utf8')+readFileSync(new URL('../src/components/provider/romaxHistoricalRole.ts',import.meta.url),'utf8');
 const history=readFileSync(new URL('../src/components/provider/CommercialQuoteHistoryView.tsx',import.meta.url),'utf8');
 test('business sale attestation is independent from document values',()=>{
  assert.match(migration,/CREATE TABLE public.commercial_quote_sale_confirmations/);
