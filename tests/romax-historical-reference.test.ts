@@ -95,3 +95,15 @@ test('lines of a finished quotation are antecedents too and carry their version'
   assert.equal(r.draft.items[0].source_reference?.type,'finished_quote_line');
   assert.equal(addFinishedReference(r.draft,{header:h,versionId:'q1',line:ls[0],confirmedAt:'x'}).added,false);
 });
+
+test('explicit reference searches preserve numeric components', () => {
+  const rows=[H({id:'a',reference:'RMX-2026-0209',title:'Estudio estructural'}),H({id:'b',reference:'RMX-2026-0212',title:'Estudio estructural'})];
+  const ctx={clientId:null,siteId:null,texts:[] as string[]};
+  for(const query of ['RMX-2026-0209','0209']){
+    const result=rankHistory(rows,{...ctx,query});
+    assert.deepEqual(result.map(r=>r.header.id),['a']);
+    assert.ok(result[0].reasons.includes('Coincide con su búsqueda'));
+  }
+  assert.deepEqual(rankHistory(rows,{...ctx,query:'9999'}),[]);
+  assert.deepEqual(rankHistory(rows,{...ctx,query:'estructural'}).map(r=>r.header.id),['a','b']);
+});

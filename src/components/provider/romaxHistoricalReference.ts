@@ -25,11 +25,15 @@ export function tokens(text:string):string[]{
 
 export function rankHistory(headers:Header[],ctx:Context,limit=12):Ranked[]{
  const want=new Set(ctx.texts.flatMap(tokens));
- const asked=tokens(ctx.query??'');
+ const rawQuery=ctx.query??'';
+ // Reference numbers matter in explicit search, but not for related-work scoring.
+ const asked=[...new Set([...tokens(rawQuery),...fold(rawQuery).split(/[^a-z0-9]+/).filter(w=>/^\d{3,}$/.test(w))])];
  const out:Ranked[]=[];
  for(const header of headers){
   const own=new Set(tokens([header.title,header.reference??'',header.clientName??'',header.siteName??''].join(' ')));
-  if(asked.length&&!asked.every(t=>own.has(t)||[...own].some(o=>o.includes(t)||t.includes(o))))continue;
+  const referenceNumbers=fold(header.reference??'').split(/[^a-z0-9]+/).filter(w=>/^\d{3,}$/.test(w));
+  const searchTerms=new Set([...own,...referenceNumbers]);
+  if(asked.length&&!asked.every(t=>searchTerms.has(t)||[...searchTerms].some(o=>o.includes(t)||t.includes(o))))continue;
   const reasons:string[]=[];let score=0;
   if(ctx.clientId&&header.clientId===ctx.clientId){score+=3;reasons.push('Mismo cliente');}
   if(ctx.siteId&&header.siteId===ctx.siteId){score+=2;reasons.push('Misma sede');}
