@@ -76,7 +76,11 @@ begin
   end if;
   select coalesce(max(d.revision), 0) into v_current from public.romax_quote_reference_decisions d
     where d.organization_id = p_org and d.quote_version_id = p_version;
-  if v_current <> p_expected then raise exception 'Reference revision conflict' using errcode = '40001'; end if;
+  if v_current <> p_expected then
+    raise sqlstate 'PGRST' using
+      message = '{"code":"40001","message":"Reference revision conflict","details":null,"hint":null}',
+      detail = '{"status":409,"headers":{}}';
+  end if;
   insert into public.romax_quote_reference_decisions(organization_id, quote_version_id, revision, decision, reason,
     actor_id, actor_name, request_id)
   values (p_org, p_version, v_current + 1, p_decision, v_reason, v_actor,
