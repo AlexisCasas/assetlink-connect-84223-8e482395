@@ -7,10 +7,10 @@ Actualizado el 2026-12-22. Sustituye la nota de preparación anterior. **Este do
 | Pieza | Estado |
 |---|---|
 | Migraciones de constancias, ruta de escaneo, solicitud de lectura, identidades, acceso del lector, compuerta de un documento y origen de partidas (`…romax_scan_receipts` a `…romax_document_origin`) | **Aplicadas**. Cloud les dio otro número de versión que el nombre del archivo: **no usar `supabase db push`** |
-| `20261225120000_romax_document_line_origin` (origen del texto) | **No aplicada** |
+| `20261225120000_romax_document_line_origin` (origen del texto) | **Aplicada** el 2026-12-22 (versión `20261222225420` en Cloud), sin respaldo previo por decisión del responsable. Verificados columna, función `v4`, permisos y datos intactos. `v4` todavía no se ejecutó en Cloud |
 | Interruptores de lectura encendidos | 0 |
 | Autorizaciones abiertas | 0 (hay 1 en el historial) |
-| Trabajos, ejecuciones y constancias previas | 3 trabajos terminados, 3 ejecuciones, 1 constancia; 4 partidas guardadas con origen documental |
+| Trabajos, ejecuciones y constancias previas | 3 trabajos terminados, 3 ejecuciones, 1 constancia; 4 partidas guardadas con origen documental; ningún texto con origen todavía |
 | Variables de producción del sitio `…EXTRACTION_REQUEST`, `…EXTRACTION_REVIEW`, `…DOCUMENT_ORIGIN`, `…DOCUMENT_LINE_ORIGIN` | **No definidas** (apagadas) |
 | Servidor de escaneo y lectura | No verificado desde el repositorio: confirmar dónde correrá antes de empezar |
 
@@ -20,7 +20,7 @@ Volver a comprobarlo antes de ensayar: puede haber cambiado.
 
 1. Orden escrita para este ensayo, quién lo opera y la ventana (máximo 72 h).
 2. Respaldo verificado (`ROMAX_PRUEBA_PRODUCCION_CONTROLADA.md`, etapa 0).
-3. Aplicar **solo** `supabase/migrations/20261225120000_romax_document_line_origin.sql`, revisada, por el método que apruebe la persona responsable. Comprobar: existe `romax_save_opportunity_analysis_v4` y la columna `document_sources`. Sin ella, no activar `VITE_ROMAX_DOCUMENT_LINE_ORIGIN_ENABLED`.
+3. Confirmar que sigue presente la migración `20261225120000` (función `romax_save_opportunity_analysis_v4` y columna `document_sources`). No volver a aplicarla.
 4. Un despliegue con estas variables en `true` (se leen al compilar): `VITE_ROMAX_EXTRACTION_REQUEST_ENABLED`, `VITE_ROMAX_EXTRACTION_REVIEW_ENABLED`, `VITE_ROMAX_DOCUMENT_ORIGIN_ENABLED`, `VITE_ROMAX_DOCUMENT_LINE_ORIGIN_ENABLED`.
 5. La pantalla de revisión solo aparece en la organización ROMAX, y pedir una lectura solo lo puede hacer su propietario. El ensayo se hace en esa organización, en una solicitud cuyo asunto diga **ENSAYO FICTICIO**.
 6. Servidor con los tres servicios (`workers/romax-extraction/deploy/`) en modo `controlled`: `ROMAX_ENVIRONMENT=controlled`, `ROMAX_CONTROLLED_PROJECT_REF`, `…_ORGANIZATION`, `…_ATTACHMENT`, `…_UNTIL_EPOCH` y un archivo de huellas con **una sola** huella. La marca del proyecto y las credenciales, según `ROMAX_ADJUNTOS_PROCESOS.md` y el documento de producción controlada. Nada de esto se escribe en el repositorio ni en el chat.
