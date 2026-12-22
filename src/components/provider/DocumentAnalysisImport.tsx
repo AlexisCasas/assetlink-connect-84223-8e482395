@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useRef,useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {Card,CardContent,CardDescription,CardHeader,CardTitle} from '@/components/ui/card';
 import {supabase} from '@/integrations/supabase/client';
@@ -21,23 +21,31 @@ async function loadReviewed(org:string,op:string,signal:AbortSignal):Promise<Rev
   if(!filename||!job.run_id||!['succeeded','partial'].includes(job.status))continue;
   for(let after=0,page=0;page<10;page++){
    const rows=await loadCandidates(org,op,job.run_id,after,signal);
-   result.push(...rows.filter(c=>c.decision==='accepted'||c.decision==='corrected').map(candidate=>({candidate,filename,attachment_id:job.attachment_id,run_id:job.run_id})));
+   // Rejected ones travel too: they never enter the draft, but one added earlier has to be reported.
+   result.push(...rows.filter(c=>c.decision!=='pending').map(candidate=>({candidate,filename,attachment_id:job.attachment_id,run_id:job.run_id})));
    if(rows.length<50)break;after=rows[rows.length-1].ordinal;
   }
  }
  return result;
 }
 
-export default function DocumentAnalysisImport({org,op,draft,disabled,onApply}:{org:string;op:string;draft:Draft;disabled:boolean;onApply:(draft:Draft)=>void}){
+export default function DocumentAnalysisImport({org,op,draft,disabled,itemOrigin,onApply}:{org:string;op:string;draft:Draft;disabled:boolean;itemOrigin:boolean;onApply:(draft:Draft)=>void}){
+ // What the person types while the proposals are loading must not be overwritten.
+ const current=useRef(draft);current.current=draft;
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[skipped,setSkipped]=useState<Skipped[]>([]);
  const add=async()=>{
   setBusy(true);setMessage('');setSkipped([]);
   try{
    const reviewed=await loadReviewed(org,op,new AbortController().signal);
-   const result=addReviewed(draft,reviewed);
-   if(result.added)onApply(result.draft);
+   const result=addReviewed(current.current,reviewed);
+   // Until its migration is applied the database refuses a document origin, so none is attached.
+   if(!itemOrigin)result.draft.items=result.draft.items.map(item=>current.current.items.some(old=>old.source_reference===item.source_reference)?item:{...item,source_reference:null});
+   if(result.added||result.noted)onApply(result.draft);
    setSkipped(result.skipped);
-   setMessage(!reviewed.length?'No hay propuestas aceptadas o corregidas.':result.added?result.added+' dato(s) agregados al borrador. Nada se guarda hasta pulsar «Guardar análisis», que crea una versión nueva.':'No había datos nuevos que agregar.');
+   const usable=reviewed.some(r=>r.candidate.decision!=='rejected');
+   setMessage(!usable?'No hay propuestas aceptadas o corregidas.'
+    :result.added||result.noted?[result.added&&result.added+' dato(s) agregados al borrador.',result.noted&&result.noted+' contradicción(es) anotadas en «Información faltante».','Nada se guarda hasta pulsar «Guardar análisis», que crea una versión nueva.'].filter(Boolean).join(' ')
+    :'No había datos nuevos que agregar.');
   }catch{setMessage('No se pudieron consultar las propuestas.');}
   finally{setBusy(false);}
  };

@@ -8,6 +8,9 @@ on:
       - 'tests/ui/**'
       - 'supabase/migrations/**'
       - 'supabase/rollback/20261224120000_romax_document_origin.sql'
+      - 'supabase/rollback/20261225120000_romax_document_line_origin.sql'
+      - 'tests/romax-attachment-review.test.ts'
+      - 'tests/romax-analysis-origin-save.test.ts'
       - 'scripts/qa/romax_attachment_health.sql'
       - '.github/workflows/romax-document-origin.yml'
   workflow_dispatch:
@@ -30,7 +33,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Reference rules and neighbouring rules
-        run: node --experimental-strip-types --test tests/romax-attachment-journey.test.ts tests/romax-historical-reference.test.ts tests/romax-document-analysis.test.ts tests/romax-analysis-origin-save.test.ts tests/romax-document-proposals.test.ts
+        run: node --experimental-strip-types --test tests/romax-attachment-journey.test.ts tests/romax-attachment-review.test.ts tests/romax-historical-reference.test.ts tests/romax-document-analysis.test.ts tests/romax-analysis-origin-save.test.ts tests/romax-document-proposals.test.ts
       - name: Reference panel and every existing screen
         run: |
           npm i --no-save vitest@3.2.4 jsdom@26.1.0 @testing-library/react@16.3.0 @testing-library/dom@10.4.0
@@ -39,12 +42,12 @@ jobs:
         run: |
           npx tsc --noEmit -p tsconfig.app.json >/tmp/tsc.log 2>&1 || true
           cat /tmp/tsc.log
-          if grep -E 'romaxDocumentAnalysis|DocumentAnalysisImport|romaxHistorical|historicalReferenceData|HistoricalReference|QuoteReferenceDecision|OpportunityAnalysisView|HistoricalQuoteReview' /tmp/tsc.log; then exit 1; fi
-          npx eslint src/components/provider/{romaxDocumentAnalysis.ts,DocumentAnalysisImport.tsx,romaxHistoricalReference.ts,romaxHistoricalRole.ts,historicalReferenceData.ts,HistoricalReferencePanel.tsx,QuoteReferenceDecision.tsx,OpportunityAnalysisView.tsx}
+          if grep -E 'romaxDocumentAnalysis|DocumentAnalysisImport|romaxHistorical|historicalReferenceData|HistoricalReference|QuoteReferenceDecision|OpportunityAnalysisView|HistoricalQuoteReview|OpportunityAnalysisHistory|DocumentSourceList|romaxAnalysisSave' /tmp/tsc.log; then exit 1; fi
+          npx eslint src/components/provider/{romaxDocumentAnalysis.ts,DocumentAnalysisImport.tsx,romaxHistoricalReference.ts,romaxHistoricalRole.ts,historicalReferenceData.ts,HistoricalReferencePanel.tsx,QuoteReferenceDecision.tsx,OpportunityAnalysisView.tsx,DocumentSourceList.tsx,romaxAnalysisSave.ts}
       - name: Production build, with the feature off and on
         run: |
           npm run build
-          VITE_ROMAX_HISTORY_REFERENCE_ENABLED=true VITE_ROMAX_DOCUMENT_ORIGIN_ENABLED=true npm run build
+          VITE_ROMAX_HISTORY_REFERENCE_ENABLED=true VITE_ROMAX_DOCUMENT_ORIGIN_ENABLED=true VITE_ROMAX_DOCUMENT_LINE_ORIGIN_ENABLED=true VITE_ROMAX_EXTRACTION_REVIEW_ENABLED=true npm run build
   database:
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -61,8 +64,18 @@ jobs:
         run: |
           test ! -f supabase/.temp/project-ref
           supabase start
+      - name: Text-line origin rolls back without losing anything, then applies again
+        run: |
+          count() { psql "$DB" -At -c "select (select count(*) from pg_proc where proname in ('romax_save_opportunity_analysis_v4','validate_romax_analysis_document_sources')) + (select count(*) from information_schema.columns where table_name='romax_opportunity_analyses' and column_name='document_sources')"; }
+          test "$(count)" = 3
+          test "$(psql "$DB" -At -c "select has_function_privilege('anon','public.romax_save_opportunity_analysis_v4(uuid,text,text,jsonb,jsonb,jsonb,jsonb,jsonb)','execute')")" = f
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/rollback/20261225120000_romax_document_line_origin.sql
+          test "$(count)" = 0
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/migrations/20261225120000_romax_document_line_origin.sql
+          test "$(count)" = 3
       - name: Rollback restores the previous save, then apply again
         run: |
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/rollback/20261225120000_romax_document_line_origin.sql
           has() { psql "$DB" -At -c "select position('document_proposal' in pg_get_functiondef('public.romax_save_opportunity_analysis_v3(uuid,text,text,jsonb,jsonb,jsonb,jsonb)'::regprocedure))>0"; }
           test "$(has)" = t
           test "$(psql "$DB" -At -c "select count(*) from pg_proc where proname='origin_is_reviewed'")" = 1
@@ -73,6 +86,7 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -f supabase/migrations/20261224120000_romax_document_origin.sql
           test "$(has)" = t
           test "$(psql "$DB" -At -c "select count(*) from pg_proc where proname='origin_is_reviewed'")" = 1
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/migrations/20261225120000_romax_document_line_origin.sql
       - name: Health check runs read-only and is quiet on an empty database
         run: |
           out=$(psql "$DB" -At -F '|' -v ON_ERROR_STOP=1 -f scripts/qa/romax_attachment_health.sql)

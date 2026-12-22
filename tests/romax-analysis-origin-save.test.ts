@@ -17,10 +17,10 @@ const reviewed=()=>addReviewed(empty,['Luminarias ficticias|12|und','Pintura fic
 /** What the database does: v2 has no column for an origin, v3 stores what it receives. */
 const server=(fn:string,items:Record<string,unknown>[])=>items.map(i=>({...i,source_reference:fn.endsWith('_v3')?(i.source_reference??null):null}));
 /** What the screen does when it opens the saved analysis again. */
-const reopen=(rows:Record<string,unknown>[],flags:OriginFlags)=>rows.map(r=>({...r,source_reference:ownOrigin(r.source_reference,flags)}));
+const reopen=(rows:Record<string,unknown>[])=>rows.map(r=>({...r,source_reference:ownOrigin(r.source_reference)}));
 const save=(draft:Draft,flags:OriginFlags)=>{
- const fn=saveFunction(flags);
- return {fn,rows:server(fn,draft.items.filter(i=>i.description).map(i=>itemPayload(i,flags)))};
+ const items=draft.items.filter(i=>i.description),carried={items,lineSources:draft.lineSources},fn=saveFunction(flags,carried);
+ return {fn,rows:server(fn,items.map(i=>itemPayload(i,sendsOrigin(flags,carried))))};
 };
 
 test('the Preview flags of the rehearsal (document origin only) keep the origin after saving and reopening',()=>{
@@ -28,7 +28,7 @@ test('the Preview flags of the rehearsal (document origin only) keep the origin 
  const {fn,rows}=save(reviewed(),flags);
  assert.equal(fn,'romax_save_opportunity_analysis_v3');
  assert.equal(rows.length,3);
- const again=reopen(rows,flags) as {source_reference:{type:string;filename:string;decision:string;location:{sheet:string}}|null}[];
+ const again=reopen(rows) as {source_reference:{type:string;filename:string;decision:string;location:{sheet:string}}|null}[];
  for(const r of again){
   assert.equal(r.source_reference?.type,'document_proposal');
   assert.equal(r.source_reference?.filename,'PRUEBA_FICTICIA_ROMAX.xlsx');
@@ -48,26 +48,36 @@ test('both flags on still keep document and historical origins',()=>{
  const flags={historyReference:true,documentOrigin:true};
  const historical={type:'historical_quote_line',reference:'COT-FICTICIA',title:'x'};
  const draft=reviewed();draft.items.push({item_type:'other',description:'Con referencia',quantity:'1',unit_code:'und',technical_specification:'',suggested_cost_item_id:'',source_reference:historical});
- const again=reopen(save(draft,flags).rows,flags) as {source_reference:{type:string}|null}[];
+ const again=reopen(save(draft,flags).rows) as {source_reference:{type:string}|null}[];
  assert.deepEqual(again.map(r=>r.source_reference?.type),['document_proposal','document_proposal','document_proposal','historical_quote_line']);
 });
 
-test('with both flags off nothing is sent and the old function is used',()=>{
+test('with every flag off and no stored origin, nothing is sent and the old function is used',()=>{
  const flags={historyReference:false,documentOrigin:false};
- const {fn,rows}=save(reviewed(),flags);
+ const plain:Draft={...empty,items:[{item_type:'other',description:'Escrita a mano',quantity:'1',unit_code:'und',technical_specification:'',suggested_cost_item_id:''}]};
+ const {fn,rows}=save(plain,flags);
  assert.equal(fn,'romax_save_opportunity_analysis_v2');
  assert.equal(sendsOrigin(flags),false);
  assert.ok(rows.every(r=>r.source_reference===null));
- assert.ok(itemPayload(reviewed().items[0],flags) && !('source_reference' in itemPayload(reviewed().items[0],flags)));
+ assert.ok(!('source_reference' in itemPayload(plain.items[0],false)));
 });
 
-test('an origin whose own feature is off is neither sent nor shown',()=>{
- const onlyHistory={historyReference:true,documentOrigin:false};
- assert.equal(itemPayload(reviewed().items[0],onlyHistory).source_reference,null);
- const onlyDocument={historyReference:false,documentOrigin:true};
- assert.equal(ownOrigin({type:'historical_quote_line'},onlyDocument),null);
- assert.equal(ownOrigin({type:'unknown'},{historyReference:true,documentOrigin:true}),null);
- assert.equal(ownOrigin(null,onlyDocument),null);
+test('an origin already saved is kept when its flag is off: saving again must not erase it',()=>{
+ // Production had history reference on and document origin off: the next save dropped every document origin.
+ for(const flags of [{historyReference:true,documentOrigin:false},{historyReference:false,documentOrigin:false}]){
+  const {fn,rows}=save(reviewed(),flags);
+  assert.equal(fn,'romax_save_opportunity_analysis_v3');
+  assert.ok((reopen(rows) as {source_reference:{type:string}|null}[]).every(r=>r.source_reference?.type==='document_proposal'));
+ }
+ assert.equal(ownOrigin({type:'unknown'}),null);
+ assert.equal(ownOrigin(null),null);
+});
+
+test('text origins need v4, by flag or because the version already carries them',()=>{
+ const off={historyReference:true,documentOrigin:true};
+ assert.equal(saveFunction({...off,lineOrigin:true}),'romax_save_opportunity_analysis_v4');
+ assert.equal(saveFunction(off,{lineSources:[{}]}),'romax_save_opportunity_analysis_v4');
+ assert.equal(saveFunction(off,{lineSources:[]}),'romax_save_opportunity_analysis_v3');
 });
 
 test('saving the same reviewed draft twice sends identical payloads (no new version for no change)',()=>{
@@ -89,7 +99,7 @@ test('re-adding the accepted proposals to a version saved WITHOUT origin gives e
  assert.deepEqual(r.draft.items.map(i=>[i.quantity,i.unit_code,i.technical_specification]),manual.items.map(i=>[i.quantity,i.unit_code,i.technical_specification]));
  assert.equal(addReviewed(r.draft,input).added,0);                    // repeating again adds nothing
  const flags={historyReference:false,documentOrigin:true};
- const again=reopen(save(r.draft,flags).rows,flags) as {source_reference:{type:string}|null}[];
+ const again=reopen(save(r.draft,flags).rows) as {source_reference:{type:string}|null}[];
  assert.ok(again.every(x=>x.source_reference?.type==='document_proposal'));
 });
 

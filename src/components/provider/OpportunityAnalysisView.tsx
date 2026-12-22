@@ -20,7 +20,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {parseUtpPilotWorkbook,stripXlsxCommentsForPilot,type UtpPilotExtraction} from './romaxUtpPilotXlsx';
-import { itemPayload, ownOrigin as ownOriginFor, saveFunction } from './romaxAnalysisSave';
+import { itemPayload, ownOrigin as knownOrigin, saveFunction, sendsOrigin } from './romaxAnalysisSave';
+import { liveSources, type LineSource } from './romaxDocumentAnalysis';
+import { DocumentSourceList } from './DocumentSourceList';
 
 type Props = { opportunityId?: string };
 type WorkspaceTab = 'technical' | 'economic' | 'history';
@@ -57,6 +59,7 @@ type Analysis = {
   missing_information: unknown;
   technical_considerations: unknown;
   risks: unknown;
+  document_sources?: LineSource[];
 };
 
 // Existing typed-adapter gap for ROMAX tables not present in generated types.
@@ -69,8 +72,10 @@ const visitResultsEnabled = import.meta.env.VITE_ROMAX_VISIT_RESULTS_ENABLED ===
 const historyReferenceEnabled = import.meta.env.VITE_ROMAX_HISTORY_REFERENCE_ENABLED === 'true';
 // DOC-ORIGIN-01: a document origin is only sent once its migration is applied (older v3 refuses unknown origins).
 const documentOriginEnabled = import.meta.env.VITE_ROMAX_DOCUMENT_ORIGIN_ENABLED === 'true';
-const originFlags = { historyReference: historyReferenceEnabled, documentOrigin: documentOriginEnabled };
-const ownOrigin = (value: unknown): Origin | null => ownOriginFor<Origin>(value, originFlags);
+// DOC-ORIGIN-02: same for the origin of text lines (scope, risks and the rest), with its own migration.
+const lineOriginEnabled = import.meta.env.VITE_ROMAX_DOCUMENT_LINE_ORIGIN_ENABLED === 'true';
+const originFlags = { historyReference: historyReferenceEnabled, documentOrigin: documentOriginEnabled, lineOrigin: lineOriginEnabled };
+const ownOrigin = (value: unknown): Origin | null => knownOrigin<Origin>(value);
 const emptyItem = (): AnalysisItem => ({
   item_type: 'material',
   description: '',
@@ -101,6 +106,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
   const [technicalConsiderations, setTechnicalConsiderations] = useState('');
   const [risks, setRisks] = useState('');
   const [items, setItems] = useState<AnalysisItem[]>([emptyItem()]);
+  const [lineSources, setLineSources] = useState<LineSource[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [historyReload, setHistoryReload] = useState(0);
@@ -134,6 +140,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
         setMissingInformation(toLines(analysis.missing_information).join('\n'));
         setTechnicalConsiderations(toLines(analysis.technical_considerations).join('\n'));
         setRisks(toLines(analysis.risks).join('\n'));
+        setLineSources(analysis.document_sources ?? []);
         const itemResult = await db.from('romax_opportunity_analysis_items').select('id,item_type,description,quantity,unit_code,technical_specification,suggested_cost_item_id,source_reference').eq('analysis_id', analysis.id).eq('organization_id', organizationId).order('created_at');
         if (itemResult.error) throw new Error(itemResult.error.message);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -156,6 +163,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
         setTechnicalConsiderations('');
         setRisks('');
         setItems([emptyItem()]);
+        setLineSources([]);
       }
     } catch (error) {
       toast({ title: 'No se pudo cargar el análisis', description: error instanceof Error ? error.message : 'Error inesperado.', variant: 'destructive' });
@@ -167,6 +175,11 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
   useEffect(() => { void loadData(); }, [loadData]);
 
   const validItems = useMemo(() => items.filter((item) => item.description.trim()), [items]);
+  // A line that was edited or removed stops claiming the document it came from.
+  const writtenSources = useMemo(
+    () => liveSources({ requestedService, scope, missingInformation, technicalConsiderations, risks, items: [], lineSources }),
+    [requestedService, scope, missingInformation, technicalConsiderations, risks, lineSources],
+  );
 
   const readPilotXlsx=async(file:File|undefined)=>{
     setPilotPreview(null);setPilotAcknowledged(false);setPilotError('');
@@ -210,14 +223,18 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
       // A single SECURITY INVOKER RPC saves the analysis and its items, then
       // supersedes the previous version in the same transaction. No partial
       // versions are possible when an item fails validation.
-      const { data, error } = await db.rpc(saveFunction(originFlags), {
+      const carried = { items: validItems, lineSources: writtenSources };
+      const withOrigin = sendsOrigin(originFlags, carried);
+      const fn = saveFunction(originFlags, carried);
+      const { data, error } = await db.rpc(fn, {
         p_opportunity_id: opportunityId,
         p_requested_service: requestedService.trim() || null,
         p_scope_of_work: scope.trim() || null,
         p_missing_information: missingInformation.split('\n').map((value) => value.trim()).filter(Boolean),
         p_technical_considerations: technicalConsiderations.split('\n').map((value) => value.trim()).filter(Boolean),
         p_risks: risks.split('\n').map((value) => value.trim()).filter(Boolean),
-        p_items: validItems.map((item) => itemPayload(item, originFlags)),
+        p_items: validItems.map((item) => itemPayload(item, withOrigin)),
+        ...(fn.endsWith('_v4') ? { p_document_sources: writtenSources } : {}),
       });
       if (error) throw new Error(error.message);
       const savedVersion = Array.isArray(data) ? data[0]?.version_number : null;
@@ -231,7 +248,10 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
       setHistoryReload((value) => value + 1);
       await loadData();
     } catch (error) {
-      toast({ title: 'No se pudo guardar el análisis', description: error instanceof Error ? error.message : 'Error inesperado.', variant: 'destructive' });
+      const message = error instanceof Error ? error.message : 'Error inesperado.';
+      toast({ title: 'No se pudo guardar el análisis', description: message.includes('Document origin not reviewed')
+        ? 'Algo del borrador viene de una propuesta que ya no está aceptada. Pulse «Agregar al borrador» para ver cuál, y quítelo o vuelva a revisarlo.'
+        : message, variant: 'destructive' });
     } finally {
       setSaving(false);
     }
@@ -290,7 +310,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
       <section id="romax-panel-technical" role="tabpanel" aria-labelledby="romax-tab-technical" hidden={workspaceTab!=='technical'} className="space-y-5">
       {pilotAllowed&&<Card><CardHeader><CardTitle className="text-base">Piloto UTP · extraer Excel local</CardTitle><CardDescription>La imagen de cuarentena no se descarga aquí. Selecciona el requerimiento original o la matriz preliminar UTP Lima Norte desde tu equipo. Lectura local sin antivirus previa, solo en este expediente. No se envía el archivo a un servidor ni se guarda automáticamente el análisis.</CardDescription></CardHeader><CardContent className="space-y-3"><Input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={pilotBusy||saving} onChange={event=>{void readPilotXlsx(event.target.files?.[0]);event.target.value='';}} />{pilotBusy&&<p role="status">Leyendo Excel…</p>}{pilotError&&<p role="alert" className="text-sm text-destructive">{pilotError}</p>}{pilotPreview&&<div className="space-y-2 rounded border p-3"><p className="font-medium">Propuesta de extracción · {pilotPreview.quantity} mallas · {pilotPreview.rooms.length} ubicaciones</p><ul className="list-disc pl-5 text-sm">{pilotPreview.rooms.map(room=><li key={room}>{room} — 1 malla provisional</li>)}</ul><p className="text-xs text-amber-800 dark:text-amber-300">La distribución de 1 malla por ubicación es una hipótesis. No hay dimensiones, especificaciones exactas ni precios. Se reemplazarán las partidas del borrador actual, sin guardar hasta tu confirmación posterior.</p><label className="flex gap-2 text-sm"><input type="checkbox" checked={pilotAcknowledged} onChange={e=>setPilotAcknowledged(e.target.checked)} />He contrastado las 7 ubicaciones y revisaré las cantidades antes de guardar.</label><Button type="button" disabled={!pilotAcknowledged||saving} onClick={applyPilotDraft}>Cargar 7 partidas en borrador</Button></div>}</CardContent></Card>}
       {visitResultsEnabled&&opportunityId&&<VisitResultsImport key={'visit:'+opportunityId} org={organizationId} op={opportunityId} disabled={loading||saving} draft={{requestedService,scope,missingInformation,technicalConsiderations,risks,items}} onApply={(draft)=>{setRequestedService(draft.requestedService);setScope(draft.scope);setMissingInformation(draft.missingInformation);setTechnicalConsiderations(draft.technicalConsiderations);setRisks(draft.risks);setItems(draft.items as AnalysisItem[]);}} />}
-      {import.meta.env.VITE_ROMAX_EXTRACTION_REVIEW_ENABLED==='true'&&opportunityId&&<DocumentAnalysisImport key={opportunityId} org={organizationId} op={opportunityId} disabled={loading||saving} draft={{requestedService,scope,missingInformation,technicalConsiderations,risks,items}} onApply={(draft)=>{setRequestedService(draft.requestedService);setScope(draft.scope);setMissingInformation(draft.missingInformation);setTechnicalConsiderations(draft.technicalConsiderations);setRisks(draft.risks);setItems(draft.items as AnalysisItem[]);}} />}
+      {import.meta.env.VITE_ROMAX_EXTRACTION_REVIEW_ENABLED==='true'&&opportunityId&&<DocumentAnalysisImport key={opportunityId} org={organizationId} op={opportunityId} disabled={loading||saving} itemOrigin={documentOriginEnabled} draft={{requestedService,scope,missingInformation,technicalConsiderations,risks,items,...(lineOriginEnabled?{lineSources}:{})}} onApply={(draft)=>{setRequestedService(draft.requestedService);setScope(draft.scope);setMissingInformation(draft.missingInformation);setTechnicalConsiderations(draft.technicalConsiderations);setRisks(draft.risks);setItems(draft.items as AnalysisItem[]);if(draft.lineSources)setLineSources(draft.lineSources);}} />}
       {historyReferenceEnabled&&opportunityId&&<HistoricalReferencePanel key={'ref:'+opportunityId} org={organizationId} clientId={opportunity?.commercial_client_id??null} siteId={opportunity?.commercial_site_id??null} disabled={loading||saving} draft={{requestedService,scope,missingInformation,technicalConsiderations,risks,items}} onApply={(draft)=>{setItems(draft.items as AnalysisItem[]);}} />}
       {import.meta.env.VITE_ROMAX_EXTRACTION_REVIEW_ENABLED==='true'&&opportunityId&&<DocumentDataImport key={'data:'+opportunityId} org={organizationId} op={opportunityId} disabled={loading||saving} draft={{requestedService,scope,missingInformation,technicalConsiderations,risks,items}} onApply={(draft)=>{setRequestedService(draft.requestedService);setScope(draft.scope);setMissingInformation(draft.missingInformation);setTechnicalConsiderations(draft.technicalConsiderations);setRisks(draft.risks);setItems(draft.items as AnalysisItem[]);}} />}
       <form className="space-y-5" onSubmit={saveAnalysis}>
@@ -337,6 +357,8 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
           <Card><CardHeader><CardTitle className="text-base">Consideraciones técnicas</CardTitle><CardDescription>Una línea por consideración.</CardDescription></CardHeader><CardContent><Textarea value={technicalConsiderations} onChange={(event) => setTechnicalConsiderations(event.target.value)} rows={7} placeholder="Ej. trabajo en altura\nEj. acceso restringido" /></CardContent></Card>
           <Card><CardHeader><CardTitle className="text-base">Riesgos</CardTitle><CardDescription>Una línea por riesgo detectado.</CardDescription></CardHeader><CardContent><Textarea value={risks} onChange={(event) => setRisks(event.target.value)} rows={7} placeholder="Ej. falta de medidas\nEj. interferencia con operación" /></CardContent></Card>
         </div>
+
+        <DocumentSourceList sources={writtenSources} />
 
         <div className="flex justify-end gap-2">
           <Badge variant="outline">R4-A · análisis manual</Badge>
