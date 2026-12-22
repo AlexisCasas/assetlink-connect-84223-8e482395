@@ -1,54 +1,105 @@
-# ROMAX · Adjuntos: preparación del primer ensayo con archivo ficticio (2026-12-22)
+# ROMAX · Adjuntos: ensayo controlado con archivos ficticios
 
-Solo repositorio. No se aplicó nada en Cloud, no se contrató nada, no se procesó ningún adjunto real, no se tocó Gmail, cron, piloto, datos ni tarifas. Esta rama agrupa lo de adjuntos del PR #229 (sin su trabajo de Excel, que es otro tema y choca con `mvp`) más lo del PR #237.
+Actualizado el 2026-12-22. Sustituye la nota de preparación anterior. **Este documento no autoriza nada**: cada paso que cambie Cloud, variables o servidores necesita la orden de la persona responsable. Solo archivos ficticios; ningún adjunto real ni dato de clientes.
 
-## 1. Reversiones: dónde están y si se probaron
-La nota anterior que decía «habría que escribirlas» era errónea: ya existían, pero solo en el PR #229 (abierto), no en `mvp`.
+## 1. Qué hay en Cloud (comprobado en solo lectura el 2026-12-22)
 
-| Reversión | Archivo | Probada |
-|---|---|---|
-| Las 6 migraciones de lectura (230000 → 180000, en orden inverso) | `supabase/rollback/20261218230000_…` hasta `20261218180000_…` | Sí, en CI sobre base local desechable: revierte, comprueba que no queda objeto, rol ni política, que las reglas de escaneo siguen vigentes mientras estén, que se **niegan** si hay constancias o revocaciones (salvo aceptación explícita) y que vuelven a aplicarse (`scripts/qa/romax_attachment_rollback.sh`, `romax-attachment-rollback.yml`) |
-| Compuerta de un documento (`20261221170000`) | `supabase/rollback/20261221170000_romax_document_authorization.sql` | Sí, igual; se niega a borrar el historial de autorizaciones |
-| Origen documental (`20261224120000`, PR #237) | `supabase/rollback/20261224120000_romax_document_origin.sql` | Sí, en CI (`romax-document-origin.yml`): revierte, comprueba y vuelve a aplicar |
-| Explicación y límites | `docs/ROMAX_ADJUNTOS_REVERSION.md` | — |
-
-Límite común: **ninguna se probó en Cloud ni en un proyecto de Supabase real**. El rol `postgres` de Cloud no es idéntico al local.
-
-## 2. Integración posible sin contratar (y qué se añadió)
 | Pieza | Estado |
 |---|---|
-| Pantalla → solicitud → revisión → borrador → origen → referencia histórica | existe; lógica de pantalla probada con datos ficticios y CI hasta el guardado |
-| Escáner, lectura, lanzador, despachador con reintentos limitados y alertas JSON | existe (#229); 25 pruebas |
-| Compuerta de un documento y modo `controlled` de los servicios | existe (#229); pgTAP de 25 comprobaciones y prueba de extremo a extremo con ClamAV real |
-| **Plantillas del servidor** (`workers/romax-extraction/deploy/`): 3 archivos de entorno de ejemplo, 3 unidades systemd, `host_setup.sh` | **nuevo**; sin secretos; `test_deploy_templates.py` comprueba que cada variable existe en el servicio, que las plantillas cargan en modo de pruebas, que rechazan producción, claves de administrador y variables controladas, y que cada unidad usa su usuario y sus grupos |
-| **Revisión de salud** `scripts/qa/romax_attachment_health.sql` | **nuevo**; solo lectura; 8 comprobaciones (cola atrasada, lecturas colgadas, fallos, infectados, firmas viejas, autorización vencida sin revocar, autorización abierta, interruptores abiertos); corre en CI y debe estar en silencio en una base vacía |
-| Alertas | los servicios emiten una línea JSON por evento (`job_blocked`, `job_parked`, `job_out_of_scope`, `queue_unavailable`) al registro del servicio (journald). **No hay canal que avise a una persona**: decidir cuál (correo, mensajería) es una decisión pendiente |
-| Prueba desde la pantalla hasta el análisis | CI: base, Auth, Storage, ClamAV y contenedores reales, hasta guardar el análisis con origen. **El navegador real contra un proyecto real no se ha probado** |
+| Migraciones de constancias, ruta de escaneo, solicitud de lectura, identidades, acceso del lector, compuerta de un documento y origen de partidas (`…romax_scan_receipts` a `…romax_document_origin`) | **Aplicadas**. Cloud les dio otro número de versión que el nombre del archivo: **no usar `supabase db push`** |
+| `20261225120000_romax_document_line_origin` (origen del texto) | **No aplicada** |
+| Interruptores de lectura encendidos | 0 |
+| Autorizaciones abiertas | 0 (hay 1 en el historial) |
+| Trabajos, ejecuciones y constancias previas | 3 trabajos terminados, 3 ejecuciones, 1 constancia; 4 partidas guardadas con origen documental |
+| Variables de producción del sitio `…EXTRACTION_REQUEST`, `…EXTRACTION_REVIEW`, `…DOCUMENT_ORIGIN`, `…DOCUMENT_LINE_ORIGIN` | **No definidas** (apagadas) |
+| Servidor de escaneo y lectura | No verificado desde el repositorio: confirmar dónde correrá antes de empezar |
 
-## 3. Dos modos de prueba: qué hace cada uno
-| | Proyecto Supabase separado (modo `test`) | Producción controlada (modo `controlled`, #229) |
-|---|---|---|
-| Dónde corre | otro proyecto, sin datos de clientes | el proyecto de producción |
-| Barrera | los servicios **se niegan** a arrancar si la configuración apunta a producción; la base debe llevar la marca de pruebas | producción solo con 5 datos a la vez: proyecto, organización, adjunto, ventana ≤ 72 h y **una** huella; la compuerta de la base exige una autorización de ese documento |
-| Aislamiento de datos | total: lo ficticio nunca toca datos reales | compartido: roles, migraciones y objetos nuevos viven junto a los reales; lo ficticio va en una organización de prueba |
-| Reversión | borrar el proyecto | scripts de la sección 1 (no probados en Cloud) más `stop_reading` |
-| Probado de verdad | modo `test` contra Supabase local en CI | pruebas de unidad y pgTAP; **el modo `controlled` contra producción no se ha probado de extremo a extremo** (por diseño no se puede en CI) |
-| Costo | un proyecto adicional (ver sección 4) | ninguno adicional, pero el riesgo recae en producción |
-| Qué falta verificar | que las migraciones se aplican sin cambios con el rol real de Supabase; Preview apuntando al proyecto de pruebas; servidor real | todo lo anterior, más: copia de seguridad verificada, revisión independiente de seguridad y que la barrera no se salte (paquete de revisión en `ROMAX_PRUEBA_PRODUCCION_CONTROLADA.md`) |
+Volver a comprobarlo antes de ensayar: puede haber cambiado.
 
-Conclusión técnica: el ensayo en proyecto separado ensaya las migraciones, los roles, los servicios y la pantalla **sin tocar la barrera de producción**. El modo controlado debería usarse solo después, para el documento real. No se levantó ni se cambió ninguna barrera.
+## 2. Requisitos previos
 
-## 4. Decisiones que necesito de ti (lista corta)
-1. **¿Ensayo en proyecto separado antes de producción?** Recomendado. Costo oficial (documentación de cómputo de Supabase): un proyecto adicional en Micro ≈ USD 0,01344 por hora (≈ USD 10 al mes); los USD 10 de crédito de los planes de pago ya cubren el primer proyecto, así que el segundo se cobra. Se puede borrar al terminar.
-2. **¿Dónde corre el servidor?** Con cifra oficial verificada hoy:
-   - Vercel Sandbox: CPU activa USD 0,128/h, memoria USD 0,0212/GB-h, creaciones USD 0,60 por millón. Falta comprobar que los contenedores lectores funcionen dentro.
-   - Hetzner: hay centro en Hillsboro (Oregón); IPv4 €0,50/mes sin IVA; **el precio de los servidores no se pudo confirmar** (la página lo muestra vacío y «no disponible» sin sesión). No usar una cifra hasta verlo en la consola.
-3. **Quién opera**: nombre de la persona que recibe las alertas, aplica parches y rota credenciales.
-4. **Canal de alertas**: correo o mensajería (hoy solo el registro).
-5. **Retención**: cuánto tiempo se guarda la copia del documento y quién la borra.
-6. **Descarga sin escanear**: hoy hay 3 adjuntos liberados sin antivirus; ¿se apaga?
-7. **Contenido hacia proveedores de IA**: hoy, no.
-8. **Revisor de seguridad** distinto de quien lo construyó.
+1. Orden escrita para este ensayo, quién lo opera y la ventana (máximo 72 h).
+2. Respaldo verificado (`ROMAX_PRUEBA_PRODUCCION_CONTROLADA.md`, etapa 0).
+3. Aplicar **solo** `supabase/migrations/20261225120000_romax_document_line_origin.sql`, revisada, por el método que apruebe la persona responsable. Comprobar: existe `romax_save_opportunity_analysis_v4` y la columna `document_sources`. Sin ella, no activar `VITE_ROMAX_DOCUMENT_LINE_ORIGIN_ENABLED`.
+4. Un despliegue con estas variables en `true` (se leen al compilar): `VITE_ROMAX_EXTRACTION_REQUEST_ENABLED`, `VITE_ROMAX_EXTRACTION_REVIEW_ENABLED`, `VITE_ROMAX_DOCUMENT_ORIGIN_ENABLED`, `VITE_ROMAX_DOCUMENT_LINE_ORIGIN_ENABLED`.
+5. La pantalla de revisión solo aparece en la organización ROMAX, y pedir una lectura solo lo puede hacer su propietario. El ensayo se hace en esa organización, en una solicitud cuyo asunto diga **ENSAYO FICTICIO**.
+6. Servidor con los tres servicios (`workers/romax-extraction/deploy/`) en modo `controlled`: `ROMAX_ENVIRONMENT=controlled`, `ROMAX_CONTROLLED_PROJECT_REF`, `…_ORGANIZATION`, `…_ATTACHMENT`, `…_UNTIL_EPOCH` y un archivo de huellas con **una sola** huella. La marca del proyecto y las credenciales, según `ROMAX_ADJUNTOS_PROCESOS.md` y el documento de producción controlada. Nada de esto se escribe en el repositorio ni en el chat.
 
-## 5. Paso inmediato para el primer ensayo
-Con tu decisión de los puntos 1–3: crear el proyecto de pruebas (tú o la persona responsable, con sus credenciales), aplicar allí las 6 migraciones, la compuerta (`20261221170000`) y `20261224120000` en ese orden, instalar el servidor con `deploy/` y recorrer en pantalla un archivo ficticio de cada formato más los casos negativos (EICAR, firmas vencidas, otro documento, otra organización, imagen sin OCR, `stop_reading`).
+## 3. Archivos ficticios
+
+```bash
+python3 scripts/qa/romax_rehearsal_files.py /tmp/romax-ensayo
+```
+
+Crea los dos archivos e imprime su huella SHA-256 (siempre la misma, porque los bytes no cambian). Envíe el archivo desde una cuenta propia de pruebas al buzón conectado; en la solicitud importada: **Detectar adjuntos → seleccionar → Guardar seleccionados**. Comprobar que la huella registrada del adjunto es la impresa.
+
+Cada archivo necesita **su propia autorización y configuración**. Empezar por el `.xlsx`; repetir con el `.txt` después de cerrar el primero.
+
+## 4. Abrir la ventana (propietario del proyecto, editor SQL)
+
+Antes: **Solicitar lectura** debe responder que no está permitido (interruptor apagado o documento no autorizado). Después:
+
+```sql
+INSERT INTO romax_extract_private.document_authorizations
+  (organization_id, attachment_id, source_hash, expires_at, reference, max_reads)
+VALUES ('<organización>', '<adjunto>', '<huella>', now() + interval '4 hours', 'ensayo ficticio', 1);
+INSERT INTO romax_extract_private.reading_switch VALUES ('<organización>', true)
+  ON CONFLICT (organization_id) DO UPDATE SET enabled = true;
+```
+
+## 5. Recorrido del `.xlsx`
+
+En la solicitud: **Solicitar lectura → Confirmar solicitud → Actualizar estados → Revisar**.
+
+| # | Acción | Resultado esperado (PASS) | FAIL si |
+|---|---|---|---|
+| 1 | Pedir la lectura con los servicios arriba | Constancia de escaneo limpia; estado **parcial** (hay una hoja oculta) | se lee sin constancia, o no dice que es parcial |
+| 2 | Mirar las propuestas | 4, todas pendientes: plancha 12 m2; anclaje sin cantidad ni unidad; pintura con «1,250» sin interpretar; plancha 15 m2. Nada de la hoja oculta. El 9999 puede verse en la evidencia, nunca como dato propuesto | aparece una cantidad o unidad que el archivo no trae, o un precio en una propuesta |
+| 3 | En el análisis, **Agregar al borrador** sin haber revisado | «No hay propuestas aceptadas o corregidas.» | entra algo |
+| 4 | Aceptar las dos planchas y el anclaje; en la pintura **Corregir** cantidad a `1250`. Marcar el reconocimiento de lectura parcial | Cada decisión queda en **Historial** con persona y hora | permite decidir sin el reconocimiento |
+| 5 | **Agregar al borrador** | 3 partidas (plancha 12 m2, anclaje vacío, pintura 1250 gal) y aviso de contradicción: 12 frente a 15; queda escrita en «Información faltante» | suma o reemplaza cantidades, o la contradicción no queda visible |
+| 6 | **Agregar al borrador** otra vez | Nada se duplica | aparece una partida repetida |
+| 7 | **Guardar análisis** | «Versión N creada como borrador»; cada partida muestra «Origen en el documento» y bajo el formulario se ve el origen del texto | se guarda sin origen |
+| 8 | Guardar sin cambiar nada | «Sin cambios» | crea otra versión |
+| 9 | Recargar la página y abrir la solicitud | Mismos datos y orígenes, también en el historial de versiones | se pierde un origen |
+| 10 | Cambiar el anclaje a **Rechazar** y pulsar **Agregar al borrador** | Avisa que «ahora está rechazada»; no borra nada solo | no avisa |
+| 11 | Editar cualquier campo y guardar | Se niega: algo viene de una propuesta que ya no está aceptada; el borrador no se pierde. Al quitar el anclaje, guarda | guarda con el origen rechazado |
+| 12 | Revisar «2. Cotización económica» | Las partidas no traen precio ni decisión de precio | aparece 9999 o cualquier precio |
+| 13 | Antes de cotizar, revisar «Información faltante» | La nota «Conflicto por resolver…» **se imprime en el PDF del cliente**: resolverla o reescribirla | — |
+| 14 | Generar PDF y Excel de una versión de cotización ficticia | Usan el análisis guardado de esa versión; mismo formato de siempre; la procedencia sigue en el análisis | toman texto sin guardar |
+
+## 6. Recorrido del `.txt`
+
+Tres propuestas: servicio solicitado, alcance y requisito técnico. Aceptar, **Agregar al borrador**, guardar y recargar. PASS: cada texto muestra su archivo y línea; si se edita una línea y se guarda, esa línea deja de mostrar origen (ya no es lo que decía el documento); los campos ya escritos no se reemplazan.
+
+## 7. Rechazos que deben probarse
+
+| Caso | PASS |
+|---|---|
+| Otro adjunto de la misma organización | la solicitud se rechaza; ningún trabajo nuevo |
+| Usuario que no es propietario | no puede pedir la lectura |
+| Imagen (`.png`) | «No elegible»; no hay botón de lectura |
+| Repetir la solicitud | no se crea un segundo trabajo |
+| `SELECT romax_extract_private.stop_reading('fin de prueba');` y volver a pedir | se rechaza |
+
+Los casos que no conviene provocar en producción (archivo de prueba antivirus, antivirus caído o colgado, bytes alterados, lector que excede memoria o tiempo, concurrencia, cruce entre dos organizaciones) se ejecutan en CI con base, Storage, ClamAV y contenedores reales: `scripts/qa/romax_attachment_joint_e2e.py` y `romax_attachment_services_e2e.py`. No se prueban aquí.
+
+## 8. Cerrar y detener (siempre, también si algo falla)
+
+1. `SELECT romax_extract_private.stop_reading('motivo');`
+2. Parar los servicios y revocar sus credenciales.
+3. Quitar las variables del sitio y volver a desplegar.
+4. Anotar resultados por número de paso, versiones guardadas, costo y registros. Los registros de prueba no se borran.
+
+**Resultado del ensayo:** PASS solo si todos los pasos de las secciones 5 a 7 pasan. Cualquier FAIL: cerrar, anotar y no pasar a un documento real.
+
+## 9. Deshacer (solo con orden expresa y copia previa)
+
+`20261225120000` se revierte con su archivo de `supabase/rollback/` (se niega si ya hay orígenes guardados) y **siempre antes** que `20261224120000`. El resto, según `ROMAX_ADJUNTOS_REVERSION.md`. Ninguna reversión se probó en Cloud.
+
+## 10. Límites conocidos
+
+- Sin OCR: imágenes y PDF escaneados no se leen.
+- Las propuestas de «Plazos y recursos» no tienen origen estructurado ni revisión auditada por propuesta.
+- El navegador real contra el proyecto real se prueba recién en este ensayo.
+- Las alertas de los servicios solo salen a su registro; ninguna persona recibe aviso.

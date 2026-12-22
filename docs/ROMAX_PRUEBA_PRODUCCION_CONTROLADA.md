@@ -1,5 +1,7 @@
 # ROMAX — primera lectura controlada en producción (diseño, plan y revisión)
 
+> **Actualización 2026-12-22:** la sección 3 describe el estado del 21. Las siete migraciones y la de origen de partidas ya figuran aplicadas en Cloud. El estado vigente y los pasos del ensayo están en `ROMAX_ADJUNTOS_ENSAYO_FICTICIO.md`.
+
 Fecha: 2026-12-21. **Solo repositorio.** No se aplicó ninguna migración en Cloud, no se contrató nada, no se procesó ningún documento real y no se tocaron Gmail, cron, piloto ni datos.
 
 ## 1. El control: un documento, una organización, una ventana

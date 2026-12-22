@@ -2,6 +2,12 @@
 -- Items already saved keep their source_reference; nothing else is touched. Apply after switching the document
 -- origin out of the application (an item carrying one would be refused by the restored v3).
 BEGIN;
+DO $guard$
+BEGIN
+  IF to_regprocedure('public.romax_save_opportunity_analysis_v4(uuid,text,text,jsonb,jsonb,jsonb,jsonb,jsonb)') IS NOT NULL THEN
+    RAISE EXCEPTION 'Roll back 20261225120000_romax_document_line_origin first';
+  END IF;
+END $guard$;
 CREATE OR REPLACE FUNCTION public.romax_save_opportunity_analysis_v3(
   p_opportunity_id uuid,
   p_requested_service text,

@@ -1,5 +1,7 @@
 # ROMAX · Lectura de adjuntos: estado real y camino al primer adjunto (2026-12-22)
 
+> **Actualización 2026-12-22:** el estado de Cloud cambió después de esta nota. Ver `ROMAX_ADJUNTOS_ENSAYO_FICTICIO.md`.
+
 Verificado en el repositorio (`productization/mvp` = `5d9f8b8`), en Supabase (`hplchnsseylngjopgbtl`, us-west-2, solo lectura) y en Vercel. Sustituye a las notas anteriores en lo que difieran (`ROMAX_ADJUNTOS_ESTADO.md` dice «no hay despachador»: ya existe).
 
 ## Qué está fusionado en `productization/mvp`
