@@ -16,11 +16,11 @@ SELECT public.romax_visit_decide('d2200000-0000-4000-8000-00000000000a','d230000
   'not_required',:'suggested2',:'rules',:'evidence2'::jsonb,'');
 -- A visit result for request 2 is refused: nobody decided it needs a visit.
 SELECT public.romax_visit_result_record('d2200000-0000-4000-8000-00000000000a','d2300000-0000-4000-8000-000000000002',0,'d2400000-0000-4000-8000-000000000003',
-  '2027-01-08','Técnico Sintético','Intento de resultados sin visita','','','[]') ->> 'outcome' AS refused_without_visit \gset
+  (current_date - 1),'Técnico Sintético','Intento de resultados sin visita','','','[]') ->> 'outcome' AS refused_without_visit \gset
 SELECT pg_temp.as_user('d2100000-0000-4000-8000-000000000004');
 -- Request 1: the technician's findings, typed by a person. The electrician's quantity was not measured.
 SELECT public.romax_visit_result_record('d2200000-0000-4000-8000-00000000000a','d2300000-0000-4000-8000-000000000001',0,'d2400000-0000-4000-8000-000000000004',
-  '2027-01-08','Técnico Sintético','Tablero general con cableado antiguo; recorrido de 40 m hasta el tablero secundario.',
+  (current_date - 1),'Técnico Sintético','Tablero general con cableado antiguo; recorrido de 40 m hasta el tablero secundario.',
   E'Acceso solo en la mañana\nTrabajo en altura',E'Plano unifilar del tablero',
   '[{"item_type":"material","description":"Cable sintético 10 mm","quantity":"40","unit_code":"M","note":"Medido en sitio"},
     {"item_type":"material","description":"Tubo sintético 1 pulgada","quantity":"2","unit_code":"M","note":null},
