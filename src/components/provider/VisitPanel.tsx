@@ -8,6 +8,10 @@ import { Textarea } from '@/components/ui/textarea';
 import { collectPages, dateLabel, type Opportunity } from './romaxRequestList';
 import { agreesWith, confirmValue, DECISIONS, decisionLabels, suggestionLabels, type VisitDecision, type VisitDecisionValue, type VisitSuggestion } from './romaxVisit';
 import { decideVisit, visitColumns } from './visitData';
+import VisitResultsPanel from './VisitResultsPanel';
+
+// VISIT-02 needs its own migration; off until it is applied.
+const resultsEnabled = import.meta.env.VITE_ROMAX_VISIT_RESULTS_ENABLED === 'true';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
@@ -92,6 +96,10 @@ export default function VisitPanel({ organizationId, opportunity: o, suggestion,
         </>}
       {message && <p role="status">{message}</p>}
     </section>
+
+    {resultsEnabled && (decision?.decision === 'required'
+      ? <VisitResultsPanel organizationId={organizationId} opportunityId={o.id} />
+      : decision !== undefined && <p className="text-sm text-muted-foreground">Los resultados de la visita se registran cuando una persona decide que la solicitud requiere visita. Si no la requiere, el análisis continúa con la información disponible.</p>)}
 
     {decision !== undefined && <section className="space-y-2">
       <h3 className="font-medium">Historial de decisiones</h3>
