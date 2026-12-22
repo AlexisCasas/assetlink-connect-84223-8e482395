@@ -1,0 +1,77 @@
+name: ROMAX HIST-REF-01 historical reference QA
+# Synthetic data and a disposable database only. No Cloud, no secrets, no deployment, no AI provider, no Gmail.
+on:
+  pull_request:
+    paths:
+      - 'src/components/provider/**'
+      - 'tests/romax-historical-reference.test.ts'
+      - 'tests/ui/**'
+      - 'supabase/migrations/**'
+      - 'supabase/rollback/20261223120000_romax_historical_reference.sql'
+      - 'supabase/tests/romax_historical_reference.test.sql'
+      - '.github/workflows/romax-history-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: romax-history-reference-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Reference rules and neighbouring rules
+        run: node --experimental-strip-types --test tests/romax-historical-reference.test.ts tests/romax-document-analysis.test.ts tests/romax-visit.test.ts
+      - name: Reference panel and every existing screen
+        run: |
+          npm i --no-save vitest@3.2.4 jsdom@26.1.0 @testing-library/react@16.3.0 @testing-library/dom@10.4.0
+          npx vitest run tests/ui
+      - name: Type check and lint of the files of this change
+        run: |
+          npx tsc --noEmit -p tsconfig.app.json >/tmp/tsc.log 2>&1 || true
+          cat /tmp/tsc.log
+          if grep -E 'romaxHistorical|historicalReferenceData|HistoricalReference|QuoteReferenceDecision|OpportunityAnalysisView|HistoricalQuoteReview' /tmp/tsc.log; then exit 1; fi
+          npx eslint src/components/provider/{romaxHistoricalReference.ts,romaxHistoricalRole.ts,historicalReferenceData.ts,HistoricalReferencePanel.tsx,QuoteReferenceDecision.tsx,OpportunityAnalysisView.tsx}
+      - name: Production build, with the feature off and on
+        run: |
+          npm run build
+          VITE_ROMAX_HISTORY_REFERENCE_ENABLED=true npm run build
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      DB: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: "2.79.0"
+      - name: Disposable database with every migration
+        run: |
+          test ! -f supabase/.temp/project-ref
+          supabase start
+      - name: Origins, decisions, permissions and isolation
+        run: supabase test db supabase/tests/romax_historical_reference.test.sql
+      - name: Rollback removes only the new objects, then apply again
+        run: |
+          BEFORE=$(psql "$DB" -At -c "select count(*) from public.romax_opportunity_analysis_items")
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/rollback/20261223120000_romax_historical_reference.sql
+          test "$(psql "$DB" -At -c "select to_regclass('public.romax_quote_reference_decisions') is null and to_regclass('public.romax_quote_reference_current') is null")" = t
+          test "$(psql "$DB" -At -c "select count(*) from pg_proc where proname in ('romax_quote_reference_decide','romax_save_opportunity_analysis_v3')")" = 0
+          test "$(psql "$DB" -At -c "select count(*) from pg_proc where proname='romax_save_opportunity_analysis_v2'")" = 1
+          test "$(psql "$DB" -At -c "select count(*) from public.romax_opportunity_analysis_items")" = "$BEFORE"
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/migrations/20261223120000_romax_historical_reference.sql
+          test "$(psql "$DB" -At -c "select count(*) from pg_proc where proname in ('romax_quote_reference_decide','romax_save_opportunity_analysis_v3')")" = 2
+      - if: always()
+        run: supabase stop --no-backup
