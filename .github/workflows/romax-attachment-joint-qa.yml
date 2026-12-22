@@ -2,7 +2,7 @@ name: ROMAX attachments joint QA
 # Database, Storage, ClamAV and reader containers together. Synthetic files, no secrets, no Cloud.
 on:
   pull_request:
-    branches: ["productization/mvp"]
+    branches: ["productization/mvp", "feature/romax-lectura-adjuntos"]
     paths:
       - "workers/romax-extraction/**"
       - "supabase/migrations/**"
@@ -112,7 +112,7 @@ jobs:
           done
       - name: Fail-closed unit tests of the two services
         working-directory: workers/romax-extraction
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_services
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_services test_deploy_templates
       - name: Separate Linux users and a read-only copy of the code
         run: |
           set -euo pipefail

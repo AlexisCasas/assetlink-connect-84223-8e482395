@@ -3,6 +3,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { supabase } from '@/integrations/supabase/client';
+import { DocumentSourceList } from './DocumentSourceList';
+import type { LineSource } from './romaxDocumentAnalysis';
+import { locationLabel, type Location } from './romaxExtraction';
 
 type Version = {
   id: string;
@@ -16,6 +19,7 @@ type Version = {
   missing_information: unknown;
   technical_considerations: unknown;
   risks: unknown;
+  document_sources?: LineSource[];
 };
 
 type HistoricalItem = {
@@ -27,6 +31,7 @@ type HistoricalItem = {
   unit_code: string | null;
   technical_specification: string | null;
   suggested_cost_item_id: string | null;
+  source_reference?: { type?: string; filename?: string; location?: Location } | null;
 };
 
 type Props = {
@@ -62,7 +67,7 @@ export const OpportunityAnalysisHistory = ({ organizationId, opportunityId, refr
     setLoading(true);
     setError(null);
     db.from('romax_opportunity_analyses')
-      .select('id,version_number,status,source_type,created_by,created_at,requested_service,scope_of_work,missing_information,technical_considerations,risks')
+      .select('*')
       .eq('organization_id', organizationId)
       .eq('opportunity_id', opportunityId)
       .order('version_number', { ascending: false })
@@ -94,7 +99,7 @@ export const OpportunityAnalysisHistory = ({ organizationId, opportunityId, refr
     setLoadingItems(true);
     setError(null);
     db.from('romax_opportunity_analysis_items')
-      .select('id,analysis_id,item_type,description,quantity,unit_code,technical_specification,suggested_cost_item_id')
+      .select('id,analysis_id,item_type,description,quantity,unit_code,technical_specification,suggested_cost_item_id,source_reference')
       .eq('organization_id', organizationId)
       .in('analysis_id', ids)
       .order('created_at')
@@ -128,12 +133,14 @@ export const OpportunityAnalysisHistory = ({ organizationId, opportunityId, refr
         <div>
           <p className="font-medium">Partidas ({rows.length})</p>
           <ul className="ml-4 list-disc">
-            {rows.map((item) => <li key={item.id}>{item.description} · {item.quantity ?? '—'} {item.unit_code ?? ''} ({item.item_type})</li>)}
+            {rows.map((item) => <li key={item.id}>{item.description} · {item.quantity ?? '—'} {item.unit_code ?? ''} ({item.item_type})
+              {item.source_reference?.type === 'document_proposal' && <span className="block text-xs text-muted-foreground">Origen: {item.source_reference.filename}{item.source_reference.location ? ' · ' + locationLabel(item.source_reference.location) : ''}</span>}</li>)}
           </ul>
         </div>
         <div><p className="font-medium">Información faltante</p><p className="whitespace-pre-wrap">{noteLines(version.missing_information).join('\n') || 'Ninguna'}</p></div>
         <div><p className="font-medium">Consideraciones</p><p className="whitespace-pre-wrap">{noteLines(version.technical_considerations).join('\n') || 'Ninguna'}</p></div>
         <div><p className="font-medium">Riesgos</p><p className="whitespace-pre-wrap">{noteLines(version.risks).join('\n') || 'Ninguno'}</p></div>
+        <DocumentSourceList sources={version.document_sources ?? []} />
       </div>
     );
   };

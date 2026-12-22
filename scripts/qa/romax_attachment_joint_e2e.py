@@ -17,6 +17,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -277,6 +278,175 @@ def must_refuse_claim(s, code):
 
 # --- cases ---------------------------------------------------------------------
 
+def review_to_analysis(a, b, saved):
+    """The person's side after the reading: review proposals, keep their origin in the analysis, no price anywhere."""
+    s, item = next((s, i) for s, i in saved if i["mime"] == XLSX)
+    other = next(i for _, i in saved if i["mime"] == TXT)
+    token = a["owner"]["token"]
+    scope = {"p_org": a["org"], "p_op": a["op"]}
+    status, jobs = rpc("romax_extract_read_jobs", dict(scope, p_offset=0, p_limit=50), ANON, token)
+    job = next(x for x in jobs if x["job_id"] == s.job)
+    run, generation, partial = job["run_id"], job["generation"], job["status"] == "partial"
+    status, found = rpc("romax_extract_read_candidates", dict(scope, p_run=run, p_after=0, p_limit=50), ANON, token)
+    assert status == 200 and len(found) >= 4, (status, found)
+    first, second, third, fourth = [c["ordinal"] for c in found[:4]]
+    assert all(c["decision"] == "pending" for c in found), "nothing is reviewed until a person does it"
+
+    def review(ordinal, decision, correction=None, reason=None):
+        status, body = rpc("romax_extract_review_human", dict(
+            scope, p_doc=item["doc"], p_generation=generation, p_run=run, p_candidate=ordinal, p_expected=0,
+            p_request=str(uuid.uuid4()), p_decision=decision, p_correction=correction, p_reason=reason,
+            p_partial_ack=partial), ANON, token)
+        assert status == 200, (status, body)
+
+    def origin(ordinal, doc=None, run_id=None):
+        return {"type": "document_proposal", "attachment_id": doc or item["doc"], "run_id": run_id or run,
+                "candidate": ordinal, "revision": 1, "decision": "accepted", "filename": "alcance-ficticio.xlsx",
+                "location": {"sheet": "Metrados", "sheet_index": 1, "cells": "A2:F2"}}
+
+    def save(who, op, items, tok=None):
+        return rpc("romax_save_opportunity_analysis_v3", {
+            "p_opportunity_id": op, "p_requested_service": "Servicio escrito a mano", "p_scope_of_work": "Alcance escrito a mano",
+            "p_missing_information": [], "p_technical_considerations": [], "p_risks": [], "p_items": items},
+            ANON, tok or who["owner"]["token"])
+
+    def row(description, ref=None, quantity=None, unit=None):
+        return {"item_type": "other", "description": description, "quantity": quantity, "unit_code": unit,
+                "technical_specification": None, "suggested_cost_item_id": None, "source_reference": ref}
+
+    written = row("Partida escrita a mano", None, 7, "und")
+    # Before any review no proposal can be used as an origin: pending proposals never pass.
+    status, body = save(a, a["op"], [written, row("Pendiente", origin(first))])
+    assert status == 400 and "Document origin not reviewed" in json.dumps(body), (status, body)
+    review(first, "accepted")
+    review(second, "corrected", {"description": "Descripcion corregida por una persona"}, "Correccion sintetica")
+    review(third, "rejected", None, "Rechazo sintetico")
+    # Rejected and pending proposals, or proposals of another file, another request or another company, are refused.
+    for label, ref in (("rejected", origin(third)), ("pending", origin(fourth)),
+                       ("another attachment", origin(first, doc=other["doc"])),
+                       ("invented run", origin(first, run_id=str(uuid.uuid4()))), ("invented candidate", origin(499))):
+        status, body = save(a, a["op"], [written, row(label, ref)])
+        assert status == 400 and "Document origin not reviewed" in json.dumps(body), (label, status, body)
+    status, body = save(b, b["op"], [row("Forged", origin(first))])
+    assert status >= 400, ("another company must not borrow this origin", status, body)
+    status, body = save(a, a["op"], [row("No owner", origin(first))], tok=person("outsider")["token"])
+    assert status >= 400, ("a stranger cannot save an analysis", status, body)
+    print("PASS origin: only proposals a person accepted or corrected can be an origin; no other file, request or company")
+
+    items = [written, row("Partida aceptada", origin(first), 12.5, "m2"), row("Partida corregida", dict(origin(second), decision="corrected"))]
+    status, body = save(a, a["op"], items)
+    assert status == 200 and body[0]["version_number"] == 1 and body[0]["created_new"], (status, body)
+    rows = psql("SELECT string_agg(description||'|'||coalesce(trim_scale(quantity)::text,'')||'|'||coalesce(unit_code,'')||'|'||"
+                "coalesce(source_reference->>'type','')||'|'||coalesce(source_reference->>'candidate',''),';' ORDER BY description) "
+                "FROM public.romax_opportunity_analysis_items WHERE organization_id=:'org';", org=a["org"])
+    assert rows == ("Partida aceptada|12.5|m2|document_proposal|%d;Partida corregida|||document_proposal|%d;"
+                    "Partida escrita a mano|7|und||") % (first, second), rows
+    status, body = save(a, a["op"], items)
+    assert status == 200 and body[0]["version_number"] == 1 and not body[0]["created_new"], ("the same save is a no-op", body)
+    # Reviewing again later never rewrites a saved analysis; a later rejection only blocks new saves with that origin.
+    assert int(psql("SELECT count(*) FROM public.romax_item_price_decisions WHERE organization_id=:'org';", org=a["org"])) == 0
+    assert int(psql("SELECT count(*) FROM public.romax_opportunity_quote_versions WHERE organization_id=:'org';", org=a["org"])) == 0
+    print("PASS analysis: written item intact, document origin kept with its proposal, no price decision, no quotation")
+
+    # Text lines (service, scope, risks...) keep their origin through v4, under the same rule as items.
+    def source(ordinal):
+        return dict(origin(ordinal), field="risks", line="Riesgo ficticio del documento")
+
+    def save_lines(who, op, sources, tok=None):
+        return rpc("romax_save_opportunity_analysis_v4", {
+            "p_opportunity_id": op, "p_requested_service": "Servicio escrito a mano", "p_scope_of_work": "Alcance escrito a mano",
+            "p_missing_information": [], "p_technical_considerations": [], "p_risks": ["Riesgo ficticio del documento"],
+            "p_items": items, "p_document_sources": sources}, ANON, tok or who["owner"]["token"])
+
+    for label, ordinal in (("rejected", third), ("pending", fourth), ("invented", 499)):
+        status, body = save_lines(a, a["op"], [source(ordinal)])
+        assert status == 400 and "Document origin not reviewed" in json.dumps(body), (label, status, body)
+    status, body = save_lines(b, a["op"], [source(first)])
+    assert status >= 400, ("another company cannot write into this analysis", status, body)
+
+    def versions():
+        return psql("SELECT count(*)||'/'||count(*) FILTER (WHERE document_sources<>'[]'::jsonb) "
+                    "FROM public.romax_opportunity_analyses WHERE organization_id=:'org';", org=a["org"])
+
+    assert versions() == "1/0", ("a refused save leaves nothing behind", versions())
+    answers = []
+    threads = [threading.Thread(target=lambda: answers.append(save_lines(a, a["op"], [source(first)]))) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(answers) == 4 and all(status == 200 for status, _ in answers), answers
+    assert {body[0]["version_number"] for _, body in answers} == {2}, answers
+    assert sum(body[0]["created_new"] for _, body in answers) == 1 and versions() == "2/1", (answers, versions())
+    status, raw = http("GET", "/rest/v1/romax_opportunity_analyses?select=id,document_sources&version_number=eq.2"
+                              "&organization_id=eq." + a["org"], ANON, token)
+    reopened = json.loads(raw)
+    assert status == 200 and reopened[0]["document_sources"] == [source(first)], (status, reopened)
+    forged = json.dumps({"document_sources": [source(third)]}).encode()
+    status, raw = http("PATCH", "/rest/v1/romax_opportunity_analyses?id=eq." + reopened[0]["id"], ANON, token, forged)
+    assert status >= 400, ("a direct write cannot forge an origin", status, raw)
+    erased = json.dumps({"document_sources": []}).encode()
+    status, raw = http("PATCH", "/rest/v1/romax_opportunity_analyses?id=eq." + reopened[0]["id"], ANON, token, erased)
+    assert status >= 400, ("a stored origin cannot be erased", status, raw)
+    status, raw = http("GET", "/rest/v1/romax_opportunity_analyses?select=id&organization_id=eq." + a["org"],
+                       ANON, b["owner"]["token"])
+    assert status == 200 and json.loads(raw) == [], ("another company sees nothing", status, raw)
+    print("PASS text origins: saved once under concurrency, reopened intact, refused when unreviewed, forged or foreign")
+
+
+def partial_unsupported_repeated(a, b):
+    """A partial reading, a file no reader accepts and a request sent twice."""
+    good = xlsx_fixtures.sheet([xlsx_fixtures.head(), xlsx_fixtures.row(
+        2, xlsx_fixtures.cell("B2", "Trabajo ficticio sin cantidad"))])
+    hidden = xlsx_fixtures.sheet([xlsx_fixtures.head(), xlsx_fixtures.row(
+        2, xlsx_fixtures.cell("B2", "Fila de hoja oculta"), xlsx_fixtures.cell("D2", "8", "n"))])
+    item = document(a, xlsx_fixtures.workbook([("Visible", good, "visible"), ("Oculta", hidden, "hidden")]), XLSX)
+    request = {"p_org": a["org"], "p_op": a["op"], "p_doc": item["doc"], "p_request": str(uuid.uuid4()),
+               "p_ack": True, "p_retry": False}
+    status, body = rpc("romax_extract_request_read", request, ANON, a["owner"]["token"])
+    again = rpc("romax_extract_request_read", request, ANON, a["owner"]["token"])
+    assert status == 200 and again[0] == 200 and again[1]["job_id"] == body["job_id"], (body, again)
+    s = Scope(a["org"], a["op"], item["doc"], body["job_id"])
+    outcome = route(s, item)
+    assert outcome["status"] == "partial" and outcome["stored"] is True and state(s).startswith("partial"), outcome
+    before = len(reads)
+    assert route(s, item)["stored"] is False and len(reads) == before, "a finished job is not read again"
+    scope = {"p_org": a["org"], "p_op": a["op"]}
+    status, jobs = rpc("romax_extract_read_jobs", dict(scope, p_offset=0, p_limit=50), ANON, a["owner"]["token"])
+    job = next(x for x in jobs if x["job_id"] == s.job)
+    status, found = rpc("romax_extract_read_candidates", dict(scope, p_run=job["run_id"], p_after=0, p_limit=50),
+                        ANON, a["owner"]["token"])
+    assert status == 200 and len(found) == 1 and "oculta" not in json.dumps(found), (status, found)
+    assert found[0]["proposal"].get("quantity") in (None, ""), ("a missing quantity is not invented", found)
+
+    def review(decision, ack, token, reason=None):
+        return rpc("romax_extract_review_human", dict(
+            scope, p_doc=item["doc"], p_generation=job["generation"], p_run=job["run_id"],
+            p_candidate=found[0]["ordinal"], p_expected=0, p_request=str(uuid.uuid4()), p_decision=decision,
+            p_correction=None, p_reason=reason, p_partial_ack=ack), ANON, token)
+
+    status, body = review("accepted", False, a["owner"]["token"])
+    assert status >= 400, ("a partial reading needs its warning acknowledged", body)
+    status, body = review("accepted", True, b["owner"]["token"])
+    assert status >= 400, ("another company cannot review", body)
+    answers = []
+    threads = [threading.Thread(target=lambda d=d: answers.append(review(d, True, a["owner"]["token"], "Motivo sintetico")))
+               for d in ("accepted", "rejected")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(status == 200 for status, _ in answers) == [False, True], ("one of two opposite reviews wins", answers)
+    print("PASS partial reading: visible rows only, missing data left empty, warning required, one review wins")
+
+    image = document(a, b"\x89PNG\r\n\x1a\nsynthetic", "image/png")
+    status, body = ask(image)
+    assert status >= 400, ("an image has no reader", status, body)
+    assert psql("SELECT count(*) FROM romax_extract_private.jobs WHERE attachment_id=:'doc';", doc=image["doc"]) == "0"
+    print("PASS unsupported file: refused before any job")
+    return s, item
+
+
 def clean_files(a):
     samples = [(text("limpio"), TXT), (text_fixtures.document(), DOCX),
                (pdf_fixtures.document(), PDF), (xlsx_fixtures.workbook(), XLSX)]
@@ -513,8 +683,12 @@ def main():
     for who in (a, b):
         owners[who["org"]] = who["owner"]["id"]
         psql("INSERT INTO romax_extract_private.reading_switch VALUES (:'org',true);", org=who["org"])
+        # These scenarios predate the one-document gate; the gate has its own tests.
+        psql("DELETE FROM romax_extract_private.document_gate;")
     try:
         saved = clean_files(a)
+        review_to_analysis(a, b, saved)
+        saved.append(partial_unsupported_repeated(a, b))
         virus(a)
         modified(a)
         receipt_rules(a)

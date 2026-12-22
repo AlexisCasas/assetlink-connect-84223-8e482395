@@ -6,6 +6,7 @@ import io
 import json
 import subprocess
 import tempfile
+import time
 import unittest
 import urllib.error
 import uuid
@@ -190,6 +191,124 @@ class ScannerRequests(unittest.TestCase):
         self.assertEqual(self.recorded, ["infected"])
 
 
+class ControlledRun(unittest.TestCase):
+    """Production is accepted only for one organization, one document, one hash and at most 72 hours."""
+    HOUR = 3600
+    ORG, DOC = str(uuid.uuid4()), str(uuid.uuid4())
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.listed = self.dir.name + "/allowed"
+        with open(self.listed, "w") as handle:
+            handle.write(hashlib.sha256(b"synthetic").hexdigest() + "\n")
+
+    def controlled(self, **changes):
+        base = {"ROMAX_ATTACHMENTS_ENABLED": "true", "ROMAX_ENVIRONMENT": "controlled",
+                "ROMAX_CONTROLLED_PROJECT_REF": PROD, "ROMAX_CONTROLLED_ORGANIZATION": self.ORG,
+                "ROMAX_CONTROLLED_ATTACHMENT": self.DOC,
+                "ROMAX_CONTROLLED_UNTIL_EPOCH": str(time.time() + 2 * self.HOUR),
+                "ROMAX_API_URL": "https://%s.supabase.co" % PROD, "ROMAX_API_ANON_KEY": "synthetic",
+                "ROMAX_WORKER_EMAIL": "work@example.test", "ROMAX_WORKER_PASSWORD": "synthetic",
+                "ROMAX_ALLOWED_HASHES_FILE": self.listed}
+        base.update(changes)
+        return {k: v for k, v in base.items() if v is not None}
+
+    def rejected(self, **changes):
+        with self.assertRaises(ConfigError) as caught:
+            service_config.load(self.controlled(**changes), "worker")
+        self.assertNotIn("synthetic", str(caught.exception))
+
+    def test_a_complete_controlled_environment_loads_with_its_limit(self):
+        settings = service_config.load(self.controlled(), "worker")
+        self.assertTrue(settings["limit"].allows(self.ORG, self.DOC))
+
+    def test_the_limit_is_one_organization_and_one_document_and_expires(self):
+        limit = service_config.load(self.controlled(), "worker")["limit"]
+        self.assertFalse(limit.allows(str(uuid.uuid4()), self.DOC))      # another organization
+        self.assertFalse(limit.allows(self.ORG, str(uuid.uuid4())))      # another document
+        self.assertFalse(limit.allows(self.DOC, self.ORG))               # swapped
+        limit.clock = lambda: limit.until + 1
+        self.assertFalse(limit.allows(self.ORG, self.DOC))               # window over
+
+    def test_every_setting_is_required(self):
+        for name in ("ROMAX_CONTROLLED_PROJECT_REF", "ROMAX_CONTROLLED_ORGANIZATION", "ROMAX_CONTROLLED_ATTACHMENT",
+                     "ROMAX_CONTROLLED_UNTIL_EPOCH", "ROMAX_ALLOWED_HASHES_FILE"):
+            with self.subTest(name=name):
+                self.rejected(**{name: None})
+
+    def test_bad_windows_projects_identifiers_and_lists_are_refused(self):
+        for changes in ({"ROMAX_CONTROLLED_UNTIL_EPOCH": str(time.time() - 10)},
+                        {"ROMAX_CONTROLLED_UNTIL_EPOCH": str(time.time() + 73 * self.HOUR)},
+                        {"ROMAX_CONTROLLED_UNTIL_EPOCH": "tomorrow"},
+                        {"ROMAX_CONTROLLED_PROJECT_REF": TEST, "ROMAX_API_URL": "https://%s.supabase.co" % TEST},
+                        {"ROMAX_CONTROLLED_ORGANIZATION": "*"},
+                        {"ROMAX_CONTROLLED_ATTACHMENT": "all"},
+                        {"ROMAX_API_URL": "https://%s.supabase.co" % TEST},
+                        {"ROMAX_API_ANON_KEY": jwt(PROD, "service_role")},
+                        {"ROMAX_API_ANON_KEY": "sb_secret_synthetic"}):
+            with self.subTest(changes=sorted(changes)):
+                self.rejected(**changes)
+
+    def test_exactly_one_file_hash(self):
+        for lines in ("", hashlib.sha256(b"a").hexdigest() + "\n" + hashlib.sha256(b"b").hexdigest() + "\n"):
+            with open(self.listed, "w") as handle:
+                handle.write(lines)
+            with self.subTest(lines=len(lines)):
+                self.rejected()
+
+    def test_the_test_mode_still_refuses_production_and_controlled_settings(self):
+        with self.assertRaises(ConfigError):
+            service_config.load(env(ROMAX_CONTROLLED_ORGANIZATION=self.ORG), "worker")
+        with self.assertRaises(ConfigError):
+            service_config.load(env(ROMAX_TEST_PROJECT_REF=PROD), "worker")
+
+    def test_the_reader_service_never_opens_a_job_outside_the_limit(self):
+        limit = service_config.Controlled(self.ORG, self.DOC, time.time() + self.HOUR)
+        opened, alerts = [], []
+        mine = {"org": self.ORG, "op": str(uuid.uuid4()), "doc": self.DOC, "job": str(uuid.uuid4())}
+        foreign = [dict(mine, job=str(uuid.uuid4()), org=str(uuid.uuid4())),
+                   dict(mine, job=str(uuid.uuid4()), doc=str(uuid.uuid4()))]
+
+        class Queue:
+            def pending(self, size):
+                return foreign + [mine]
+
+            def close_read(self, scope):
+                pass
+
+        class Issuer:
+            def source(self, scope):
+                opened.append(scope.job)
+                raise worker_service.Refused("scanner_unavailable")
+
+            def scanner_for(self, scope):
+                return lambda *a: None
+        dispatcher = worker_service.Dispatcher(Queue(), Issuer(), None, lambda *a: None, set, alert=alerts.append,
+                                               controlled=limit)
+        dispatcher.once()
+        dispatcher.once()
+        self.assertEqual(set(opened), {mine["job"]})
+        self.assertEqual(sorted(a["job"] for a in alerts if a["alert"] == "job_out_of_scope"),
+                         sorted(f["job"] for f in foreign))  # said once each, never opened
+        outcome = dispatcher.handle(worker_service.Scope(str(uuid.uuid4()), mine["op"], self.DOC, mine["job"]))
+        self.assertEqual(outcome["reason"], "out_of_scope")
+
+    def test_the_scanner_refuses_other_documents_before_touching_the_database(self):
+        called = []
+
+        class Database:
+            def call(self, *a):
+                called.append(a)
+        issuer = scanner_service.Issuer(Database(), lambda d, h: None, set, KEY,
+                                        controlled=service_config.Controlled(self.ORG, self.DOC, time.time() + 60))
+        header = {"op": "source", "org": str(uuid.uuid4()), "opportunity": str(uuid.uuid4()),
+                  "document": self.DOC, "job": str(uuid.uuid4())}
+        self.assertEqual(issuer.handle(header, b""), {"refused": "request"})
+        self.assertEqual(issuer.handle(dict(header, org=self.ORG, document=str(uuid.uuid4())), b""), {"refused": "request"})
+        self.assertEqual(called, [])
+
+
 class Dispatching(unittest.TestCase):
     def test_a_job_that_cannot_finish_waits_and_closes_its_file(self):
         now, closed = [0], []
@@ -214,6 +333,51 @@ class Dispatching(unittest.TestCase):
         now[0] = 1000
         self.assertEqual(len(dispatcher.once()), 1)
         self.assertEqual(closed, [item["job"]] * 2)
+
+    def _dispatcher(self, refusal, limit=3):
+        now, alerts = [0], []
+        item = {k: str(uuid.uuid4()) for k in ("org", "op", "doc", "job")}
+
+        class Queue:
+            def pending(self, size):
+                return [item]
+
+            def close_read(self, scope):
+                pass
+
+        class Issuer:
+            def source(self, scope):
+                raise worker_service.Refused(refusal)
+
+            def scanner_for(self, scope):
+                return lambda *a: None
+        dispatcher = worker_service.Dispatcher(Queue(), Issuer(), None, lambda *a: None, set,
+                                               clock=lambda: now[0], alert=alerts.append, limit=limit)
+        return dispatcher, now, alerts, item["job"]
+
+    def test_retries_are_limited_then_the_job_is_parked_with_one_alert(self):
+        dispatcher, now, alerts, job = self._dispatcher("scanner_unavailable")
+        for _ in range(6):
+            dispatcher.once()
+            now[0] += 100000
+        self.assertEqual(sum(1 for a in alerts if a["alert"] == "job_parked"), 1)
+        self.assertIn(job, dispatcher.parked)
+        self.assertEqual(dispatcher.waiting[job][0], 3)  # nothing was tried after parking
+
+    def test_a_busy_slot_is_not_a_failure(self):
+        dispatcher, now, alerts, job = self._dispatcher("busy")
+        for _ in range(10):
+            dispatcher.once()
+            now[0] += 10
+        self.assertEqual(dispatcher.parked, set())
+        self.assertEqual(alerts, [])
+
+    def test_alerts_carry_identifiers_only(self):
+        dispatcher, now, alerts, job = self._dispatcher("scanner_unavailable")
+        dispatcher.once()
+        text = str(alerts)
+        self.assertIn(job, text)
+        self.assertFalse({"name", "path", "filename", "content"} & {k for a in alerts for k in a})
 
 
 if __name__ == "__main__":

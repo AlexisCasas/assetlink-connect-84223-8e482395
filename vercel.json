@@ -26,7 +26,8 @@
       "feature/romax-adjuntos-sin-sql": false,
       "fix/romax-conflicto-40001": false,
       "fix/romax-40001-servidor": false,
-      "integration/romax-primera-cotizacion": false
+      "integration/romax-primera-cotizacion": false,
+      "feature/romax-adjuntos-recorrido-sintetico": false
     }
   },
   "headers": [

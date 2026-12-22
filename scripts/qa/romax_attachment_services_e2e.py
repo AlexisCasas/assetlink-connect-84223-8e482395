@@ -614,6 +614,135 @@ def permissions(processes):
     print("PASS operating system: the reader has no Docker or ClamAV; scanner and ClamAV are different users")
 
 
+# --- the one-document gate, with the real services -----------------------------
+
+def authorize(item, seconds=3600, digest=None, reads=3):
+    digest = digest or joint.hashlib.sha256(item["data"]).hexdigest()
+    psql("INSERT INTO romax_extract_private.document_authorizations(organization_id,attachment_id,source_hash,"
+         "expires_at,reference,max_reads) VALUES (:'org',:'doc',:'hash',now()+(:'secs'||' seconds')::interval,"
+         "'synthetic e2e',:'reads');", org=item["who"]["org"], doc=item["doc"], hash=digest, secs=str(seconds),
+         reads=str(reads))
+
+
+def revoke_all():
+    psql("UPDATE romax_extract_private.document_authorizations SET revoked_at=clock_timestamp(),"
+         "revoked_reason='synthetic e2e' WHERE revoked_at IS NULL;")
+
+
+def jobs_of(item):
+    return int(psql("SELECT count(*) FROM romax_extract_private.jobs WHERE attachment_id=:'doc';", doc=item["doc"]))
+
+
+def refused_request(item, **who):
+    status, body = joint.ask(item, **who)
+    assert status != 200 and jobs_of(item) == 0, (status, body)
+    return status
+
+
+def gated(a, b):
+    """The gate closed, a reading switch on, and real scanning and reading behind it."""
+    psql("INSERT INTO romax_extract_private.document_gate VALUES (true) ON CONFLICT DO NOTHING;")
+    revoke_all()
+    allowed, other, foreign = document(a, text("gate-permitido")), document(a, text("gate-otro")), document(b, text("gate-ajeno"))
+    for data in (allowed["data"], other["data"], foreign["data"]):
+        listed(data)
+
+    # 1. Nothing is read while no document is authorized, even with the organization's switch on.
+    for item in (allowed, other, foreign):
+        refused_request(item)
+    authorize(allowed)
+    # 2. Only the authorized document of the authorized organization.
+    refused_request(other)
+    refused_request(foreign)
+    refused_request(allowed, token=b["owner"]["token"])          # another organization's owner
+    assert joint.ask(allowed, token=a["owner"]["token"]) [0] == 200
+    scope = joint.Scope(a["org"], a["op"], allowed["doc"], psql(
+        "SELECT id FROM romax_extract_private.jobs WHERE attachment_id=:'doc';", doc=allowed["doc"]))
+    outcomes = work()
+    assert done(scope) and joint.receipts(allowed) == "clean", (job(scope), outcomes)
+    assert jobs_of(other) == 0 and jobs_of(foreign) == 0
+    print("PASS gate on: only the authorized document is scanned and read; another document, another organization"
+          " and another organization's owner are refused")
+    revoke_all()
+
+    # 3. The same bytes under a different hash are not the authorized file.
+    wrong = document(a, text("gate-hash-distinto"))
+    listed(wrong["data"])
+    authorize(wrong, digest=joint.hashlib.sha256(b"otros bytes").hexdigest())
+    refused_request(wrong)
+    revoke_all()
+    print("PASS gate on: an authorization names the file's bytes, not just its place")
+
+    # 4. An authorization that runs out between asking and reading stops the reading.
+    late = document(a, text("gate-vence"))
+    listed(late["data"])
+    authorize(late, seconds=6)
+    status, body = joint.ask(late)
+    assert status == 200, (status, body)
+    late_scope = joint.Scope(a["org"], a["op"], late["doc"], body["job_id"])
+    time.sleep(8)
+    work()
+    untouched(late, late_scope)
+    # the scanner may already have certified the bytes before the claim was refused; nothing was read or stored
+    assert joint.receipts(late) in ("", "clean")
+    revoke_all()
+    cancel(a, late_scope)
+    print("PASS gate on: an expired authorization stops a queued job before it is scanned or read")
+
+    # 5. A revoked authorization stops a queued job; the stop button also turns the switches off.
+    revoked = document(a, text("gate-revocado"))
+    listed(revoked["data"])
+    authorize(revoked)
+    status, body = joint.ask(revoked)
+    assert status == 200, (status, body)
+    revoked_scope = joint.Scope(a["org"], a["op"], revoked["doc"], body["job_id"])
+    stopped = psql("SELECT romax_extract_private.stop_reading('synthetic e2e')")
+    assert '"authorizations_revoked": 1' in stopped, stopped
+    assert psql("SELECT count(*) FROM romax_extract_private.reading_switch WHERE enabled;") == "0"
+    work()
+    untouched(revoked, revoked_scope)
+    for who in (a, b):                       # switch back on: the revocation alone must still hold
+        psql("INSERT INTO romax_extract_private.reading_switch VALUES (:'org',true) "
+             "ON CONFLICT (organization_id) DO UPDATE SET enabled=true;", org=who["org"])
+    work()
+    untouched(revoked, revoked_scope)
+    # the scanner may already have certified the bytes before the claim was refused; nothing was read or stored
+    assert joint.receipts(revoked) in ("", "clean")
+    cancel(a, revoked_scope)
+    print("PASS gate on: the stop button turns every switch off, and a revoked authorization alone still blocks")
+
+    # 6. The antivirus failing or finding a virus, with the gate open for that one document.
+    quiet = document(a, text("gate-antivirus"))
+    listed(quiet["data"])
+    authorize(quiet)
+    status, body = joint.ask(quiet)
+    assert status == 200, (status, body)
+    quiet_scope = joint.Scope(a["org"], a["op"], quiet["doc"], body["job_id"])
+    with open(os.environ["ROMAX_CLAMD_PIDFILE"]) as handle:
+        clamd = int(handle.read())
+    os.kill(clamd, signal.SIGSTOP)
+    try:
+        assert work()[0]["reason"] == "scanner_unavailable"
+        untouched(quiet, quiet_scope)
+        assert joint.receipts(quiet) == ""
+    finally:
+        os.kill(clamd, signal.SIGCONT)
+    work()
+    assert done(quiet_scope)
+    revoke_all()
+    # A file the antivirus already condemned (earlier in this run, by the real scanner) stays refused
+    # even with an authorization for it.
+    virus = document(a, EICAR)
+    listed(EICAR)
+    authorize(virus)
+    refused_request(virus)
+    assert joint.receipts(virus) == "" and psql(
+        "SELECT count(*) FROM romax_scan_private.receipts WHERE source_hash=:'hash' AND verdict='infected';",
+        hash=virus["hash"]) != "0"
+    revoke_all()
+    print("PASS gate on: antivirus down means nothing certified or read (recovers); a condemned file stays blocked despite an authorization")
+
+
 def main():
     open(LISTED, "w").close()
     os.chmod(LISTED, 0o644)
@@ -640,6 +769,8 @@ def main():
     off = company("off", a["owner"])
     for who in (a, b):
         psql("INSERT INTO romax_extract_private.reading_switch VALUES (:'org',true);", org=who["org"])
+        # These scenarios predate the one-document gate; the gate has its own tests.
+        psql("DELETE FROM romax_extract_private.document_gate;")
     ordinary = {"email": "ordinary-%s@example.test" % secrets.token_hex(6), "password": secrets.token_hex(24)}
     status, raw = joint.http("POST", "/auth/v1/admin/users", SERVICE,
                              body=json.dumps(dict(ordinary, email_confirm=True)).encode())
@@ -661,6 +792,7 @@ def main():
         permissions((scanner, box))
         forged_receipts(a)
         api_retry()
+        gated(a, b)
     finally:
         stop(scanner)
         stop(box)

@@ -53,7 +53,7 @@ def _claims(token):
         return {}
 
 
-def _no_production(env):
+def _no_production(env, allowed_ref=None):
     for name, value in env.items():
         if not name.startswith("ROMAX_"):
             continue
@@ -61,20 +61,63 @@ def _no_production(env):
         ref = claims.get("ref", "")
         if claims.get("role") == "service_role" or value.startswith("sb_secret_"):
             raise ConfigError("an administrator key is not accepted: " + name)
-        if any(p in value.lower() or p == ref for p in PRODUCTION_REFS):
+        if any((p in value.lower() or p == ref) and p != allowed_ref for p in PRODUCTION_REFS):
             raise ConfigError("production reference in " + name)
+
+
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\Z")
+MAX_WINDOW = 72 * 3600
+
+
+class Controlled:
+    """The one document a controlled run may touch. Anything else is refused, whatever the queue holds."""
+
+    def __init__(self, org, document, until, clock=time.time):
+        self.org, self.document, self.until, self.clock = org, document, until, clock
+
+    def allows(self, org, document):
+        return org == self.org and document == self.document and self.clock() < self.until
+
+
+def controlled_limit(env, clock=time.time):
+    """Production is accepted only as a deliberate, narrow exception: one organization, one document,
+    a window of at most 72 hours, and exactly one file hash on the list. All five settings or none."""
+    org, document = required(env, "ROMAX_CONTROLLED_ORGANIZATION"), required(env, "ROMAX_CONTROLLED_ATTACHMENT")
+    if not UUID.fullmatch(org) or not UUID.fullmatch(document):
+        raise ConfigError("the controlled organization and document must be identifiers")
+    try:
+        until = float(required(env, "ROMAX_CONTROLLED_UNTIL_EPOCH"))
+    except ValueError:
+        raise ConfigError("the controlled window must be a Unix time") from None
+    now = clock()
+    if not now < until <= now + MAX_WINDOW:
+        raise ConfigError("the controlled window must end within 72 hours from now")
+    if len(allowed_hashes(required(env, "ROMAX_ALLOWED_HASHES_FILE"))) != 1:
+        raise ConfigError("a controlled run lists exactly one file hash")
+    return Controlled(org, document, until, clock)
 
 
 def load(env, role):
     """Settings common to both services, already checked against the guard."""
     if env.get("ROMAX_ATTACHMENTS_ENABLED") != "true":
         raise ConfigError("disabled: ROMAX_ATTACHMENTS_ENABLED is not true")
-    _no_production(env)
-    if env.get("ROMAX_ENVIRONMENT") != "test":
-        raise ConfigError("only a test environment is supported")
-    ref = required(env, "ROMAX_TEST_PROJECT_REF")
+    mode = env.get("ROMAX_ENVIRONMENT")
+    if mode not in ("test", "controlled"):
+        raise ConfigError("only a test or a controlled environment is supported")
+    limit = None
+    if mode == "controlled":
+        limit = controlled_limit(env)
+        ref = required(env, "ROMAX_CONTROLLED_PROJECT_REF")
+        if ref not in PRODUCTION_REFS:
+            raise ConfigError("a controlled run targets the production project only")
+        _no_production(env, allowed_ref=ref)
+    else:
+        if any(name.startswith("ROMAX_CONTROLLED_") for name in env):
+            raise ConfigError("controlled settings are not accepted in a test environment")
+        _no_production(env)
+        ref = required(env, "ROMAX_TEST_PROJECT_REF")
     if ref != "local" and not REF.fullmatch(ref):
-        raise ConfigError("invalid test project reference")
+        raise ConfigError("invalid project reference")
     if any(name.startswith("ROMAX_") and "_DB_" in name for name in env):
         raise ConfigError("no database connection is used; remove the database settings")
     if env.get("ROMAX_STORAGE_KEY"):
@@ -87,7 +130,7 @@ def load(env, role):
     prefix = "ROMAX_%s_" % role.upper()
     return {"ref": ref, "role": role, "url": url, "public": public,
             "email": required(env, prefix + "EMAIL"), "password": required(env, prefix + "PASSWORD"),
-            "allowed_hashes_file": required(env, "ROMAX_ALLOWED_HASHES_FILE")}
+            "allowed_hashes_file": required(env, "ROMAX_ALLOWED_HASHES_FILE"), "limit": limit}
 
 
 def api_settings(env, ref):

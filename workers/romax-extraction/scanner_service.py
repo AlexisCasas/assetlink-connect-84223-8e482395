@@ -65,8 +65,9 @@ def signature(key, receipt):
 
 
 class Issuer:
-    def __init__(self, database, scan, allowed, key):
+    def __init__(self, database, scan, allowed, key, controlled=None):
         self.database, self.scan, self.allowed, self.key = database, scan, allowed, key
+        self.controlled = controlled
 
     def _record(self, scope, source, verdict, details):
         receipt = {
@@ -81,6 +82,8 @@ class Issuer:
             op = header["op"]
             scope = Scope(header["org"], header["opportunity"], header["document"], header["job"])
             if op not in ("source", "scan"):
+                return {"refused": "request"}
+            if self.controlled is not None and not self.controlled.allows(scope.org, scope.document):
                 return {"refused": "request"}
             source = self.database.call("romax_svc_source",
                                         {"p_org": scope.org, "p_op": scope.opportunity, "p_job": scope.job})
@@ -156,7 +159,7 @@ def build(env):
         return clamav_scan(data, digest, socket_path=clamd, service_uid=clamd_uid, service_gid=clamd_gid)
 
     return Issuer(database, scan, lambda: service_config.allowed_hashes(listed),
-                  key), path, worker_uid
+                  key, controlled=settings["limit"]), path, worker_uid
 
 
 def main():
