@@ -2,7 +2,7 @@ name: ROMAX attachments joint QA
 # Database, Storage, ClamAV and reader containers together. Synthetic files, no secrets, no Cloud.
 on:
   pull_request:
-    branches: ["productization/mvp"]
+    branches: ["productization/mvp", "feature/romax-lectura-adjuntos"]
     paths:
       - "workers/romax-extraction/**"
       - "supabase/migrations/**"
