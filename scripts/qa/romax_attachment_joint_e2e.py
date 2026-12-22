@@ -277,6 +277,77 @@ def must_refuse_claim(s, code):
 
 # --- cases ---------------------------------------------------------------------
 
+def review_to_analysis(a, b, saved):
+    """The person's side after the reading: review proposals, keep their origin in the analysis, no price anywhere."""
+    s, item = next((s, i) for s, i in saved if i["mime"] == XLSX)
+    other = next(i for _, i in saved if i["mime"] == TXT)
+    token = a["owner"]["token"]
+    scope = {"p_org": a["org"], "p_op": a["op"]}
+    status, jobs = rpc("romax_extract_read_jobs", dict(scope, p_offset=0, p_limit=50), ANON, token)
+    job = next(x for x in jobs if x["job_id"] == s.job)
+    run, generation, partial = job["run_id"], job["generation"], job["status"] == "partial"
+    status, found = rpc("romax_extract_read_candidates", dict(scope, p_run=run, p_after=0, p_limit=50), ANON, token)
+    assert status == 200 and len(found) >= 4, (status, found)
+    first, second, third, fourth = [c["ordinal"] for c in found[:4]]
+    assert all(c["decision"] == "pending" for c in found), "nothing is reviewed until a person does it"
+
+    def review(ordinal, decision, correction=None, reason=None):
+        status, body = rpc("romax_extract_review_human", dict(
+            scope, p_doc=item["doc"], p_generation=generation, p_run=run, p_candidate=ordinal, p_expected=0,
+            p_request=str(uuid.uuid4()), p_decision=decision, p_correction=correction, p_reason=reason,
+            p_partial_ack=partial), ANON, token)
+        assert status == 200, (status, body)
+
+    def origin(ordinal, doc=None, run_id=None):
+        return {"type": "document_proposal", "attachment_id": doc or item["doc"], "run_id": run_id or run,
+                "candidate": ordinal, "revision": 1, "decision": "accepted", "filename": "alcance-ficticio.xlsx",
+                "location": {"sheet": "Metrados", "sheet_index": 1, "cells": "A2:F2"}}
+
+    def save(who, op, items, tok=None):
+        return rpc("romax_save_opportunity_analysis_v3", {
+            "p_opportunity_id": op, "p_requested_service": "Servicio escrito a mano", "p_scope_of_work": "Alcance escrito a mano",
+            "p_missing_information": [], "p_technical_considerations": [], "p_risks": [], "p_items": items},
+            ANON, tok or who["owner"]["token"])
+
+    def row(description, ref=None, quantity=None, unit=None):
+        return {"item_type": "other", "description": description, "quantity": quantity, "unit_code": unit,
+                "technical_specification": None, "suggested_cost_item_id": None, "source_reference": ref}
+
+    written = row("Partida escrita a mano", None, 7, "und")
+    # Before any review no proposal can be used as an origin: pending proposals never pass.
+    status, body = save(a, a["op"], [written, row("Pendiente", origin(first))])
+    assert status == 400 and "Document origin not reviewed" in json.dumps(body), (status, body)
+    review(first, "accepted")
+    review(second, "corrected", {"description": "Descripcion corregida por una persona"}, "Correccion sintetica")
+    review(third, "rejected", None, "Rechazo sintetico")
+    # Rejected and pending proposals, or proposals of another file, another request or another company, are refused.
+    for label, ref in (("rejected", origin(third)), ("pending", origin(fourth)),
+                       ("another attachment", origin(first, doc=other["doc"])),
+                       ("invented run", origin(first, run_id=str(uuid.uuid4()))), ("invented candidate", origin(499))):
+        status, body = save(a, a["op"], [written, row(label, ref)])
+        assert status == 400 and "Document origin not reviewed" in json.dumps(body), (label, status, body)
+    status, body = save(b, b["op"], [row("Forged", origin(first))])
+    assert status >= 400, ("another company must not borrow this origin", status, body)
+    status, body = save(a, a["op"], [row("No owner", origin(first))], tok=person("outsider")["token"])
+    assert status >= 400, ("a stranger cannot save an analysis", status, body)
+    print("PASS origin: only proposals a person accepted or corrected can be an origin; no other file, request or company")
+
+    items = [written, row("Partida aceptada", origin(first), 12.5, "m2"), row("Partida corregida", dict(origin(second), decision="corrected"))]
+    status, body = save(a, a["op"], items)
+    assert status == 200 and body[0]["version_number"] == 1 and body[0]["created_new"], (status, body)
+    rows = psql("SELECT string_agg(description||'|'||coalesce(trim_scale(quantity)::text,'')||'|'||coalesce(unit_code,'')||'|'||"
+                "coalesce(source_reference->>'type','')||'|'||coalesce(source_reference->>'candidate',''),';' ORDER BY description) "
+                "FROM public.romax_opportunity_analysis_items WHERE organization_id=:'org';", org=a["org"])
+    assert rows == ("Partida aceptada|12.5|m2|document_proposal|%d;Partida corregida|||document_proposal|%d;"
+                    "Partida escrita a mano|7|und||") % (first, second), rows
+    status, body = save(a, a["op"], items)
+    assert status == 200 and body[0]["version_number"] == 1 and not body[0]["created_new"], ("the same save is a no-op", body)
+    # Reviewing again later never rewrites a saved analysis; a later rejection only blocks new saves with that origin.
+    assert int(psql("SELECT count(*) FROM public.romax_item_price_decisions WHERE organization_id=:'org';", org=a["org"])) == 0
+    assert int(psql("SELECT count(*) FROM public.romax_opportunity_quote_versions WHERE organization_id=:'org';", org=a["org"])) == 0
+    print("PASS analysis: written item intact, document origin kept with its proposal, no price decision, no quotation")
+
+
 def clean_files(a):
     samples = [(text("limpio"), TXT), (text_fixtures.document(), DOCX),
                (pdf_fixtures.document(), PDF), (xlsx_fixtures.workbook(), XLSX)]
@@ -515,6 +586,7 @@ def main():
         psql("INSERT INTO romax_extract_private.reading_switch VALUES (:'org',true);", org=who["org"])
     try:
         saved = clean_files(a)
+        review_to_analysis(a, b, saved)
         virus(a)
         modified(a)
         receipt_rules(a)

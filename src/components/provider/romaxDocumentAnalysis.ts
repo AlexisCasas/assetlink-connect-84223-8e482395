@@ -2,9 +2,11 @@
 // Append only: existing values are never replaced and no price is ever set.
 import type {Candidate} from './romaxExtraction.ts';
 
-export type DraftItem={id?:string;item_type:string;description:string;quantity:string;unit_code:string;technical_specification:string;suggested_cost_item_id:string};
+export type DraftItem={id?:string;item_type:string;description:string;quantity:string;unit_code:string;technical_specification:string;suggested_cost_item_id:string;source_reference?:unknown};
 export type Draft={requestedService:string;scope:string;missingInformation:string;technicalConsiderations:string;risks:string;items:DraftItem[]};
-export type Reviewed={candidate:Candidate;filename:string};
+/** Where in a document an item came from. Ids point at the reviewed proposal; nothing here is a price or a quantity. */
+export type DocumentOrigin={type:'document_proposal';attachment_id:string;run_id:string;candidate:number;revision:number;decision:'accepted'|'corrected';filename:string;location:Candidate['location']};
+export type Reviewed={candidate:Candidate;filename:string;attachment_id?:string;run_id?:string};
 export type Skipped={description:string;reason:string};
 export const maxItems=100;
 
@@ -18,7 +20,7 @@ const targets:Record<string,[keyof Omit<Draft,'items'|'requestedService'>,string
 export function addReviewed(draft:Draft,reviewed:Reviewed[]):{draft:Draft;added:number;skipped:Skipped[]}{
  const next:Draft={...draft,items:draft.items.filter(i=>i.description.trim()).map(i=>({...i}))};
  const skipped:Skipped[]=[];let added=0;
- for(const {candidate,filename} of reviewed){
+ for(const {candidate,filename,attachment_id,run_id} of reviewed){
   // Pending and rejected proposals never pass.
   if(candidate.decision!=='accepted'&&candidate.decision!=='corrected')continue;
   const value=candidate.decision==='corrected'?candidate.correction:candidate.proposal;
@@ -46,7 +48,8 @@ export function addReviewed(draft:Draft,reviewed:Reviewed[]):{draft:Draft;added:
   if(next.items.length>=maxItems){skip('El análisis admite como máximo '+maxItems+' partidas.');continue;}
   const specification=[value.specification?.trim(),/^(glb|global)\.?$/i.test(unit)?'Partida global.':'',
    'Origen documental: '+filename+', '+where(candidate)+(candidate.revision>0?' (revisión '+candidate.revision+').':' (revisado en pantalla).')].filter(Boolean).join('\n');
-  next.items.push({item_type:'other',description,quantity,unit_code:unit,technical_specification:specification,suggested_cost_item_id:''});added++;
+  next.items.push({item_type:'other',description,quantity,unit_code:unit,technical_specification:specification,suggested_cost_item_id:'',
+   ...(attachment_id&&run_id?{source_reference:{type:'document_proposal',attachment_id,run_id,candidate:candidate.ordinal,revision:candidate.revision,decision:candidate.decision,filename,location:candidate.location} satisfies DocumentOrigin}:{})});added++;
  }
  if(!next.items.length)next.items=draft.items;
  return {draft:next,added,skipped};

@@ -5,7 +5,7 @@
 //  - addHistoricalReference: copies ONE chosen line into an unsaved draft. It appends, never replaces, never
 //    copies a quantity or a price, and keeps the origin. The person completes unit and quantity by hand.
 import {suggestHistoricalRole,type Role} from './romaxHistoricalRole.ts';
-import type {Draft,DraftItem} from './romaxDocumentAnalysis.ts';
+import type {Draft,DraftItem,DocumentOrigin} from './romaxDocumentAnalysis.ts';
 
 export type Source='historico_importado'|'cotizacion_terminada';
 export const sourceNames:Record<Source,string>={historico_importado:'Histórico importado de ROMAX',cotizacion_terminada:'Cotización terminada en el sistema'};
@@ -82,7 +82,7 @@ export function classifyLines(lines:Line[],reviews:Review[]):Classified[]{
 }
 
 const itemType=(section:string):DraftItem['item_type']=>section==='service'||section==='material'||section==='equipment'?section:'other';
-export type Origin={type:'historical_quote_line';history_id:string;line_id:string;reference:string|null;title:string;source:Source;line_role:Role;
+export type Origin=DocumentOrigin|{type:'historical_quote_line';history_id:string;line_id:string;reference:string|null;title:string;source:Source;line_role:Role;
  role_verified:boolean;confirmed_at:string;antecedent:Classified['antecedent']&{note:'antecedente historico, no vigente'};includes:string[]}
  |{type:'finished_quote_line';quote_version_id:string;analysis_item_id:string;reference:string|null;title:string;source:Source;confirmed_at:string;
  antecedent:{quantity:number|null;unit:string|null;unitPrice:number|null;lineTotal:number|null;currency:string;verified:boolean;note:'antecedente historico, no vigente'};includes:string[]};
