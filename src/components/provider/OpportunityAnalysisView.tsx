@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button';
 import { OpportunityAnalysisHistory } from '@/components/provider/OpportunityAnalysisHistory';
 import { RomaxOpportunityQuotation } from './RomaxOpportunityQuotation';
 import DocumentAnalysisImport from './DocumentAnalysisImport';
+import VisitResultsImport from './VisitResultsImport';
+import { analysisGaps } from './romaxVisitResults';
 import DocumentDataImport from './DocumentDataImport';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -56,6 +58,8 @@ type Analysis = {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
 
+// VISIT-02: off until its migration is applied.
+const visitResultsEnabled = import.meta.env.VITE_ROMAX_VISIT_RESULTS_ENABLED === 'true';
 const emptyItem = (): AnalysisItem => ({
   item_type: 'material',
   description: '',
@@ -280,6 +284,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
       </nav>
       <section id="romax-panel-technical" role="tabpanel" aria-labelledby="romax-tab-technical" hidden={workspaceTab!=='technical'} className="space-y-5">
       {pilotAllowed&&<Card><CardHeader><CardTitle className="text-base">Piloto UTP · extraer Excel local</CardTitle><CardDescription>La imagen de cuarentena no se descarga aquí. Selecciona el requerimiento original o la matriz preliminar UTP Lima Norte desde tu equipo. Lectura local sin antivirus previa, solo en este expediente. No se envía el archivo a un servidor ni se guarda automáticamente el análisis.</CardDescription></CardHeader><CardContent className="space-y-3"><Input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={pilotBusy||saving} onChange={event=>{void readPilotXlsx(event.target.files?.[0]);event.target.value='';}} />{pilotBusy&&<p role="status">Leyendo Excel…</p>}{pilotError&&<p role="alert" className="text-sm text-destructive">{pilotError}</p>}{pilotPreview&&<div className="space-y-2 rounded border p-3"><p className="font-medium">Propuesta de extracción · {pilotPreview.quantity} mallas · {pilotPreview.rooms.length} ubicaciones</p><ul className="list-disc pl-5 text-sm">{pilotPreview.rooms.map(room=><li key={room}>{room} — 1 malla provisional</li>)}</ul><p className="text-xs text-amber-800 dark:text-amber-300">La distribución de 1 malla por ubicación es una hipótesis. No hay dimensiones, especificaciones exactas ni precios. Se reemplazarán las partidas del borrador actual, sin guardar hasta tu confirmación posterior.</p><label className="flex gap-2 text-sm"><input type="checkbox" checked={pilotAcknowledged} onChange={e=>setPilotAcknowledged(e.target.checked)} />He contrastado las 7 ubicaciones y revisaré las cantidades antes de guardar.</label><Button type="button" disabled={!pilotAcknowledged||saving} onClick={applyPilotDraft}>Cargar 7 partidas en borrador</Button></div>}</CardContent></Card>}
+      {visitResultsEnabled&&opportunityId&&<VisitResultsImport key={'visit:'+opportunityId} org={organizationId} op={opportunityId} disabled={loading||saving} draft={{requestedService,scope,missingInformation,technicalConsiderations,risks,items}} onApply={(draft)=>{setRequestedService(draft.requestedService);setScope(draft.scope);setMissingInformation(draft.missingInformation);setTechnicalConsiderations(draft.technicalConsiderations);setRisks(draft.risks);setItems(draft.items);}} />}
       {import.meta.env.VITE_ROMAX_EXTRACTION_REVIEW_ENABLED==='true'&&opportunityId&&<DocumentAnalysisImport key={opportunityId} org={organizationId} op={opportunityId} disabled={loading||saving} draft={{requestedService,scope,missingInformation,technicalConsiderations,risks,items}} onApply={(draft)=>{setRequestedService(draft.requestedService);setScope(draft.scope);setMissingInformation(draft.missingInformation);setTechnicalConsiderations(draft.technicalConsiderations);setRisks(draft.risks);setItems(draft.items);}} />}
       {import.meta.env.VITE_ROMAX_EXTRACTION_REVIEW_ENABLED==='true'&&opportunityId&&<DocumentDataImport key={'data:'+opportunityId} org={organizationId} op={opportunityId} disabled={loading||saving} draft={{requestedService,scope,missingInformation,technicalConsiderations,risks,items}} onApply={(draft)=>{setRequestedService(draft.requestedService);setScope(draft.scope);setMissingInformation(draft.missingInformation);setTechnicalConsiderations(draft.technicalConsiderations);setRisks(draft.risks);setItems(draft.items);}} />}
       <form className="space-y-5" onSubmit={saveAnalysis}>
@@ -318,6 +323,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
         </Card>
 
         <div className="grid gap-5 md:grid-cols-3">
+          {visitResultsEnabled&&(()=>{const gaps=analysisGaps({requestedService,scope,missingInformation,technicalConsiderations,risks,items});return <Card><CardHeader><CardTitle className="text-base">Datos que faltan</CardTitle><CardDescription>Solo señala lo que el borrador no dice. No completa ni estima ningún dato.</CardDescription></CardHeader><CardContent>{gaps.length?<ul aria-label="Datos que faltan" className="list-disc space-y-1 pl-5 text-sm">{gaps.map((g,i)=><li key={g.code+i}>{g.text}</li>)}</ul>:<p className="text-sm">El borrador no tiene datos faltantes evidentes.</p>}</CardContent></Card>;})()}
           <Card><CardHeader><CardTitle className="text-base">Información faltante</CardTitle><CardDescription>Una línea por dato que debemos solicitar.</CardDescription></CardHeader><CardContent><Textarea value={missingInformation} onChange={(event) => setMissingInformation(event.target.value)} rows={7} placeholder="Ej. medidas del área\nEj. altura de instalación" /></CardContent></Card>
           <Card><CardHeader><CardTitle className="text-base">Consideraciones técnicas</CardTitle><CardDescription>Una línea por consideración.</CardDescription></CardHeader><CardContent><Textarea value={technicalConsiderations} onChange={(event) => setTechnicalConsiderations(event.target.value)} rows={7} placeholder="Ej. trabajo en altura\nEj. acceso restringido" /></CardContent></Card>
           <Card><CardHeader><CardTitle className="text-base">Riesgos</CardTitle><CardDescription>Una línea por riesgo detectado.</CardDescription></CardHeader><CardContent><Textarea value={risks} onChange={(event) => setRisks(event.target.value)} rows={7} placeholder="Ej. falta de medidas\nEj. interferencia con operación" /></CardContent></Card>
