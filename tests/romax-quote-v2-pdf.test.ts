@@ -50,6 +50,6 @@ test('only the economic tab edits unit prices and only document tab shows PDF hi
  const history=ui.indexOf('id="romax-panel-history-quotes"');
  assert.ok(economic>0&&history>economic);
  assert.ok(ui.indexOf("act('save')",economic)<history);
- assert.ok(ui.indexOf("downloadQuotationPdf(row,identity)",history)>history);
+ assert.ok(ui.indexOf("generatePdf(row)",history)>history);
  assert.ok(ui.indexOf("act('approve',row)",history)>history);
 });

@@ -99,6 +99,15 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
   }catch(e){setError((e as {message?:string})?.message??'No se pudo buscar en el catálogo');}
   finally{setWorking(false);}
  };
+ // The PDF of a version describes the analysis that version was priced from, not the latest one.
+ const generatePdf=async(quote:QuoteSnapshot)=>{
+  setError('');
+  try{
+   const res=await db.from('romax_opportunity_analyses').select('requested_service,scope_of_work,missing_information,technical_considerations,risks').eq('organization_id',organizationId).eq('opportunity_id',opportunityId).eq('id',quote.analysis_id).single();
+   if(res.error)throw res.error;
+   await downloadQuotationPdf(quote,identity,res.data);
+  }catch{setError('No se pudo generar el PDF.');}
+ };
  const act=async(kind:'save'|'submit'|'approve'|'reject',quote?:QuoteSnapshot)=>{
   setWorking(true);setError('');
   try{
@@ -167,7 +176,7 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
     {quotes.map(row=><div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
      <div><strong>V{row.version_number}</strong> · {row.is_simulation?'Simulación':'Precio real por revisar'} · {row.quote_status}<p className="text-xs text-muted-foreground">{money(row.total)}</p></div>
      <div className="flex flex-wrap gap-2">
-      <Button type="button" size="sm" variant="outline" disabled={working} onClick={()=>void downloadQuotationPdf(row,identity).catch(()=>setError('No se pudo generar el PDF.'))}>Generar PDF</Button>
+      <Button type="button" size="sm" variant="outline" disabled={working} onClick={()=>void generatePdf(row)}>Generar PDF</Button>
       <Button type="button" size="sm" variant="outline" disabled={working} onClick={()=>setExporting(exporting===row.id?null:row.id)}>Exportar Excel</Button>
       {canReview&&!row.is_simulation&&row.quote_status==='draft'&&<Button type="button" size="sm" disabled={working} onClick={()=>void act('submit',row)}>Solicitar aprobación</Button>}
       {canReview&&!row.is_simulation&&row.quote_status==='in_review'&&<>
