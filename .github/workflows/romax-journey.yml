@@ -1,0 +1,85 @@
+name: ROMAX complete quotation journey (synthetic)
+# Disposable database and synthetic data only. No Cloud, secrets, deployment, Gmail, AI or real attachments.
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/rollback/**"
+      - "supabase/qa/journey/**"
+      - "scripts/qa/romax_journey.ts"
+      - "src/components/provider/romaxVisit*.ts"
+      - "src/components/provider/romaxQuote*.ts"
+      - "src/components/provider/romaxDocumentAnalysis.ts"
+      - "tests/romax-journey.test.ts"
+      - "tests/romax-visit-results.test.ts"
+      - "supabase/tests/romax_visit_results.test.sql"
+      - ".github/workflows/romax-journey.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DB: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Pure chain (suggestion, results, gaps, quote model)
+        run: node --experimental-strip-types --test tests/romax-journey.test.ts tests/romax-visit-results.test.ts
+      - uses: supabase/setup-cli@v1
+        with:
+          version: "2.79.0"
+      - name: Disposable database with every migration
+        run: |
+          test ! -f supabase/.temp/project-ref
+          supabase start
+      - name: pgTAP for visit results
+        run: supabase test db --file supabase/tests/romax_visit_results.test.sql || supabase test db
+      - name: 0 - people and two requests that "arrived by Gmail" (hand-made rows)
+        run: psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/journey/00_seed.sql
+      - name: 1 - the screen's visit suggestion from the stored mail text
+        run: |
+          psql "$DB" -At -v ON_ERROR_STOP=1 -c "select json_agg(json_build_object('id',id,'subject',subject,'snippet',snippet,'source',source_system) order by id) from public.romax_opportunities where organization_id='d2200000-0000-4000-8000-00000000000a'" > /tmp/opps.json
+          node --experimental-strip-types scripts/qa/romax_journey.ts suggest /tmp/opps.json /tmp/sug.json
+      - name: 2 - people decide about the visit; results are recorded
+        run: |
+          S=/tmp/sug.json
+          j() { node -e "process.stdout.write(String(JSON.parse(require('fs').readFileSync('$S','utf8')).$1))"; }
+          psql "$DB" -v ON_ERROR_STOP=1 -v "suggested1=$(j suggested1)" -v "rules=$(j rules)" -v "evidence1=$(j evidence1)" -v "suggested2=$(j suggested2)" -v "evidence2=$(j evidence2)" -f supabase/qa/journey/01_decision_and_visit.sql | tee /tmp/step1.txt
+          grep -q "refused_without_visit=visit_not_required" /tmp/step1.txt
+      - name: 3 - analysis built from the visit, gaps reported, completed by a person
+        run: |
+          psql "$DB" -At -v ON_ERROR_STOP=1 -c "select to_jsonb(r) from public.romax_visit_results_current r where opportunity_id='d2300000-0000-4000-8000-000000000001'" > /tmp/visit.json
+          node --experimental-strip-types scripts/qa/romax_journey.ts analysis /tmp/visit.json /tmp/analysis.json
+      - name: 4 - analysis saved, rates approved, prices decided, version saved
+        run: psql "$DB" -v ON_ERROR_STOP=1 -v "analysis1=$(cat /tmp/analysis.json)" -f supabase/qa/journey/02_analysis_and_prices.sql
+      - name: 5 - client and internal Excel from the same saved version, permissions checked
+        run: |
+          psql "$DB" -At -v ON_ERROR_STOP=1 -f supabase/qa/journey/03_facts.sql | tail -n 1 > /tmp/facts.json
+          node --experimental-strip-types scripts/qa/romax_journey.ts export /tmp/facts.json out
+          ls -l out
+      - name: Rollback of the visit results removes only what it added, then apply again
+        run: |
+          B=$(psql "$DB" -At -c "select count(*) from public.romax_visit_decisions")
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/rollback/20261222130000_romax_visit_results.sql
+          test "$(psql "$DB" -At -c "select to_regclass('public.romax_visit_results') is null and to_regclass('public.romax_visit_results_current') is null")" = t
+          test "$(psql "$DB" -At -c "select count(*) from pg_proc where proname='romax_visit_result_record'")" = 0
+          test "$(psql "$DB" -At -c "select count(*) from public.romax_visit_decisions")" = "$B"
+          test "$(psql "$DB" -At -c "select count(*) from public.romax_opportunity_quote_versions")" = 1
+          psql "$DB" -v ON_ERROR_STOP=1 -f supabase/migrations/20261222130000_romax_visit_results.sql
+          test "$(psql "$DB" -At -c "select count(*) from pg_proc where proname='romax_visit_result_record'")" = 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recorrido-sintetico
+          path: out/
+          retention-days: 7
+      - if: always()
+        run: supabase stop --no-backup
