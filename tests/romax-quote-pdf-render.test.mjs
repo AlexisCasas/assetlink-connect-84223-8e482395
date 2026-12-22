@@ -84,5 +84,35 @@ try{
  assert.ok(long.pages>2);
  assert.ok(long.text.includes('Dato pendiente número 60.'));
  assert.ok(long.text.includes(`Página ${long.pages} de ${long.pages}`));
- console.log('ROMAX_QUOTE_PDF_RENDER=PASS cases=4');
+ // 5. A clarification saved both in the scope and as pending is printed once, under the pending list.
+ const times=(text,part)=>text.split(part).length-1;
+ for(const code of ['TDR-2026-098','TDR-2026-096'])assert.equal(times(amp.text,code),1,code+' must appear once');
+ assert.doesNotMatch(amp.text,/Pendiente de aclaración documental/);
+ assert.ok(amp.text.indexOf('TDR-2026-098')>amp.text.indexOf('Pendientes por aclarar'));
+ for(const kept of ['Suministro e instalación de 1 amplificador de sonido.','Plazo de 1 día en ambos turnos.','Entregar informe técnico, acta y evidencia fotográfica.'])
+  assert.ok(amp.text.includes(kept),'scope lost: '+kept);
+ const scoped=(scope_of_work,missing_information)=>render(quoteOf([line('1','Servicio general','und',10)],10,1.8,11.8),
+  {requested_service:'Servicio general',scope_of_work,missing_information,technical_considerations:[],risks:[]});
+ const pendingPlan='Confirmar cuál plano rige: el acta indica PL-11 y el correo PL-12.';
+ const note='Pendiente de aclaración documental: el acta menciona PL-11 y el correo PL-12.';
+ // Other codes, with the note between other sentences of the same paragraph.
+ const inline=await scoped('Pintar el almacén. '+note+' Retirar los desechos al terminar.',[pendingPlan]);
+ assert.equal(times(inline.text,'PL-11'),1);
+ assert.equal(times(inline.text,'PL-12'),1);
+ assert.ok(inline.text.includes('Pintar el almacén. Retirar los desechos al terminar.'));
+ // Nothing is hidden unless the pending list says the same thing.
+ for(const [label,scope,pending] of [
+  ['no pending entry','Pintar el almacén.\n'+note,[]],
+  ['unrelated pending entry','Pintar el almacén.\n'+note,['Confirmar el color.']],
+  ['codes swapped','Pintar el almacén.\n'+note,['El acta indica PL-12 y el correo PL-11.']],
+  ['note says more','Pintar el almacén.\n'+note.slice(0,-1)+', y falta el metrado.',[pendingPlan]],
+  ['abbreviation inside note','Pintar el almacén.\nPendiente de aclaración documental: el acta indica la pág. 4 del PL-11.',['El acta indica la pág.']],
+ ]){
+  const kept=await scoped(scope,pending);
+  assert.ok(kept.text.includes('Pendiente de aclaración documental:'),'hidden: '+label);
+  assert.ok(kept.text.includes('PL-11'),'hidden: '+label);
+ }
+ const plain=await scoped('Cambiar dos luminarias.\nLimpiar el área.',['Confirmar el horario.']);
+ for(const kept of ['Cambiar dos luminarias.','Limpiar el área.','Confirmar el horario.'])assert.ok(plain.text.includes(kept));
+ console.log('ROMAX_QUOTE_PDF_RENDER=PASS cases=5');
 }finally{await unlink(tmp).catch(()=>{});}

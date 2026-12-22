@@ -29,13 +29,27 @@ const band=(title:string)=><Text style={styles.band} minPresenceAhead={40}>{titl
 const section=(title:string,items:string[])=><>{band(title)}{points(items)}</>;
 const group=(title:string,items:string[])=>items.length>0&&<><Text style={styles.subhead} minPresenceAhead={25}>{title}</Text>{points(items)}</>;
 const saved=(value:unknown):string[]=>Array.isArray(value)?value.filter((v):v is string=>typeof v==='string'&&!!v.trim()).map(v=>v.trim()):[];
+// A documentary clarification is often written both in the scope and in the pending list. It is left out of the
+// printed scope only when a pending entry ends with the same statement; anything else stays. Saved data is not touched.
+const clarification=/(?:pendiente de aclaraci[oó]n(?: documental)?|aclaraci[oó]n(?: documental)? pendiente)\s*:\s*([\s\S]*?)(?:\.(?=\s+\p{Lu}|\s*$)|(?=\n)|$)/giu;
+const comparable=(text:string)=>' '+text.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/\b(?:senala|consigna|menciona)\b/g,'indica').replace(/[^a-z0-9-]+/g,' ').trim();
+const withoutRepeated=(scope:string,pending:string[])=>{
+ const listed=pending.map(comparable);
+ const printed=scope.replace(clarification,(note:string,body:string)=>{
+  const said=comparable(body);
+  return said.trim()&&listed.some(entry=>entry.endsWith(said))?'':note;
+ });
+ // Spacing is only tidied where a note was taken out.
+ if(printed===scope)return scope.trim();
+ return printed.replace(/[ \t]+$/gm,'').replace(/[ \t]{2,}/g,' ').replace(/\n{2,}/g,'\n').trim();
+};
 // Pages grow with the saved text, so the number is computed at render time.
 const footer=<View fixed style={styles.footer}><Text>ventas@romaxfm.com · ROMAX</Text><Text render={({pageNumber,totalPages})=>`Página ${pageNumber} de ${totalPages}`}/></View>;
 export function RomaxQuotationPdf({quote,identity,analysis}:{quote:QuoteSnapshot;identity:Omit<Identity,'service'>;analysis:QuoteAnalysis}){
  const mock=quote.is_simulation;
  const service=analysis.requested_service?.trim()||'Servicio por confirmar';
- const scope=analysis.scope_of_work?.trim();
  const pending=saved(analysis.missing_information),considerations=saved(analysis.technical_considerations),risks=saved(analysis.risks);
+ const scope=withoutRepeated(analysis.scope_of_work??'',pending);
  return <Document title={`ROMAX - Cotizacion ${identity.reference} V${quote.version_number}`} author="ROMAX CONTRATISTAS S.A.C.">
  <Page size="A4" style={styles.page}>
   <Text style={styles.mark}>ROMAX</Text>
