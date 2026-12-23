@@ -1,6 +1,7 @@
 [Unit]
 Description=ROMAX attachments — scanner (synthetic files only until a written authorization says otherwise)
-After=network-online.target clamav-daemon.service
+After=network-online.target romax-clamd.service
+Requires=romax-clamd.service
 Wants=network-online.target
 
 [Service]
