@@ -92,6 +92,10 @@ class Templates(unittest.TestCase):
             unit = read("romax-%s.service" % short)
             self.assertNotRegex(unit, r"python3 -I ", "-I implies -P since Python 3.11 and hides the service's own modules")
             self.assertIn("python3 -E -s -B ", unit)
+        scan = read("romax-scan.service")
+        self.assertIn("After=network-online.target romax-clamd.service\n", scan)
+        self.assertIn("Requires=romax-clamd.service\n", scan)
+        self.assertNotRegex(scan, r"(?m)^(After|Requires|Wants)=.*clamav-daemon\.service")
         for short in ("scan", "box"):  # the reading service is in romax-link and must reach these sockets
             self.assertIn("Group=romax-link\n", read("romax-%s.service" % short))
         self.assertNotIn("ROMAX_CLAMD_SOCKET", env_of("worker.env.example"))  # the worker refuses to start with it
