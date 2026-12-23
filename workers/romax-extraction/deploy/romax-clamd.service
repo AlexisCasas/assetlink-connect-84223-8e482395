@@ -6,6 +6,8 @@ After=network.target
 User=clamav
 Group=clamav
 SupplementaryGroups=romax-av
+# VERSION reports the signature date in local time and the scanner reads it as UTC.
+Environment=TZ=UTC
 RuntimeDirectory=clamav
 RuntimeDirectoryMode=0755
 # Needs these lines in /etc/clamav/clamd.conf (see clamd.conf.snippet). Do not use the distribution's clamav-daemon.socket:

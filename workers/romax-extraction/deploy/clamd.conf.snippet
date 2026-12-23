@@ -4,3 +4,12 @@ LocalSocketGroup romax-av
 LocalSocketMode 660
 # The scanner reads the engine and database date with VERSION. Some distributions ship it disabled.
 EnableVersionCommand yes
+# Without these two, ClamAV answers OK for what it did not fully inspect (encrypted or over a limit). Default: no.
+AlertEncrypted yes
+AlertExceedsMax yes
+# Same limits the end-to-end tests run with (the services accept files up to 10 MiB).
+StreamMaxLength 12M
+MaxScanSize 40M
+MaxFileSize 10M
+MaxRecursion 10
+MaxFiles 1000

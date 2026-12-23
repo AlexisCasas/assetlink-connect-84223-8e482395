@@ -1,6 +1,6 @@
 # ROMAX — primera lectura controlada en producción (diseño, plan y revisión)
 
-> **Actualización 2026-12-22:** la sección 3 describe el estado del 21. Las siete migraciones y la de origen de partidas ya figuran aplicadas en Cloud. El estado vigente y los pasos del ensayo están en `ROMAX_ADJUNTOS_ENSAYO_FICTICIO.md`.
+> **Actualización 2026-12-22:** la sección 3 describe el estado del 21. Las siete migraciones y la de origen de partidas ya figuran aplicadas en Cloud. El estado vigente y los pasos del ensayo están en `ROMAX_ADJUNTOS_ENSAYO_FICTICIO.md`. Las credenciales de la sección 4 también cambiaron: los servicios no usan accesos a la base, solo tres usuarios de Auth (`ROMAX_ADJUNTOS_PROCESOS.md`).
 
 Fecha: 2026-12-21. **Solo repositorio.** No se aplicó ninguna migración en Cloud, no se contrató nada, no se procesó ningún documento real y no se tocaron Gmail, cron, piloto ni datos.
 

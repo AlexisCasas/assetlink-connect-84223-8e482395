@@ -129,6 +129,18 @@ jobs:
           sudo install -d -o romax-scan -g romax-link -m 2750 /run/romax/scan
           sudo install -d -o romax-box -g romax-link -m 2750 /run/romax/box
           sudo install -d -o clamav -g clamav -m 755 /run/clamav
+      - name: Server templates on a real Linux (nothing is started)
+        run: |
+          set -euo pipefail
+          sudo bash workers/romax-extraction/deploy/host_setup.sh
+          echo kept | sudo tee /etc/romax/scanner.env >/dev/null
+          sudo bash workers/romax-extraction/deploy/host_setup.sh
+          test "$(sudo cat /etc/romax/scanner.env)" = kept
+          test "$(sudo stat -c '%U %a' /etc/romax/scanner.env)" = "root 600"
+          test "$(sudo stat -c '%U %a' /etc/romax/allowed-hashes.txt)" = "root 644"
+          # The units expect the code in /opt/romax/workers/romax-extraction.
+          sudo install -d -m 755 /opt/romax/workers/romax-extraction
+          systemd-analyze verify workers/romax-extraction/deploy/romax-*.service
       - name: Scanner and reading service as two processes
         run: |
           set -euo pipefail
