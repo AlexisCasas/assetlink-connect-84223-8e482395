@@ -28,7 +28,8 @@
       "fix/romax-40001-servidor": false,
       "integration/romax-primera-cotizacion": false,
       "feature/romax-adjuntos-recorrido-sintetico": false,
-      "docs/romax-ensayo-migracion-aplicada": false
+      "docs/romax-ensayo-migracion-aplicada": false,
+      "fix/romax-servicios-revision": false
     }
   },
   "headers": [

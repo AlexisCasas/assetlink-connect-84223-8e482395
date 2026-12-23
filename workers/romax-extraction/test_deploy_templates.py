@@ -1,13 +1,17 @@
 """The server templates match what the services really read. Placeholders only; nothing is started or contacted."""
 import os
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 
+import scanner_service
 import service_config
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEPLOY = os.path.join(HERE, "deploy")
+WORKFLOW = os.path.join(HERE, "..", "..", ".github", "workflows", "romax-attachment-joint-qa.yml")
 SOURCES = {"scanner": ("scanner_service.py",), "worker": ("worker_service.py",), "box": ("box_service.py",)}
 UNITS = {"scan": ("scanner", "scanner_service.py", {"romax-av", "romax-link"}),
          "work": ("worker", "worker_service.py", {"romax-link"}),
@@ -107,11 +111,64 @@ class Templates(unittest.TestCase):
         self.assertIn("LocalSocketGroup romax-av", snippet)
         setup = read("host_setup.sh")
         self.assertIn("install -d -m 755 -o root -g root /etc/romax", setup)
-        self.assertIn("-m 644 -o root -g root /dev/null /etc/romax/allowed-hashes.txt", setup)
+        self.assertIn("keep /etc/romax/allowed-hashes.txt 644", setup)
 
     def test_host_setup_creates_no_credentials_and_starts_nothing(self):
         text = read("host_setup.sh")
         self.assertNotRegex(text, r"systemctl (start|enable)|openssl|passwd|docker (run|pull)")
+
+    def test_clamd_snippet_has_the_limits_the_end_to_end_tests_run_with(self):
+        with open(WORKFLOW, encoding="utf8") as handle:
+            line = next(x for x in handle if "LocalSocketGroup romax-av" in x)
+        tested = line.split("printf '", 1)[1].split("'", 1)[0].split("\\n")
+        # Paths and process settings differ on a server; everything that decides a verdict must not.
+        own = ("DatabaseDirectory", "LocalSocket", "PidFile", "Foreground", "User")
+        wanted = [x for x in tested if x and x.split()[0] not in own]
+        self.assertIn("AlertEncrypted yes", wanted)
+        snippet = read("clamd.conf.snippet").splitlines()
+        self.assertEqual([x for x in wanted if x not in snippet], [])
+        self.assertIn("Environment=TZ=UTC\n", read("romax-clamd.service"))
+
+    def test_signing_key_placeholder_describes_the_format_the_scanner_reads(self):
+        self.assertIn("HEX", env_of("scanner.env.example")["ROMAX_SCANNER_SIGNING_KEY"])
+        self.assertIn("openssl rand -hex 32", read("scanner.env.example"))
+        self.assertEqual(len(scanner_service.signing_key("ab" * 32)), 32)
+
+    def run_host_setup(self, root, docker=True):
+        """The real script against a temporary folder; account commands are replaced, nothing needs root."""
+        stubs = os.path.join(root, "bin")
+        os.makedirs(stubs, exist_ok=True)
+        fake = {"getent": "exit %d" % (0 if docker else 2), "id": "exit 0", "groupadd": "exit 0",
+                "useradd": "exit 0", "usermod": "exit 0", "chown": "exit 0"}
+        for name, body in fake.items():
+            with open(os.path.join(stubs, name), "w") as handle:
+                handle.write("#!/bin/sh\n" + body + "\n")
+            os.chmod(os.path.join(stubs, name), 0o755)
+        script = read("host_setup.sh").replace("/etc/romax", os.path.join(root, "etc")).replace(" -o root -g root", "")
+        return subprocess.run([shutil.which("bash")], input=script, text=True, capture_output=True,
+                              env={"PATH": stubs + os.pathsep + os.environ["PATH"]})
+
+    def test_host_setup_run_again_keeps_what_was_filled_in(self):
+        with tempfile.TemporaryDirectory() as root:
+            first = self.run_host_setup(root)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            names = ("scanner.env", "worker.env", "box.env", "allowed-hashes.txt")
+            for name in names:
+                with open(os.path.join(root, "etc", name), "w") as handle:
+                    handle.write("filled in\n")
+            again = self.run_host_setup(root)
+            self.assertEqual(again.returncode, 0, again.stderr)
+            for name in names:
+                path = os.path.join(root, "etc", name)
+                with open(path) as handle:
+                    self.assertEqual(handle.read(), "filled in\n", name)
+                self.assertEqual(os.stat(path).st_mode & 0o777, 0o644 if name.endswith(".txt") else 0o600, name)
+
+    def test_host_setup_stops_before_touching_anything_without_docker(self):
+        with tempfile.TemporaryDirectory() as root:
+            result = self.run_host_setup(root, docker=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(os.path.exists(os.path.join(root, "etc")))
 
 
 if __name__ == "__main__":

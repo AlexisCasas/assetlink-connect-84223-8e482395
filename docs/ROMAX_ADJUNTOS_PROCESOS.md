@@ -46,6 +46,33 @@ Carpetas de sockets: una por servicio, propiedad de ese usuario, grupo `romax-li
 
 Salida 78: configuración rechazada. 69: base, inicio de sesión o Docker no disponibles, o ya hay otro lanzador.
 
+Lo anterior describe el modo de pruebas. La única excepción es el modo `controlled` (un documento en el proyecto de producción, `ROMAX_PRUEBA_PRODUCCION_CONTROLADA.md`), que usa `ROMAX_ENVIRONMENT=controlled` y los ajustes `ROMAX_CONTROLLED_*` en lugar de `ROMAX_TEST_PROJECT_REF`.
+
+## Instalación en el servidor (no ejecutada todavía)
+
+1. Instalar Docker, ClamAV (`clamav-daemon`, `clamav-freshclam`) y Python 3.
+2. Copiar un commit revisado a `/opt/romax`, propiedad de `root`: las unidades esperan `/opt/romax/workers/romax-extraction`.
+3. Ejecutar `deploy/host_setup.sh`.
+4. La distribución trae su propio `clamd`, que usaría el mismo socket: detener, deshabilitar y enmascarar `clamav-daemon.service` y `clamav-daemon.socket`. Aplicar `deploy/clamd.conf.snippet` y dejar `clamav-freshclam` activo.
+5. Construir las imágenes, como hace CI, y anotar cada identificador en `/etc/romax/box.env`:
+
+       cd /opt/romax/workers/romax-extraction
+       docker pull python:3.12-slim-bookworm
+       base=$(docker image inspect python:3.12-slim-bookworm --format '{{index .RepoDigests 0}}')
+       python3 -m pip download --require-hashes --only-binary=:all: --no-deps -r requirements.pdf.lock -d .qa-pdf-wheels
+       for kind in txt docx pdf xlsx; do
+         docker build --network=none --build-arg BASE_IMAGE="$base" -f Dockerfile.$kind --iidfile /root/romax-$kind-iid .
+       done
+
+6. Copiar `deploy/romax-*.service` a `/etc/systemd/system/`, completar los `*.env` y arrancar en este orden: `romax-clamd`, `romax-box`, `romax-scan`, `romax-work`.
+
+## Si el antivirus falla o no está listo
+
+- Sin socket, sin respuesta o con firmas de más de 48 h no se certifica ni se lee nada.
+- `romax-scan` requiere `romax-clamd`, pero no espera a que termine de cargar las firmas: mientras tanto responde «no disponible».
+- Cada intento fallido cuenta. Tras 6 seguidos (unos 5 minutos) el trabajo queda aparcado hasta reiniciar `romax-work`: después de una caída larga, comprobar `clamd` y reiniciarlo.
+- Si se detiene `romax-clamd` a mano, `romax-scan` también se detiene y hay que volver a arrancarlo.
+
 ## Limpieza de contenedores
 
 Si muere la lectura, el lanzador termina el trabajo en curso (máximo 60 segundos) y borra el contenedor. Si muere el lanzador, el contenedor queda hasta que arranca el siguiente, que borra los que tienen la etiqueta `romax.reader=1`. Por eso el supervisor debe reiniciarlo solo.
