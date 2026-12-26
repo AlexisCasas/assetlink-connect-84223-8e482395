@@ -109,7 +109,10 @@ def _run_container(image, data, timeout):
         raise Failure("worker_error")
     deadline = time.monotonic() + timeout
     name = "romax-qa-" + uuid.uuid4().hex
-    conf = container_cli.settings(os.environ)
+    try:
+        conf = container_cli.settings(os.environ)
+    except container_cli.SettingError:
+        raise Failure("worker_error") from None
     cmd = docker_command(image, name, conf)
     proc = None
     created = False

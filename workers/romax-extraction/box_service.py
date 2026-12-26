@@ -82,7 +82,10 @@ def build(env):
     except ValueError:
         raise ConfigError("user ids must be numbers") from None
     images = {mime: required(env, name) for mime, name in IMAGES.items()}
-    conf = container_cli.settings(env)
+    try:
+        conf = container_cli.settings(env)
+    except container_cli.SettingError as exc:
+        raise ConfigError(str(exc)) from None
     return container_runner(images), path, worker_uid, conf
 
 
@@ -90,7 +93,10 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
         runner, path, worker_uid, conf = build(dict(os.environ))
-        container_cli.verify_controls(conf)  # podman: every limit we pass must be enforceable, or we do not start
+        try:
+            container_cli.verify_controls(conf)  # podman: every limit we pass must be enforceable, or we do not start
+        except container_cli.SettingError as exc:
+            raise ConfigError(str(exc)) from None
         lock = open(path + ".lock", "w")
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         remove_leftovers(cli=conf["cli"])

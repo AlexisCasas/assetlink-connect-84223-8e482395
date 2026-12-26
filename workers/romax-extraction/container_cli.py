@@ -10,7 +10,10 @@ service (exit 78) instead of starting with different limits than the operator be
 import re
 import subprocess
 
-from service_config import ConfigError
+
+class SettingError(Exception):
+    """A setting is wrong. Own class on purpose: importing service_config here would load urllib.request into the
+    reading pipeline, which must stay free of any network client. The launcher turns it into ConfigError."""
 
 CLIS = ("docker", "podman")
 MEMORY = re.compile(r"[1-9][0-9]{1,4}m\Z")          # e.g. 256m (megabytes only, 16m..99999m)
@@ -22,16 +25,16 @@ DEFAULT = {"cli": "docker", "memory": "256m", "cpus": "1", "pids": "32"}
 def settings(env):
     cli = env.get("ROMAX_CONTAINER_CLI", DEFAULT["cli"])
     if cli not in CLIS:
-        raise ConfigError("ROMAX_CONTAINER_CLI must be docker or podman")
+        raise SettingError("ROMAX_CONTAINER_CLI must be docker or podman")
     memory = env.get("ROMAX_READER_MEMORY", DEFAULT["memory"])
     cpus = env.get("ROMAX_READER_CPUS", DEFAULT["cpus"])
     pids = env.get("ROMAX_READER_PIDS", DEFAULT["pids"])
     if not MEMORY.fullmatch(memory) or not 16 <= int(memory[:-1]) <= 4096:
-        raise ConfigError("ROMAX_READER_MEMORY must look like 256m (16m to 4096m)")
+        raise SettingError("ROMAX_READER_MEMORY must look like 256m (16m to 4096m)")
     if not CPUS.fullmatch(cpus):
-        raise ConfigError("ROMAX_READER_CPUS must be off or a number from 0.1 to 9.9")
+        raise SettingError("ROMAX_READER_CPUS must be off or a number from 0.1 to 9.9")
     if not PIDS.fullmatch(pids) or not 8 <= int(pids) <= 1024:
-        raise ConfigError("ROMAX_READER_PIDS must be a number from 8 to 1024")
+        raise SettingError("ROMAX_READER_PIDS must be a number from 8 to 1024")
     return {"cli": cli, "memory": memory, "cpus": cpus, "pids": pids}
 
 
@@ -45,12 +48,12 @@ def verify_controls(conf, run=subprocess.run):
                     "{{.Host.Security.Rootless}} {{range .Host.CgroupControllers}}{{.}} {{end}}"],
                    capture_output=True, text=True, timeout=30, check=True).stdout.split()
     except (OSError, subprocess.SubprocessError):
-        raise ConfigError("podman did not answer; not starting") from None
+        raise SettingError("podman did not answer; not starting") from None
     if not info or info[0] != "true":
-        raise ConfigError("podman is not running without privileges; refusing")
+        raise SettingError("podman is not running without privileges; refusing")
     have = set(info[1:])
     need = {"memory", "pids"} | ({"cpu"} if conf["cpus"] != "off" else set())
     missing = sorted(need - have)
     if missing:
-        raise ConfigError("cgroup controllers not delegated to this user: " + ", ".join(missing)
+        raise SettingError("cgroup controllers not delegated to this user: " + ", ".join(missing)
                           + " (the limits would not apply)")
