@@ -142,3 +142,33 @@ test('una corrección sin descripción o con cantidad inválida no inventa datos
  const q=applyDecisions(baseDraft(),v,{[led.id]:{action:'correct',description:'Luminarias',quantity:'doce',unit:'und'}});
  assert.equal(q.draft.items[q.draft.items.length-1].quantity,'');
 });
+
+// Formas de respuesta que un modelo real suele producir (simuladas, datos ficticios).
+const realInput=buildAssistInput([
+ {id:'correo',kind:'email',label:'Correo',text:'Cotizar cambio de 12 luminarias LED. Pintar 85 m2 de muro. Instalar doce tomacorrientes.'},
+ {id:'documento',kind:'document',label:'Documento',text:'Tablero eléctrico: 1 und. Se requiere informe de pruebas.'}]);
+const cita=(q:string,s='correo')=>[{source_id:s,quote:q}];
+
+test('el JSON con prefacio, con bloque de código o con cantidad numérica se aprovecha; el truncado no',()=>{
+ const body='{"suggestions":[{"kind":"item","description":"Luminarias","quantity":"12","evidence":[{"source_id":"correo","quote":"cambio de 12 luminarias LED"}]}]}';
+ for(const raw of ['Aquí tienes el JSON:\n'+body,'```json\n'+body+'\n```',body.replace('"12"','12')]){
+  const r=validateAssistOutput(raw,realInput);assert.equal(r.suggestions.length,1);assert.equal(r.suggestions[0].quantity,'12');
+ }
+ const cortado=validateAssistOutput(body.slice(0,60),realInput);
+ assert.equal(cortado.suggestions.length,0);assert.ok(cortado.warnings.some(w=>/JSON válido/.test(w)));
+});
+
+test('la cita admite otras mayúsculas, espacios y tildes, pero no paráfrasis ni fuentes inexistentes',()=>{
+ const run=(c:unknown)=>validateAssistOutput(JSON.stringify({suggestions:[{kind:'item',description:'Pintura',quantity:'85',unit:'m2',evidence:c}]}),realInput);
+ assert.equal(run(cita('PINTAR  85 m2   de muro')).suggestions.length,1);
+ assert.equal(run(cita('pintura de muros de 85 metros cuadrados')).suggestions.length,0);
+ assert.equal(run([{source_id:'historico',quote:'Pintar 85 m2 de muro'}]).suggestions.length,0);
+});
+
+test('una cantidad escrita en letras no se convierte en número y las repetidas se unen',()=>{
+ const letras=validateAssistOutput(JSON.stringify({suggestions:[{kind:'item',description:'Tomacorrientes',quantity:'12',evidence:cita('Instalar doce tomacorrientes')}]}),realInput);
+ assert.equal(letras.suggestions[0].quantity,null);
+ const dup=(q:string)=>({kind:'item',description:'Luminarias',quantity:'12',evidence:cita(q)});
+ const r=validateAssistOutput(JSON.stringify({suggestions:[dup('cambio de 12 luminarias LED'),dup('12 luminarias LED')]}),realInput);
+ assert.equal(r.suggestions.length,1);assert.equal(r.suggestions[0].evidence.length,2);
+});

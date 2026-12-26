@@ -94,10 +94,24 @@ function checkEvidence(raw:unknown,input:AssistInput):Evidence[]{
 }
 const numberIn=(n:string,quotes:string[])=>quotes.some(q=>new RegExp('(?<![\\d.,])'+n.replace('.','[.,]')+'(?![\\d]|[.,]\\d)').test(q));
 
+/** Models sometimes wrap the JSON in a code fence or add a sentence before it. Takes the first balanced object; anything else stays invalid. */
+function extractJson(raw:string):string{
+ const t=raw.replace(/^```(?:json)?|```$/gim,'').trim();
+ const start=t.indexOf('{');
+ if(start<0)return t;
+ let depth=0,inString=false,escaped=false;
+ for(let i=start;i<t.length;i++){
+  const c=t[i];
+  if(inString){if(escaped)escaped=false;else if(c==='\\')escaped=true;else if(c==='"')inString=false;continue;}
+  if(c==='"')inString=true;else if(c==='{')depth++;else if(c==='}'&&--depth===0)return t.slice(start,i+1);
+ }
+ return t.slice(start);
+}
+
 export function validateAssistOutput(raw:unknown,input:AssistInput):Validated{
  const result:Validated={summary:null,suggestions:[],missing:[],rejected:[],discardedPrices:0,warnings:[...instructionWarnings(input)]};
  let data:unknown=raw;
- if(typeof raw==='string'){try{data=JSON.parse(raw.replace(/^```(?:json)?|```$/gim,'').trim());}catch{result.warnings.push('La respuesta del modelo no era JSON válido: no se usó.');return result;}}
+ if(typeof raw==='string'){try{data=JSON.parse(extractJson(raw));}catch{result.warnings.push('La respuesta del modelo no era JSON válido: no se usó.');return result;}}
  if(!data||typeof data!=='object'){result.warnings.push('La respuesta del modelo no tiene el formato esperado: no se usó.');return result;}
  const counter={n:0};
  const d=stripPrices(data,counter) as {summary?:{text?:unknown;evidence?:unknown};suggestions?:unknown;missing?:unknown};
@@ -131,6 +145,8 @@ export function validateAssistOutput(raw:unknown,input:AssistInput):Validated{
   if(u){if(own.some(x=>squash(x).includes(squash(u))))unit=u;else notes.push('Unidad descartada: no está en la cita.');}
   if(looksLikeAmount.test(description)){result.rejected.push({what:label,reason:'La descripción incluye un importe: no se acepta.'});return;}
   if(origin==='history')notes.push('Antecedente histórico: sirve para revisar la partida, no es un requerimiento ni una tarifa vigente.');
+  const same=result.suggestions.find(x=>x.kind===kind&&squash(x.description)===squash(description)&&x.quantity===quantity&&squash(x.unit)===squash(unit));
+  if(same){for(const e of evidence)if(!same.evidence.some(y=>y.source_id===e.source_id&&y.quote===e.quote))same.evidence.push(e);return;}
   result.suggestions.push({id:'s'+(result.suggestions.length+1),kind,description,quantity,unit,evidence,origin,notes});
  });
  const missing=Array.isArray(d.missing)?d.missing.slice(0,20):[];
