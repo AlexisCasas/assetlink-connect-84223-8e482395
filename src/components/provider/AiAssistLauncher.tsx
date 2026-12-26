@@ -1,0 +1,52 @@
+// Screen entry for the assistant. The person writes or pastes the text to analyse (nothing is read from the mailbox or
+// from files automatically), sees exactly what would be sent after masking, confirms, and only then is a request made.
+// The answer goes to AiAssistPanel, where every suggestion still needs a human decision. Off unless the flag is on.
+import {useMemo,useState} from 'react';
+import {supabase} from '@/integrations/supabase/client';
+import {Button} from '@/components/ui/button';
+import {Card,CardContent,CardDescription,CardHeader,CardTitle} from '@/components/ui/card';
+import {Textarea} from '@/components/ui/textarea';
+import AiAssistPanel from './AiAssistPanel';
+import {buildAssistInput,estimateTokens} from './romaxAiAssist';
+import {runAssist,type RunResult} from './romaxAiAssistRun';
+import type {Draft} from './romaxDocumentAnalysis';
+
+export default function AiAssistLauncher({opportunityId,subject,draft,disabled,onApply}:{opportunityId:string;subject:string;draft:Draft;disabled:boolean;onApply:(draft:Draft)=>void}){
+ const [email,setEmail]=useState(''),[doc,setDoc]=useState(''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false);
+ const [run,setRun]=useState<RunResult|null>(null);
+ const input=useMemo(()=>buildAssistInput([
+  {id:'correo',kind:'email',label:'Correo de la solicitud',text:[subject,email].filter(Boolean).join('\n')},
+  {id:'documento',kind:'document',label:'Documento autorizado (texto pegado)',text:doc},
+ ]),[subject,email,doc]);
+ const send=async()=>{
+  setBusy(true);setRun(null);
+  setRun(await runAssist(opportunityId,input,async body=>{
+   const {data,error}=await supabase.functions.invoke('romax-ai-assist',{body});
+   return {data,error};
+  }));
+  setBusy(false);setConfirmed(false);
+ };
+ return <>
+  <Card>
+   <CardHeader>
+    <CardTitle>Asistente de IA (sugerencias)</CardTitle>
+    <CardDescription>Escriba o pegue el texto del correo y, si ROMAX lo autorizó, el del documento. Verá exactamente qué se enviaría, ya enmascarado. Nada se guarda ni se valoriza sin su decisión.</CardDescription>
+   </CardHeader>
+   <CardContent className="space-y-3">
+    <label className="block text-sm">Texto del correo<Textarea value={email} maxLength={6000} onChange={e=>setEmail(e.target.value)} disabled={disabled||busy}/></label>
+    <label className="block text-sm">Texto del documento autorizado (opcional)<Textarea value={doc} maxLength={6000} onChange={e=>setDoc(e.target.value)} disabled={disabled||busy}/></label>
+    <div className="rounded-md border p-3 text-xs">
+     <p className="font-medium">Lo que se enviaría ({input.sources.reduce((n,s)=>n+s.text.length,0)} caracteres, ≈{estimateTokens(input)} tokens)</p>
+     {input.sources.length===0&&<p>Nada todavía.</p>}
+     {input.sources.map(s=><details key={s.id}><summary>{s.label}</summary><pre className="whitespace-pre-wrap">{s.text}</pre></details>)}
+     {input.truncated.length>0&&<p className="text-amber-700">Se recortó el texto de: {input.truncated.join(', ')}.</p>}
+    </div>
+    <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={disabled||busy}/>
+     Confirmo que ROMAX autorizó enviar este texto a un proveedor de IA y que no contiene datos que no deban salir.</label>
+    <Button disabled={disabled||busy||!confirmed||input.sources.length===0} onClick={send}>{busy?'Consultando…':'Pedir sugerencias'}</Button>
+    {run&&run.ok===false&&<p role="alert" className="text-sm text-destructive">{run.message}</p>}
+   </CardContent>
+  </Card>
+  {run&&run.ok===true&&<AiAssistPanel result={run.result} draft={draft} disabled={disabled} onApply={onApply}/>}
+ </>;
+}

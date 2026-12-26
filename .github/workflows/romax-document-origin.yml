@@ -12,6 +12,8 @@ on:
       - 'tests/romax-attachment-review.test.ts'
       - 'tests/romax-analysis-origin-save.test.ts'
       - 'tests/romax-ai-assist.test.ts'
+      - 'tests/romax-ai-assist-function.test.ts'
+      - 'supabase/functions/romax-ai-assist/**'
       - 'scripts/qa/romax_attachment_health.sql'
       - '.github/workflows/romax-document-origin.yml'
   workflow_dispatch:

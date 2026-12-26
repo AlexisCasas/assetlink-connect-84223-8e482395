@@ -19,7 +19,7 @@ Un contrato y una barrera entre un modelo (cuando haya uno autorizado) y el aná
 - No llama a un modelo, no hay clave ni proveedor configurado.
 - No usa precios históricos: aparecen solo como cita de referencia y «no vigentes». El precio final nace de `romax_item_price_decisions` (tarifa aprobada aplicable o ingreso manual con motivo), igual que hoy; las partidas nuevas nacen sin precio.
 - No cambia migraciones, Gmail, Supabase ni Vercel. Sin migración: el origen del asistente va como texto, no como `source_reference`.
-- Aún no está montado en `OpportunityAnalysisView`: falta decidir el proveedor y de dónde salen las fuentes reales (siguiente incremento, tras la autorización).
+- (Actualizado en IA-ASIST-02: ahora sí está montado, ver abajo.)
 
 ## Modelo, datos y consumo (propuesta; nada contratado ni enviado)
 - **Modelo:** el que ya usa el piloto de clasificación, configurable por `ROMAX_AI_MODEL` (familia Gemini de nivel intermedio, salida JSON). Se evalúa primero con sintéticos; cambiar de modelo no cambia el contrato.
@@ -32,3 +32,17 @@ Un contrato y una barrera entre un modelo (cuando haya uno autorizado) y el aná
 
 ## Activación futura y reversión
 Bandera propuesta `VITE_ROMAX_AI_ASSIST_ENABLED` (no existe todavía; el panel no está montado). Reversión: borrar los tres archivos nuevos; no hay datos ni migraciones que deshacer.
+
+## IA-ASIST-02: pantalla y modelo configurable
+
+**Pantalla** (`AiAssistLauncher`, bandera `VITE_ROMAX_AI_ASSIST_ENABLED`, apagada): en «Entender la solicitud» la persona escribe o pega el texto del correo y, si ROMAX lo autorizó, el del documento. Nada se lee solo del buzón ni de archivos. Ve **exactamente lo que se enviaría, ya enmascarado** (caracteres y tokens estimados), marca la confirmación de que ROMAX autorizó el envío y recién entonces se pide. La respuesta pasa por `validateAssistOutput` y se muestra en `AiAssistPanel` (aceptar/corregir/rechazar). «Agregar aceptadas al borrador» solo cambia el borrador en pantalla; guardar sigue siendo «Guardar nueva versión».
+
+**Servidor** (`supabase/functions/romax-ai-assist`, `verify_jwt=true`): cerrada por defecto con dos interruptores independientes, `ROMAX_AI_ASSIST_ENABLED` y `ROMAX_AI_ASSIST_SEND_ENABLED` (revisión de privacidad). Además exige consentimiento en la solicitud y que quien llama pueda leer la solicitud comercial con su propia sesión (RLS). El modelo es configuración del propietario: `ROMAX_AI_ASSIST_BASE_URL` (https y con host en `ROMAX_AI_ASSIST_ALLOWED_HOSTS`), `ROMAX_AI_ASSIST_MODEL`, `ROMAX_AI_ASSIST_API_KEY` (secreto de Supabase, nunca en el repo) y `ROMAX_AI_ASSIST_MAX_OUTPUT_TOKENS`. Habla el formato `chat/completions` compatible con OpenAI, que ya usa el piloto con Gemini. El navegador no elige destino, modelo ni instrucciones; el servidor vuelve a enmascarar y limita; no guarda nada y solo registra conteos.
+
+**Pruebas** (`tests/romax-ai-assist-function.test.ts`, 9 pruebas, proveedor simulado): cerrada por defecto, consentimiento, permiso por solicitud, host permitido, enmascarado, instrucciones fijas, registro sin texto ni claves, errores sin filtrar detalles y recorrido completo con descarte de precios.
+
+**Estimación de costo** con los valores documentados en `GEMINI_SETTINGS` (0,25 USD y 1,50 USD por millón de tokens de entrada y salida, anotados el 2026-12-11; confirmar vigencia): ~6 400 tokens de entrada y ~2 000 de salida por análisis ≈ 0,0046 USD; a 20 análisis diarios ≈ 0,09 USD/día ≈ 2,8 USD/mes.
+
+**Activar (nunca antes de la autorización por escrito de ROMAX):** secretos en Supabase, desplegar la función, `ROMAX_AI_ASSIST_ENABLED=true`, revisión de privacidad y luego `ROMAX_AI_ASSIST_SEND_ENABLED=true`; bandera de pantalla solo en Preview. **Apagar:** poner cualquiera de los interruptores en `false`.
+
+**Pendiente:** fuentes automáticas (texto del correo ya guardado, evidencia del documento revisado y líneas históricas elegidas), que requieren decidir qué datos se envían.
