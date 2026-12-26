@@ -6,7 +6,7 @@ import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {Card,CardContent,CardDescription,CardHeader,CardTitle} from '@/components/ui/card';
 import {Input} from '@/components/ui/input';
-import {applyDecisions,pendingCount,type Decisions,type Evidence,type Validated} from './romaxAiAssist';
+import {applyDecisions,pendingCount,toApply,type Decisions,type Evidence,type Outcome,type Validated} from './romaxAiAssist';
 import type {Draft} from './romaxDocumentAnalysis';
 
 const kindNames={email:'Correo',document:'Documento autorizado',history:'Antecedente histórico (no vigente)'} as const;
@@ -21,13 +21,21 @@ function Quotes({evidence}:{evidence:Evidence[]}){
 export default function AiAssistPanel({result,draft,disabled,onApply}:{result:Validated;draft:Draft;disabled:boolean;onApply:(draft:Draft)=>void}){
  const [decisions,setDecisions]=useState<Decisions>({}),[editing,setEditing]=useState<string|null>(null),[message,setMessage]=useState('');
  const [form,setForm]=useState({description:'',quantity:'',unit:''});
+ // `handled` remembers what each applied suggestion became, so it cannot be added twice and the person still sees its state.
+ const [handled,setHandled]=useState<Record<string,{outcome:Outcome;corrected:boolean}>>({});
+ // A new answer from the assistant starts clean: decisions and states of an older answer never carry over.
+ const [seen,setSeen]=useState(result);
+ if(seen!==result){setSeen(result);setDecisions({});setHandled({});setEditing(null);setMessage('');}
  const pending=pendingCount(result,decisions);
- const decided=useMemo(()=>Object.values(decisions).filter(d=>d&&d.action!=='reject').length,[decisions]);
+ const decided=useMemo(()=>toApply(decisions,handled),[decisions,handled]);
+ const counts=useMemo(()=>{const c={added:0,present:0,rejected:0,waiting:0,pending};for(const s of result.suggestions){const d=decisions[s.id],h=handled[s.id];if(h){if(h.outcome==='added')c.added++;else c.present++;}else if(d?.action==='reject')c.rejected++;else if(d)c.waiting++;}return c;},[result,decisions,handled,pending]);
  const apply=()=>{
-  const r=applyDecisions(draft,result,decisions);
-  onApply(r.draft);
+  // Only decisions not applied before: a second click can never add the same suggestion again.
+  const fresh:Decisions=Object.fromEntries(Object.entries(decisions).filter(([id])=>!handled[id]));
+  const r=applyDecisions(draft,result,fresh);
+  if(r.added>0)onApply(r.draft);
+  setHandled({...handled,...Object.fromEntries(Object.entries(r.outcomes).map(([id,outcome])=>[id,{outcome,corrected:decisions[id]?.action==='correct'}]))});
   setMessage(r.added+' agregado(s) al borrador sin guardar.'+(r.skipped.length?' No se agregaron '+r.skipped.length+': '+r.skipped.map(s=>s.reason).join(' '):''));
-  setDecisions({});
  };
  return <Card>
   <CardHeader>
@@ -42,17 +50,20 @@ export default function AiAssistPanel({result,draft,disabled,onApply}:{result:Va
    </section>}
    <section className="space-y-3">
     <h4 className="text-sm font-medium">Partidas y alcance sugeridos ({result.suggestions.length}; pendientes {pending})</h4>
+    <p aria-label="Resumen de decisiones" className="text-xs text-muted-foreground">Pendientes {counts.pending} · Aceptadas o corregidas por agregar {counts.waiting} · Agregadas {counts.added} · Ya existían {counts.present} · Rechazadas {counts.rejected}</p>
     {result.suggestions.map(s=>{
-     const d=decisions[s.id];
+     const d=decisions[s.id],h=handled[s.id];
      return <div key={s.id} className="rounded-md border p-3">
       <div className="flex flex-wrap items-center gap-2"><Badge>{kindLabels[s.kind]}</Badge>
        {s.origin==='history'&&<Badge variant="secondary">Solo referencia histórica</Badge>}
-       {d&&<Badge variant={d.action==='reject'?'destructive':'default'}>{d.action==='accept'?'Aceptada':d.action==='correct'?'Corregida':'Rechazada'}</Badge>}</div>
+       {h?<Badge variant={h.outcome==='added'?'default':'secondary'}>{h.outcome==='added'?(h.corrected?'Agregada (corregida)':'Agregada al borrador'):h.outcome==='already_present'?'Ya existía; no se agregó':'No se pudo agregar'}</Badge>
+        :d?<Badge variant={d.action==='reject'?'destructive':'outline'}>{d.action==='accept'?'Aceptada · falta agregar':d.action==='correct'?'Corregida · falta agregar':'Rechazada'}</Badge>
+        :<Badge variant="outline">Pendiente</Badge>}</div>
       <p className="mt-1 text-sm font-medium">{s.description}</p>
       <p className="text-xs">{s.kind==='item'?('Cantidad: '+(s.quantity??'sin dato en la fuente')+(s.unit?' '+s.unit:'')):''}</p>
       <Quotes evidence={s.evidence}/>
       {s.notes.map((n,i)=><p key={i} className="text-xs text-amber-700">{n}</p>)}
-      {editing===s.id?<div className="mt-2 flex flex-wrap gap-2">
+      {h?<p className="mt-2 text-xs text-muted-foreground">Ya decidida: para cambiarla edite la partida en el borrador.</p>:editing===s.id?<div className="mt-2 flex flex-wrap gap-2">
        <Input aria-label="Descripción" value={form.description} onChange={e=>setForm({...form,description:e.target.value})}/>
        <Input aria-label="Cantidad" className="w-28" value={form.quantity} onChange={e=>setForm({...form,quantity:e.target.value})}/>
        <Input aria-label="Unidad" className="w-24" value={form.unit} onChange={e=>setForm({...form,unit:e.target.value})}/>

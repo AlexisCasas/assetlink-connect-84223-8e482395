@@ -167,6 +167,8 @@ export function validateAssistOutput(raw:unknown,input:AssistInput):Validated{
 export type Decision={action:'accept'|'reject'}|{action:'correct';description:string;quantity:string;unit:string};
 export type Decisions=Record<string,Decision|undefined>;
 export const pendingCount=(v:Validated,d:Decisions)=>v.suggestions.filter(s=>!d[s.id]).length;
+/** Decisions the person has made that still have to be applied (accept/correct not yet handled). */
+export const toApply=(d:Decisions,handled:Readonly<Record<string,unknown>>)=>Object.entries(d).filter(([id,x])=>x&&x.action!=='reject'&&!handled[id]).length;
 
 const where=(s:Suggestion)=>s.evidence.map(e=>e.label+': «'+e.quote+'»').join(' · ');
 const itemOf=(s:Suggestion,description:string,quantity:string,unit:string,corrected:boolean):DraftItem=>({
@@ -179,9 +181,10 @@ const itemOf=(s:Suggestion,description:string,quantity:string,unit:string,correc
  * Adds accepted or corrected suggestions to a COPY of the draft. Existing text, items, quantities and prices are never
  * replaced; the input draft is not modified; no price and no cost item is ever set. Saving stays a separate, human step.
  */
-export function applyDecisions(draft:Draft,v:Validated,decisions:Decisions):{draft:Draft;added:number;skipped:{description:string;reason:string}[]}{
+export type Outcome='added'|'already_present'|'not_added';
+export function applyDecisions(draft:Draft,v:Validated,decisions:Decisions):{draft:Draft;added:number;skipped:{description:string;reason:string}[];outcomes:Record<string,Outcome>}{
  const next:Draft={...draft,items:draft.items.map(i=>({...i}))};
- const skipped:{description:string;reason:string}[]=[];let added=0;
+ const skipped:{description:string;reason:string}[]=[];let added=0;const outcomes:Record<string,Outcome>={};
  const append=(key:'scope'|'missingInformation',line:string)=>{
   if(next[key].split('\n').some(l=>squash(l)===squash(line)))return false;
   next[key]=next[key].trim()?next[key].replace(/\n+$/,'')+'\n'+line:line;return true;
@@ -190,15 +193,15 @@ export function applyDecisions(draft:Draft,v:Validated,decisions:Decisions):{dra
   const d=decisions[s.id];if(!d||d.action==='reject')continue;
   const corrected=d.action==='correct';
   const description=corrected?text(d.description,300):s.description;
-  if(!description){skipped.push({description:s.description,reason:'La corrección no tiene descripción.'});continue;}
-  if(s.kind==='scope'){if(append('scope',description+' (asistente; '+where(s)+')'))added++;else skipped.push({description,reason:'Ya está en el alcance.'});continue;}
-  if(s.kind==='missing_information'){if(append('missingInformation',description+' (asistente; '+where(s)+')'))added++;else skipped.push({description,reason:'Ya está en los pendientes.'});continue;}
+  if(!description){skipped.push({description:s.description,reason:'La corrección no tiene descripción.'});outcomes[s.id]='not_added';continue;}
+  if(s.kind==='scope'){if(append('scope',description+' (asistente; '+where(s)+')')){added++;outcomes[s.id]='added';}else{skipped.push({description,reason:'Ya está en el alcance.'});outcomes[s.id]='already_present';}continue;}
+  if(s.kind==='missing_information'){if(append('missingInformation',description+' (asistente; '+where(s)+')')){added++;outcomes[s.id]='added';}else{skipped.push({description,reason:'Ya está en los pendientes.'});outcomes[s.id]='already_present';}continue;}
   const quantity=corrected?(/^\d{1,9}([.]\d{1,6})?$/.test(d.quantity.trim())?d.quantity.trim():''):s.quantity??'';
   const unit=corrected?text(d.unit,20):s.unit;
   const same=next.items.find(i=>squash(i.description)===squash(description)&&squash(i.unit_code)===squash(unit));
-  if(same){skipped.push({description,reason:'Ya existe una partida igual; no se duplica ni se cambia.'});continue;}
-  if(next.items.filter(i=>i.description.trim()).length>=100){skipped.push({description,reason:'Se alcanzó el máximo de partidas.'});continue;}
-  next.items=[...next.items.filter(i=>i.description.trim()),itemOf(s,description,quantity,unit,corrected)];added++;
+  if(same){skipped.push({description,reason:'Ya existe una partida igual; no se duplica ni se cambia.'});outcomes[s.id]='already_present';continue;}
+  if(next.items.filter(i=>i.description.trim()).length>=100){skipped.push({description,reason:'Se alcanzó el máximo de partidas.'});outcomes[s.id]='not_added';continue;}
+  next.items=[...next.items.filter(i=>i.description.trim()),itemOf(s,description,quantity,unit,corrected)];added++;outcomes[s.id]='added';
  }
- return {draft:next,added,skipped};
+ return {draft:next,added,skipped,outcomes};
 }

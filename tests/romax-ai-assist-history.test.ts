@@ -2,7 +2,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createAssistHandler} from '../supabase/functions/romax-ai-assist/handler.ts';
-import {applyDecisions,buildAssistInput,validateAssistOutput,type AssistSource} from '../src/components/provider/romaxAiAssist.ts';
+import {applyDecisions,buildAssistInput,toApply,type AssistSource} from '../src/components/provider/romaxAiAssist.ts';
 import {historySource,historySources,historyLimits,makeHistoryLoaders,redactMoney,HISTORY_NOTE} from '../src/components/provider/romaxAiAssistHistory.ts';
 import {addHistoricalReference,classifyLines,rankHistory,type DraftWithOrigin,type Header,type Line} from '../src/components/provider/romaxHistoricalReference.ts';
 import {runAssist} from '../src/components/provider/romaxAiAssistRun.ts';
@@ -123,4 +123,28 @@ test('los cargadores del historial solo leen: ninguna llamada de escritura',asyn
  const h=await l.headers();assert.ok(Array.isArray(h.headers));
  assert.ok(used.length>0&&used.every(u=>/\.(select|eq|in|order|limit|maybeSingle)$/.test(u)),'solo lecturas');
  assert.ok(!used.some(u=>/insert|update|upsert|delete|rpc/.test(u)));
+});
+
+test('el estado de cada propuesta distingue agregada, ya existía, rechazada y pendiente, y no se vuelve a agregar',async()=>{
+ const withRef=addHistoricalReference(draft,{header,chosen:classified.find(c=>c.line.id==='l3')!,children:classified,confirmedAt:'2026-12-26T00:00:00Z'}).draft;
+ const run=await runAssist('11111111-1111-4111-8111-111111111111',buildAssistInput([email,...historySources([pick(['l1','l3'])])]),fakeProvider(modelAnswer).invoke as never);
+ assert.ok(run.ok);if(!run.ok)return;
+ const [a,b,c]=run.result.suggestions.map(s=>s.id);
+ const decisions={[a]:{action:'accept' as const},[b]:{action:'correct' as const,description:'Luminarias LED 18 W',quantity:'12',unit:'und'},[c]:{action:'accept' as const}};
+ const handled:Record<string,unknown>={};
+ assert.equal(toApply(decisions,handled),3,'tres decisiones esperan ser agregadas');
+ assert.equal(toApply({...decisions,[a]:{action:'reject'}},handled),2,'rechazar no cuenta para agregar');
+ const first=applyDecisions(withRef,run.result,decisions);
+ assert.equal(first.outcomes[a],'added');assert.equal(first.outcomes[b],'added');assert.equal(first.outcomes[c],'already_present','la del informe ya estaba como referencia');
+ Object.assign(handled,first.outcomes);
+ assert.equal(toApply(decisions,handled),0,'después de agregar no queda nada por agregar');
+ // un segundo clic con las mismas decisiones: el panel solo manda las no manejadas → nada
+ const fresh=Object.fromEntries(Object.entries(decisions).filter(([id])=>!handled[id]));
+ const second=applyDecisions(first.draft,run.result,fresh);
+ assert.equal(second.added,0);assert.equal(JSON.stringify(second.draft),JSON.stringify(first.draft));
+ // aun si se reenviaran todas, la corrección ya presente no se duplica
+ assert.equal(applyDecisions(first.draft,run.result,decisions).added,0);
+ assert.equal(first.draft.items.length,4);
+ assert.equal(total(first.draft),total(withRef),'los totales existentes no cambian');
+ assert.equal(JSON.stringify(first.draft.items.slice(0,2)),JSON.stringify(withRef.items),'cantidades y partidas existentes intactas');
 });

@@ -63,3 +63,7 @@ El lanzador reutiliza la búsqueda histórica que ya existe (`rankHistory`, `cla
 - No se duplica: una partida con la misma descripción y unidad que otra ya presente (incluidas las referencias agregadas a mano) se omite, y repetir las decisiones no agrega nada. Los totales con tarifas aprobadas no cambian.
 
 Pruebas: `tests/romax-ai-assist-history.test.ts` (6, con proveedor simulado). Hallazgo corregido en esta etapa: el CI no ejecutaba `tests/romax-ai-assist-function.test.ts`; ahora ejecuta las tres suites del asistente.
+
+### Estado de cada propuesta (panel)
+
+Cada propuesta muestra su estado: **Pendiente**, **Aceptada/Corregida · falta agregar**, **Agregada al borrador**, **Ya existía; no se agregó** o **Rechazada**. Un resumen sobre la lista cuenta cada estado. Al pulsar «Agregar aceptadas» solo se envían las decisiones aún no aplicadas; lo ya agregado queda bloqueado en el panel, así que un segundo clic no duplica nada. Un resultado nuevo del asistente empieza limpio. Nada se guarda: el borrador sigue siendo local hasta «Guardar nueva versión».
