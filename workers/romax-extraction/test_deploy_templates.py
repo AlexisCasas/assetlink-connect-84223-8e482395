@@ -12,7 +12,8 @@ import service_config
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEPLOY = os.path.join(HERE, "deploy")
 WORKFLOW = os.path.join(HERE, "..", "..", ".github", "workflows", "romax-attachment-joint-qa.yml")
-SOURCES = {"scanner": ("scanner_service.py",), "worker": ("worker_service.py",), "box": ("box_service.py",)}
+SOURCES = {"scanner": ("scanner_service.py",), "worker": ("worker_service.py", "capacity_guard.py"),
+           "box": ("box_service.py", "container_cli.py")}
 UNITS = {"scan": ("scanner", "scanner_service.py", {"romax-av", "romax-link"}),
          "work": ("worker", "worker_service.py", {"romax-link"}),
          "box": ("box", "box_service.py", {"romax-link", "docker"})}
