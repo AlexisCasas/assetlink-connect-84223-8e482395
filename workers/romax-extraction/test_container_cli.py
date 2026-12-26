@@ -2,12 +2,14 @@
 Fake program runner only: no container, Docker or Podman is started."""
 import os
 import subprocess
+import sys
 import unittest
 
 import box_service
 import broker
 import container_cli
-from container_cli import ConfigError
+from container_cli import SettingError
+from service_config import ConfigError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 IMAGE = "sha256:" + "a" * 64
@@ -67,7 +69,7 @@ class Settings(unittest.TestCase):
                             ("ROMAX_READER_MEMORY", "8192m"), ("ROMAX_READER_MEMORY", "1g"),
                             ("ROMAX_READER_CPUS", "0"), ("ROMAX_READER_CPUS", "-1"), ("ROMAX_READER_CPUS", "10"), ("ROMAX_READER_CPUS", "1 --privileged"),
                             ("ROMAX_READER_PIDS", "0"), ("ROMAX_READER_PIDS", "4"), ("ROMAX_READER_PIDS", "5000"), ("ROMAX_READER_PIDS", "abc")):
-            with self.assertRaises(ConfigError, msg=name + "=" + value):
+            with self.assertRaises(SettingError, msg=name + "=" + value):
                 container_cli.settings({name: value})
 
     def test_box_refuses_to_build_with_a_bad_setting(self):
@@ -82,6 +84,20 @@ class Settings(unittest.TestCase):
         env = {"ROMAX_ATTACHMENTS_ENABLED": "true", "ROMAX_READER_CPUS": "1", "ROMAX_WORKER_PASSWORD": "x"}
         with self.assertRaises(ConfigError):
             box_service.build(env)
+
+
+class KeepsThePipelineFreeOfNetworkClients(unittest.TestCase):
+    def test_container_cli_does_not_load_the_network_stack(self):
+        code = "import sys, container_cli, broker; print('urllib.request' in sys.modules or 'service_config' in sys.modules)"
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=HERE)
+        self.assertEqual(out.stdout.strip(), "False")
+
+
+class KeepsThePipelineFreeOfNetworkClients(unittest.TestCase):
+    def test_container_cli_does_not_load_the_network_stack(self):
+        code = "import sys, container_cli, broker; print('urllib.request' in sys.modules or 'service_config' in sys.modules)"
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=HERE)
+        self.assertEqual(out.stdout.strip(), "False")
 
 
 class RunsTheConfiguredProgram(unittest.TestCase):
@@ -113,24 +129,24 @@ class ControlsMustBeReal(unittest.TestCase):
 
     def test_a_missing_controller_stops_the_launcher_and_names_it(self):
         for have, missing in (("true memory pids ", "cpu"), ("true cpu pids ", "memory"), ("true cpu memory ", "pids"), ("true ", "cpu, memory, pids")):
-            with self.assertRaises(ConfigError) as caught:
+            with self.assertRaises(SettingError) as caught:
                 container_cli.verify_controls(self.PODMAN, fake_run(have))
             self.assertIn(missing, str(caught.exception))
 
     def test_without_a_cpu_limit_the_cpu_controller_is_not_required(self):
         conf = container_cli.settings({"ROMAX_CONTAINER_CLI": "podman", "ROMAX_READER_CPUS": "off"})
         container_cli.verify_controls(conf, fake_run("true memory pids "))
-        with self.assertRaises(ConfigError):
+        with self.assertRaises(SettingError):
             container_cli.verify_controls(conf, fake_run("true memory "))
 
     def test_podman_running_as_root_or_unknown_is_refused(self):
         for out in ("false cpu memory pids ", "", "maybe cpu memory pids "):
-            with self.assertRaises(ConfigError):
+            with self.assertRaises(SettingError):
                 container_cli.verify_controls(self.PODMAN, fake_run(out))
 
     def test_podman_that_does_not_answer_is_refused(self):
         for error in (OSError("not installed"), subprocess.TimeoutExpired("podman", 30), subprocess.CalledProcessError(1, "podman")):
-            with self.assertRaises(ConfigError):
+            with self.assertRaises(SettingError):
                 container_cli.verify_controls(self.PODMAN, fake_run(error=error))
 
 
