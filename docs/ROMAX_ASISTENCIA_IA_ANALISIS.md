@@ -50,3 +50,16 @@ Bandera propuesta `VITE_ROMAX_AI_ASSIST_ENABLED` (no existe todavía; el panel n
 ## Demo en pantalla (datos ficticios, proveedor simulado)
 
 `npx vite --config docs/demo/vite.demo.config.mjs` y abrir `http://127.0.0.1:5199/demo-asistente-ia.html`. Es solo de desarrollo (el build de producción solo compila `index.html`). Atraviesa la función real `createAssistHandler` y el validador real; el «proveedor» es un `fetch` simulado que no sale a internet. Recorrido verificado el 2026-12-26: se ve el texto enmascarado (`[correo]`, `[numero]`) antes de enviar; el servidor registra solo conteos; de 5 propuestas simuladas se descartó la de cita inventada, se quitó una cantidad que no figuraba en la fuente (120 m2), se descartó un precio del modelo y se avisó de la instrucción escondida en el documento; al aceptar 2 y agregarlas, el borrador quedó con cantidades literales, «sin precio», total S/ 0.00 y nada guardado.
+
+## IA-ASIST-03: antecedentes históricos elegidos por la persona
+
+El lanzador reutiliza la búsqueda histórica que ya existe (`rankHistory`, `classifyLines` y los cargadores de solo lectura de `historicalReferenceData`). Solo aparece si `VITE_ROMAX_HISTORY_REFERENCE_ENABLED` está encendida además de la del asistente.
+
+- La persona busca, elige hasta 4 trabajos anteriores y marca, partida por partida (hasta 25 por trabajo), cuáles ve el asistente. Nada se elige solo.
+- **Sale únicamente la descripción** de cada partida elegida, más el correlativo, el título y la fecha del trabajo. Nunca cantidades, unidades, precios, totales, costos, márgenes, notas de origen ni nombres de cliente o sede. Un importe escrito dentro de una descripción se reemplaza por «[importe]». Cada antecedente es una fuente de tipo `history` con la advertencia «no vigente».
+
+- La vista previa muestra exactamente ese texto (el mismo que se envía) y cambiar cualquier fuente anula la confirmación.
+- Las partidas sugeridas desde un antecedente quedan marcadas «Solo referencia histórica»; su cantidad y unidad se descartan; si mezclan correo y antecedente la cantidad solo vale si está en el correo. Toda sugerencia exige cita literal y decisión humana; al aceptarla entra sin precio, sin costo y con el origen en la especificación.
+- No se duplica: una partida con la misma descripción y unidad que otra ya presente (incluidas las referencias agregadas a mano) se omite, y repetir las decisiones no agrega nada. Los totales con tarifas aprobadas no cambian.
+
+Pruebas: `tests/romax-ai-assist-history.test.ts` (6, con proveedor simulado). Hallazgo corregido en esta etapa: el CI no ejecutaba `tests/romax-ai-assist-function.test.ts`; ahora ejecuta las tres suites del asistente.

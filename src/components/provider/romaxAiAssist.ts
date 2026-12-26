@@ -172,7 +172,7 @@ const where=(s:Suggestion)=>s.evidence.map(e=>e.label+': «'+e.quote+'»').join(
 const itemOf=(s:Suggestion,description:string,quantity:string,unit:string,corrected:boolean):DraftItem=>({
  item_type:'other',description,quantity,unit_code:unit,suggested_cost_item_id:'',
  technical_specification:'Sugerido por el asistente y '+(corrected?'corregido':'aceptado')+' por una persona. Origen: '+where(s)
-  +(quantity&&corrected&&quantity!==s.quantity?' · Cantidad escrita por la persona.':'')+(s.origin==='history'?' · Antecedente histórico, no vigente.':''),
+  +(quantity&&corrected&&quantity!==s.quantity?' · Cantidad escrita por la persona.':'')+(s.evidence.some(e=>e.kind==='history')?' · Antecedente histórico, no vigente: sin cantidades, precios ni costos copiados.':''),
 });
 
 /**
