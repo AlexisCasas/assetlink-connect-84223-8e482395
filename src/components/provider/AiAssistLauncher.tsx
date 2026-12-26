@@ -8,10 +8,13 @@ import {Card,CardContent,CardDescription,CardHeader,CardTitle} from '@/component
 import {Textarea} from '@/components/ui/textarea';
 import AiAssistPanel from './AiAssistPanel';
 import {buildAssistInput,estimateTokens} from './romaxAiAssist';
-import {runAssist,type RunResult} from './romaxAiAssistRun';
+import {runAssist,type Invoke,type RunResult} from './romaxAiAssistRun';
 import type {Draft} from './romaxDocumentAnalysis';
 
-export default function AiAssistLauncher({opportunityId,subject,draft,disabled,onApply}:{opportunityId:string;subject:string;draft:Draft;disabled:boolean;onApply:(draft:Draft)=>void}){
+/** `invoke` is only replaced by the on-screen demo (simulated provider); the app always uses the server function. */
+const serverInvoke:Invoke=async body=>{const {data,error}=await supabase.functions.invoke('romax-ai-assist',{body});return {data,error};};
+
+export default function AiAssistLauncher({opportunityId,subject,draft,disabled,onApply,invoke=serverInvoke}:{opportunityId:string;subject:string;draft:Draft;disabled:boolean;onApply:(draft:Draft)=>void;invoke?:Invoke}){
  const [email,setEmail]=useState(''),[doc,setDoc]=useState(''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false);
  const [run,setRun]=useState<RunResult|null>(null);
  const input=useMemo(()=>buildAssistInput([
@@ -20,10 +23,7 @@ export default function AiAssistLauncher({opportunityId,subject,draft,disabled,o
  ]),[subject,email,doc]);
  const send=async()=>{
   setBusy(true);setRun(null);
-  setRun(await runAssist(opportunityId,input,async body=>{
-   const {data,error}=await supabase.functions.invoke('romax-ai-assist',{body});
-   return {data,error};
-  }));
+  setRun(await runAssist(opportunityId,input,invoke));
   setBusy(false);setConfirmed(false);
  };
  return <>

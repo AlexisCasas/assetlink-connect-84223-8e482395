@@ -46,3 +46,7 @@ Bandera propuesta `VITE_ROMAX_AI_ASSIST_ENABLED` (no existe todavía; el panel n
 **Activar (nunca antes de la autorización por escrito de ROMAX):** secretos en Supabase, desplegar la función, `ROMAX_AI_ASSIST_ENABLED=true`, revisión de privacidad y luego `ROMAX_AI_ASSIST_SEND_ENABLED=true`; bandera de pantalla solo en Preview. **Apagar:** poner cualquiera de los interruptores en `false`.
 
 **Pendiente:** fuentes automáticas (texto del correo ya guardado, evidencia del documento revisado y líneas históricas elegidas), que requieren decidir qué datos se envían.
+
+## Demo en pantalla (datos ficticios, proveedor simulado)
+
+`npx vite --config docs/demo/vite.demo.config.mjs` y abrir `http://127.0.0.1:5199/demo-asistente-ia.html`. Es solo de desarrollo (el build de producción solo compila `index.html`). Atraviesa la función real `createAssistHandler` y el validador real; el «proveedor» es un `fetch` simulado que no sale a internet. Recorrido verificado el 2026-12-26: se ve el texto enmascarado (`[correo]`, `[numero]`) antes de enviar; el servidor registra solo conteos; de 5 propuestas simuladas se descartó la de cita inventada, se quitó una cantidad que no figuraba en la fuente (120 m2), se descartó un precio del modelo y se avisó de la instrucción escondida en el documento; al aceptar 2 y agregarlas, el borrador quedó con cantidades literales, «sin precio», total S/ 0.00 y nada guardado.
