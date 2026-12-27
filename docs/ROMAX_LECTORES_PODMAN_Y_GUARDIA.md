@@ -45,3 +45,6 @@ Antes de cada pasada del servicio de lectura, y entre trabajos, se lee `/proc/pr
 
 ## 7. Comprobación previa de credenciales (`preflight.py`)
 Solo lectura. Se ejecuta COMO cada usuario de servicio con su `.env` cargado por systemd (`systemd-run --pipe --wait -p User=romax-work -p EnvironmentFile=/etc/romax/worker.env python3 preflight.py worker`). Imprime `PASS` o `FAIL nombre: palabra-fija` (nunca mensajes, valores ni nombres del entorno), así que la salida se puede pegar sin riesgo. Comprueba: ajustes aceptados (solo proyecto de pruebas), lista de hashes legible, la cuenta inicia sesión con exactamente su rol y la base lleva la marca de pruebas, y (worker) la cuenta de lectura inicia sesión con su rol. Pruebas: `test_preflight.py` (7, red simulada; verifican que ninguna clave aparece en la salida).
+
+## 8. Motor de contenedores
+Podman usa `crun` (paquete propio de ROMAX), no el `runc` que instaló Docker: así una actualización de Docker no cambia cómo corren los lectores. Instalación simulada en la VPS: 16 paquetes nuevos, 0 actualizados, 0 eliminados, unos 170 MB.
