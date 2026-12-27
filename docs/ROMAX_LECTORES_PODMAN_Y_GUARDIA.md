@@ -42,3 +42,6 @@ Antes de cada pasada del servicio de lectura, y entre trabajos, se lee `/proc/pr
 - **Un error al medir (archivo ausente, texto ilegible, valor imposible, contadores que no avanzan, kernel sin PSI) deja la lectura detenida** y se avisa una vez.
 - Ajustes: `ROMAX_GUARD_CPU_PSI_MAX` (50), `ROMAX_GUARD_STEAL_MAX` (25), `ROMAX_GUARD_MEM_MIN_MIB` (3000). Un valor inválido detiene el servicio; nunca relaja la guardia.
 - **Los valores por defecto son provisionales**: salen de una medición parcial (1 h de 48). No están demostrados como seguros y se revisarán con la medición completa.
+
+## 7. Comprobación previa de credenciales (`preflight.py`)
+Solo lectura. Se ejecuta COMO cada usuario de servicio con su `.env` cargado por systemd (`systemd-run --pipe --wait -p User=romax-work -p EnvironmentFile=/etc/romax/worker.env python3 preflight.py worker`). Imprime `PASS` o `FAIL nombre: palabra-fija` (nunca mensajes, valores ni nombres del entorno), así que la salida se puede pegar sin riesgo. Comprueba: ajustes aceptados (solo proyecto de pruebas), lista de hashes legible, la cuenta inicia sesión con exactamente su rol y la base lleva la marca de pruebas, y (worker) la cuenta de lectura inicia sesión con su rol. Pruebas: `test_preflight.py` (7, red simulada; verifican que ninguna clave aparece en la salida).
