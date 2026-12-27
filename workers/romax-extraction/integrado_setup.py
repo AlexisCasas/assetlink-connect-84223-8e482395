@@ -107,7 +107,7 @@ def check(files):
     if "ROMAX_CLAMD_SOCKET" in box or any(k.startswith("ROMAX_API") for k in box):
         raise SetupError("the launcher must know neither the API nor the antivirus")
     for name, env in (("scanner", scanner), ("worker", worker)):
-        if env["ROMAX_API_URL"] != "https://%s.supabase.co" % env["ROMAX_TEST_PROJECT_REF"]:
+        if env["ROMAX_TEST_PROJECT_REF"] != "local" and env["ROMAX_API_URL"] != "https://%s.supabase.co" % env["ROMAX_TEST_PROJECT_REF"]:
             raise SetupError(name + " does not point at the declared test project")
 
 
@@ -197,6 +197,7 @@ def main(argv):
     sub = parser.add_subparsers(dest="cmd", required=True)
     env = sub.add_parser("env")
     env.add_argument("--ref", required=True)
+    env.add_argument("--api-url", default="", help="only for ref=local (a rehearsal on loopback); otherwise it is derived from the ref")
     env.add_argument("--anon-file", required=True)
     env.add_argument("--dest", required=True)
     env.add_argument("--state", required=True)
@@ -207,7 +208,7 @@ def main(argv):
     anon = pathlib.Path(args.anon_file).read_text().strip()
     ids = new_identities()
     images = json.loads(pathlib.Path(args.images_file).read_text())
-    files = build_envs(ids, args.ref, "https://%s.supabase.co" % args.ref, anon, uids, images)
+    files = build_envs(ids, args.ref, (args.api_url if args.ref == "local" and args.api_url else "https://%s.supabase.co" % args.ref), anon, uids, images)
     for name, text in files.items():
         write_private(pathlib.Path(args.dest) / name, text)
     write_private(pathlib.Path(args.state) / "identidades.json", json.dumps(ids))
