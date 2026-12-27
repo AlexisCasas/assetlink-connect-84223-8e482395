@@ -303,7 +303,7 @@ st_credenciales(){
   [ ! -e /etc/romax/scanner.env ] || fail "ya hay credenciales en /etc/romax: no se sobrescriben"
   grep '^OPERADOR_ANON_KEY=' $OPERADOR | cut -d= -f2- > $INTEG/anon.pub; chmod 600 $INTEG/anon.pub
   manifest "file /etc/romax/scanner.env"; manifest "file /etc/romax/worker.env"; manifest "file /etc/romax/box.env"; manifest "file $OPERADOR"
-  python3 -I $PYSETUP env --ref $TEST_REF --api-url $API_URL --anon-file $INTEG/anon.pub --dest /etc/romax --state $INTEG --images-file $INTEG/imagenes.json \
+  python3 -I $PYSETUP env --ref $TEST_REF --api-url $API_URL --anon-file $INTEG/anon.pub --dest /etc/romax --state $INTEG --images-file $INTEG/imagenes.json ${ROMAX_GUARD_OVERRIDE:+--guard "$ROMAX_GUARD_OVERRIDE"} \
     --uids "scanner=$(id -u $USER_SCAN),worker=$(id -u $USER_WORK),box=$(id -u $USER_BOX),clamd=$(id -u clamav),clamdgid=$(getent group romax-av | cut -d: -f3)" 2>&1 | tee -a $LOG
   rm -f $INTEG/anon.pub
   [ "$(stat -c '%U %a' /etc/romax/scanner.env /etc/romax/worker.env /etc/romax/box.env $INTEG/identidades.json | sort -u)" = "root 600" ] && pass "credenciales: archivos de root con modo 600" || bad "los archivos de credenciales no son root 600"

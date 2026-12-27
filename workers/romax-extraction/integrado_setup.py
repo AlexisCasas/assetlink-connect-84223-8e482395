@@ -202,13 +202,20 @@ def main(argv):
     env.add_argument("--dest", required=True)
     env.add_argument("--state", required=True)
     env.add_argument("--uids", required=True)
+    env.add_argument("--guard", default="", help="KEY=VALUE,... replaces provisional guard values (a rehearsal on a small machine)")
     env.add_argument("--images-file", required=True, help="JSON {txt,docx,pdf,xlsx: sha256:...}")
     args = parser.parse_args(argv)
     uids = {k: int(v) for k, v in (p.split("=") for p in args.uids.split(","))}
     anon = pathlib.Path(args.anon_file).read_text().strip()
     ids = new_identities()
     images = json.loads(pathlib.Path(args.images_file).read_text())
-    files = build_envs(ids, args.ref, (args.api_url if args.ref == "local" and args.api_url else "https://%s.supabase.co" % args.ref), anon, uids, images)
+    guard = dict(GUARD)
+    for pair in filter(None, args.guard.split(",")):
+        key, _, value = pair.partition("=")
+        if key not in GUARD:
+            raise SetupError("not a guard setting: %r" % key[:40])
+        guard[key] = value
+    files = build_envs(ids, args.ref, (args.api_url if args.ref == "local" and args.api_url else "https://%s.supabase.co" % args.ref), anon, uids, images, guard)
     for name, text in files.items():
         write_private(pathlib.Path(args.dest) / name, text)
     write_private(pathlib.Path(args.state) / "identidades.json", json.dumps(ids))
