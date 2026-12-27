@@ -166,12 +166,19 @@ class PodmanUnitTemplate(unittest.TestCase):
         self.assertEqual(set(groups), {"romax-link"})
         self.assertNotRegex(settings_of(text), r"(?i)docker")
         for line in ("User=romax-box", "Group=romax-link", "EnvironmentFile=/etc/romax/box.env", "Environment=ROMAX_CONTAINER_CLI=podman",
-                     "Delegate=cpu memory pids", "RestartPreventExitStatus=78", "ProtectSystem=strict", "ReadOnlyPaths=/opt/romax /etc/romax",
+                     "Delegate=cpu memory pids", "DelegateSubgroup=supervisor", "RestartPreventExitStatus=78", "ProtectSystem=strict", "ReadOnlyPaths=/opt/romax /etc/romax",
                      "python3 -E -s -B /opt/romax/workers/romax-extraction/box_service.py"):
             self.assertIn(line, text)
         for limit in ("MemoryMax=", "CPUQuota=", "TasksMax="):
             self.assertIn(limit, text)
         self.assertNotRegex(settings_of(text), r"(?i)password|secret|token")
+
+    def test_systemd_would_expand_these_so_no_exec_line_may_use_them(self):
+        # systemd expands ${VAR} and %specifiers inside Exec* lines before the program ever sees them.
+        for name in ("romax-box-podman.service", "romax-box.service", "romax-work.service", "romax-scan.service", "romax-clamd.service"):
+            for line in settings_of(unit(name)).splitlines():
+                if line.startswith("Exec"):
+                    self.assertNotRegex(line, r"\$\{|%", name)
 
     def test_the_known_weakening_is_stated_not_hidden(self):
         text = unit("romax-box-podman.service")
