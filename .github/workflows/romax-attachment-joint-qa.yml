@@ -8,6 +8,8 @@ on:
       - "supabase/migrations/**"
       - "scripts/qa/romax_attachment_joint_e2e.py"
       - "scripts/qa/romax_attachment_services_e2e.py"
+      - "scripts/qa/romax_integrado_*.py"
+      - "scripts/romax/**"
       - ".github/workflows/romax-attachment-joint-qa.yml"
   workflow_dispatch:
 permissions:
@@ -112,7 +114,18 @@ jobs:
           done
       - name: Fail-closed unit tests of the two services
         working-directory: workers/romax-extraction
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_services test_deploy_templates test_capacity_guard test_container_cli test_preflight
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_services test_deploy_templates test_capacity_guard test_container_cli test_preflight test_integrado_setup
+      - name: Integrated rehearsal script and driver (nothing is executed on a server)
+        run: |
+          set -euo pipefail
+          bash -n scripts/romax/ensayo-integrado.sh
+          python3 -m py_compile scripts/qa/romax_integrado_driver.py scripts/qa/romax_integrado_sandbox.py
+          for stage in previo instalar imagenes firmas credenciales arrancar datos ronda1 ronda2 ronda3 detener revertir verificar; do
+            bash scripts/romax/ensayo-integrado.sh ver "$stage" > "$RUNNER_TEMP/ver-$stage.txt"
+          done
+          # the script must refuse production by itself, and must never offer a docker group to the launcher
+          ROMAX_ENSAYO_REF=hplchnsseylngjopgbtl bash scripts/romax/ensayo-integrado.sh ver previo && exit 1 || test $? = 3
+          ! grep -n "usermod -aG [^#]*docker" scripts/romax/ensayo-integrado.sh
       - name: Separate Linux users and a read-only copy of the code
         run: |
           set -euo pipefail
