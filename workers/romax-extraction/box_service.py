@@ -15,6 +15,7 @@ import socket
 import subprocess
 import sys
 
+import container_cli
 from broker import MAX_FILE, READER_LABEL, Failure
 from scanner_service import MAX_HEADER, peer_uid, receive, send
 from secure_pipeline import DOCX, PDF, TXT, XLSX, container_runner
@@ -24,13 +25,13 @@ IMAGES = {TXT: "ROMAX_READER_IMAGE_TXT", DOCX: "ROMAX_READER_IMAGE_DOCX",
           PDF: "ROMAX_READER_IMAGE_PDF", XLSX: "ROMAX_READER_IMAGE_XLSX"}
 
 
-def remove_leftovers(run=subprocess.run):
+def remove_leftovers(run=subprocess.run, cli="docker"):
     """Only one launcher runs at a time, so at start every reader container is abandoned."""
-    listed = run(["docker", "ps", "-aq", "--filter", "label=" + READER_LABEL],
+    listed = run([cli, "ps", "-aq", "--filter", "label=" + READER_LABEL],
                  capture_output=True, text=True, timeout=30, check=True)
     found = listed.stdout.split()
     if found:
-        run(["docker", "rm", "-f", *found], capture_output=True, timeout=60, check=True)
+        run([cli, "rm", "-f", *found], capture_output=True, timeout=60, check=True)
     return len(found)
 
 
@@ -81,22 +82,30 @@ def build(env):
     except ValueError:
         raise ConfigError("user ids must be numbers") from None
     images = {mime: required(env, name) for mime, name in IMAGES.items()}
-    return container_runner(images), path, worker_uid
+    try:
+        conf = container_cli.settings(env)
+    except container_cli.SettingError as exc:
+        raise ConfigError(str(exc)) from None
+    return container_runner(images), path, worker_uid, conf
 
 
 def main():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
-        runner, path, worker_uid = build(dict(os.environ))
+        runner, path, worker_uid, conf = build(dict(os.environ))
+        try:
+            container_cli.verify_controls(conf, image=os.environ.get(next(iter(IMAGES.values()))))  # podman: read the limits the kernel enforces, or do not start
+        except container_cli.SettingError as exc:
+            raise ConfigError(str(exc)) from None
         lock = open(path + ".lock", "w")
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        remove_leftovers()
+        remove_leftovers(cli=conf["cli"])
         serve(runner, path, worker_uid)
     except ConfigError as exc:
         print("not started: %s" % exc, file=sys.stderr)
         sys.exit(78)
     except (OSError, subprocess.SubprocessError):
-        print("not started: another launcher is running or Docker is unavailable", file=sys.stderr)
+        print("not started: another launcher is running or the container program is unavailable", file=sys.stderr)
         sys.exit(69)
 
 

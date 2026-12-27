@@ -17,6 +17,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import quote
 
+import capacity_guard
 import service_config
 from attachment_pipeline import Refused, process
 from broker import BUCKET, MAX_FILE, Failure, Scope
@@ -192,7 +193,8 @@ class Dispatcher:
     MAX_FAILURES technical failures in a row it is parked and an alert is raised."""
 
     def __init__(self, queue, issuer, storage, run, allowed, clock=time.monotonic, alert=raise_alert, limit=MAX_FAILURES,
-                 controlled=None):
+                 controlled=None, guard=None):
+        self.guard = guard
         self.queue, self.issuer, self.storage, self.run = queue, issuer, storage, run
         self.allowed, self.clock, self.waiting = allowed, clock, {}
         self.alert, self.limit, self.parked = alert, limit, set()
@@ -232,8 +234,20 @@ class Dispatcher:
             except (Refused, Unavailable):
                 pass  # the permission expires on its own
 
+    def _admit(self):
+        """False while the host lacks capacity: nothing is asked of the queue, claimed or read."""
+        if self.guard is None:
+            return True
+        allowed, event = self.guard.admit()
+        if event:
+            print(json.dumps(dict(event, service="worker")), flush=True)
+            self.alert(dict(event, alert="capacity_" + event["guard"]))
+        return allowed
+
     def once(self):
         done = []
+        if not self._admit():
+            return done
         for item in self.queue.pending(100):
             job = item["job"]
             if self.controlled is not None and not self.controlled.allows(item["org"], item["doc"]):
@@ -244,6 +258,8 @@ class Dispatcher:
                 continue
             if job in self.parked or self.waiting.get(job, (0, 0))[1] > self.clock():
                 continue
+            if done and not self._admit():
+                break  # capacity ran out while working: stop before taking the next job
             outcome = self.handle(Scope(item["org"], item["op"], item["doc"], job))
             if outcome["stored"]:
                 self.waiting.pop(job, None)
@@ -277,12 +293,13 @@ def build(env):
     box = service_config.required(env, "ROMAX_BOX_SOCKET")
     listed = settings["allowed_hashes_file"]
     service_config.allowed_hashes(listed)
+    guard = capacity_guard.Guard(capacity_guard.limits_from_env(env))
     database = service_config.connect(settings)
     database.verify()
     storage.sign_in()
     return Dispatcher(Queue(database), RemoteIssuer(path, scanner_uid), storage,
                       RemoteRunner(box, box_uid), lambda: service_config.allowed_hashes(listed),
-                      controlled=settings["limit"])
+                      controlled=settings["limit"], guard=guard)
 
 
 def main():
@@ -299,7 +316,7 @@ def main():
             if "--once" in sys.argv:
                 return
             time.sleep(5)
-    except ConfigError as exc:
+    except (ConfigError, capacity_guard.GuardConfigError) as exc:
         print("not started: %s" % exc, file=sys.stderr)
         sys.exit(78)
     except (Unavailable, Failure):

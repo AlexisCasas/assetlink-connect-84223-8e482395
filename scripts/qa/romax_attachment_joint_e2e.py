@@ -623,8 +623,8 @@ def limits(a):
     original = broker.docker_command
 
     def hostile(code):
-        def command(image, name):
-            args = original(image, name)
+        def command(image, name, conf=None):
+            args = original(image, name, conf)
             return args[:-1] + ["--entrypoint", "python", args[-1], "-c", code]
         return command
 
