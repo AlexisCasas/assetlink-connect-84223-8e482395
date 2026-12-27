@@ -215,7 +215,7 @@ class PodmanUnitTemplate(unittest.TestCase):
         groups = next(l for l in text.splitlines() if l.startswith("SupplementaryGroups=")).split("=")[1].split()
         self.assertEqual(set(groups), {"romax-link"})
         self.assertNotRegex(settings_of(text), r"(?i)docker")
-        for line in ("User=romax-box", "Group=romax-link", "EnvironmentFile=/etc/romax/box.env", "Environment=ROMAX_CONTAINER_CLI=podman",
+        for line in ("User=romax-box", "Group=romax-box", "EnvironmentFile=/etc/romax/box.env", "Environment=ROMAX_CONTAINER_CLI=podman",
                      "Delegate=cpu memory pids", "DelegateSubgroup=supervisor", "RestartPreventExitStatus=78", "ProtectSystem=strict", "ReadOnlyPaths=/opt/romax /etc/romax",
                      "python3 -E -s -B /opt/romax/workers/romax-extraction/box_service.py"):
             self.assertIn(line, text)
