@@ -16,9 +16,9 @@ import secrets
 import sys
 import uuid
 
-import service_config
-
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))  # also works under `python3 -I`, which does not add the script's folder
+import service_config  # noqa: E402
 ROLES = (("scanner", "romax_scan_api"), ("worker", "romax_work_api"), ("reader", "romax_reader"))
 PEOPLE = ("owner_a", "owner_b")
 PLACEHOLDER = re.compile(r"CHANGE-ME|abcdefghijklmnopqrst|example\.invalid|PUBLIC-ANON-KEY|sha256:0{64}")
