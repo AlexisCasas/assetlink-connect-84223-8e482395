@@ -48,3 +48,10 @@ Solo lectura. Se ejecuta COMO cada usuario de servicio con su `.env` cargado por
 
 ## 8. Motor de contenedores
 Podman usa `crun` (paquete propio de ROMAX), no el `runc` que instaló Docker: así una actualización de Docker no cambia cómo corren los lectores. Instalación simulada en la VPS: 16 paquetes nuevos, 0 actualizados, 0 eliminados, unos 170 MB.
+
+## 9. Hallazgos del ensayo en un entorno desechable (Ubuntu 24.04, systemd 255, cgroup v2)
+- Sin `DelegateSubgroup=supervisor`, Podman sin privilegios IGNORA en silencio `--memory`, `--pids-limit` y `--cpus` (el contenedor corre en el cgroup de la unidad y hereda sus topes). `podman info` y `verify_controls` pasan igualmente. Con el subgrupo, los contenedores reciben 256 MiB / 32 procesos / 1 CPU reales. Ya esta en `romax-box-podman.service`.
+- systemd expande `${VAR}` y `%` en las lineas `Exec*`: ninguna puede usarlos (hay una prueba).
+- `freshclam` necesita unos 720 MiB al comprobar las bases; 512 MiB no bastan.
+- El cliente del producto (`clamav_guard`) exige que el socket de clamd no tenga permisos de grupo ni de otros (modo 600) salvo que se nombre el grupo.
+- Ubuntu 24.04 no trae `clamdscan` en los paquetes del ensayo; se usa el cliente del producto.
