@@ -117,37 +117,87 @@ class RunsTheConfiguredProgram(unittest.TestCase):
 
 
 class ControlsMustBeReal(unittest.TestCase):
+    """The launcher reads the limits the KERNEL enforces inside a probe container; a limit that is not applied stops it."""
     PODMAN = container_cli.settings({"ROMAX_CONTAINER_CLI": "podman"})
+    IMAGE = "romax/reader:test"
+    GOOD = "268435456\n32\n100000 100000\n"
+
+    @staticmethod
+    def podman(probe_output, rootless="true\n", calls=None, probe_error=None):
+        def run(cmd, **kwargs):
+            if calls is not None:
+                calls.append(cmd)
+            if cmd[1] == "info":
+                return subprocess.CompletedProcess(cmd, 0, stdout=rootless, stderr="")
+            if probe_error:
+                raise probe_error
+            return subprocess.CompletedProcess(cmd, 0, stdout=probe_output, stderr="")
+        return run
+
+    def check(self, conf, output, **kw):
+        container_cli.verify_controls(conf, self.podman(output, **kw), image=self.IMAGE)
 
     def test_docker_asks_nothing(self):
         calls = []
         container_cli.verify_controls(container_cli.DEFAULT, fake_run(calls=calls))
         self.assertEqual(calls, [])
 
-    def test_all_controllers_delegated(self):
-        container_cli.verify_controls(self.PODMAN, fake_run("true cpu memory pids io "))
+    def test_limits_applied_as_configured_pass(self):
+        self.check(self.PODMAN, self.GOOD)
 
-    def test_a_missing_controller_stops_the_launcher_and_names_it(self):
-        for have, missing in (("true memory pids ", "cpu"), ("true cpu pids ", "memory"), ("true cpu memory ", "pids"), ("true ", "cpu, memory, pids")):
+    def test_the_probe_uses_the_same_limits_the_readers_get_and_no_pull(self):
+        calls = []
+        self.check(self.PODMAN, self.GOOD, calls=calls)
+        probe = calls[1]
+        for flag in ("--memory=256m", "--memory-swap=256m", "--cpus=1", "--pids-limit=32", "--pull=never", "--network=none"):
+            self.assertIn(flag, probe)
+        self.assertEqual(probe[probe.index(self.IMAGE) - 1], "--entrypoint=cat")
+
+    def test_each_limit_that_is_not_applied_stops_the_launcher_and_is_named(self):
+        cases = (("max\n32\n100000 100000\n", "memory"),            # memory unlimited
+                 ("268435456\nmax\n100000 100000\n", "pids"),        # pids unlimited
+                 ("268435456\n32\nmax 100000\n", "cpu"),             # cpu unlimited
+                 ("805306368\n256\n100000 100000\n", "memory"),      # the unit's own limits seen instead of ours (the real finding)
+                 ("268435456\n32\n50000 100000\n", "cpu"),
+                 ("max\nmax\nmax 100000\n", "memory, pids, cpu"))
+        for output, named in cases:
             with self.assertRaises(SettingError) as caught:
-                container_cli.verify_controls(self.PODMAN, fake_run(have))
-            self.assertIn(missing, str(caught.exception))
+                self.check(self.PODMAN, output)
+            self.assertIn(named, str(caught.exception), output)
 
-    def test_without_a_cpu_limit_the_cpu_controller_is_not_required(self):
+    def test_an_incomplete_answer_is_refused(self):
+        for output in ("", "268435456\n", "268435456\n32\n"):
+            with self.assertRaises(SettingError):
+                self.check(self.PODMAN, output)
+
+    def test_without_a_cpu_limit_the_cpu_line_is_not_compared(self):
         conf = container_cli.settings({"ROMAX_CONTAINER_CLI": "podman", "ROMAX_READER_CPUS": "off"})
-        container_cli.verify_controls(conf, fake_run("true memory pids "))
+        self.check(conf, "268435456\n32\nmax 100000\n")
+        calls = []
+        self.check(conf, "268435456\n32\nmax 100000\n", calls=calls)
+        self.assertFalse([a for a in calls[1] if a.startswith("--cpus")])
+
+    def test_other_values_are_converted_exactly(self):
+        conf = container_cli.settings({"ROMAX_CONTAINER_CLI": "podman", "ROMAX_READER_MEMORY": "512m", "ROMAX_READER_CPUS": "0.5", "ROMAX_READER_PIDS": "64"})
+        self.check(conf, "536870912\n64\n50000 100000\n")
         with self.assertRaises(SettingError):
-            container_cli.verify_controls(conf, fake_run("true memory "))
+            self.check(conf, "268435456\n32\n100000 100000\n")
 
     def test_podman_running_as_root_or_unknown_is_refused(self):
-        for out in ("false cpu memory pids ", "", "maybe cpu memory pids "):
+        for out in ("false\n", "", "maybe\n"):
             with self.assertRaises(SettingError):
-                container_cli.verify_controls(self.PODMAN, fake_run(out))
+                self.check(self.PODMAN, self.GOOD, rootless=out)
 
-    def test_podman_that_does_not_answer_is_refused(self):
+    def test_podman_that_does_not_answer_or_cannot_run_the_probe_is_refused(self):
         for error in (OSError("not installed"), subprocess.TimeoutExpired("podman", 30), subprocess.CalledProcessError(1, "podman")):
             with self.assertRaises(SettingError):
-                container_cli.verify_controls(self.PODMAN, fake_run(error=error))
+                container_cli.verify_controls(self.PODMAN, fake_run(error=error), image=self.IMAGE)
+            with self.assertRaises(SettingError):
+                self.check(self.PODMAN, self.GOOD, probe_error=error)
+
+    def test_without_an_image_it_does_not_guess(self):
+        with self.assertRaises(SettingError):
+            container_cli.verify_controls(self.PODMAN, self.podman(self.GOOD))
 
 
 def settings_of(text):

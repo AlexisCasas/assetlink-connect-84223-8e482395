@@ -94,7 +94,7 @@ def main():
     try:
         runner, path, worker_uid, conf = build(dict(os.environ))
         try:
-            container_cli.verify_controls(conf)  # podman: every limit we pass must be enforceable, or we do not start
+            container_cli.verify_controls(conf, image=os.environ.get(next(iter(IMAGES.values()))))  # podman: read the limits the kernel enforces, or do not start
         except container_cli.SettingError as exc:
             raise ConfigError(str(exc)) from None
         lock = open(path + ".lock", "w")

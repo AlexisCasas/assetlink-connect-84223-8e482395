@@ -55,3 +55,8 @@ Podman usa `crun` (paquete propio de ROMAX), no el `runc` que instaló Docker: a
 - `freshclam` necesita unos 720 MiB al comprobar las bases; 512 MiB no bastan.
 - El cliente del producto (`clamav_guard`) exige que el socket de clamd no tenga permisos de grupo ni de otros (modo 600) salvo que se nombre el grupo.
 - Ubuntu 24.04 no trae `clamdscan` en los paquetes del ensayo; se usa el cliente del producto.
+
+## 10. Hallazgos del primer ensayo en la VPS real (2026-12-27) y su corrección
+- `verify_controls` ya no pregunta a Podman qué controladores cree tener (`podman info` los lista vacíos con `DelegateSubgroup=supervisor` aunque los límites sí se apliquen, y con otras configuraciones puede decir que sí sin aplicarlos). Ahora lanza un contenedor descartable con exactamente los límites del lector (`--memory`, `--memory-swap`, `--cpus`, `--pids-limit`, sin red, sin descarga) y lee lo que el NÚCLEO aplica (`memory.max`, `pids.max`, `cpu.max`). Si alguno no coincide, el lanzador no arranca (exit 78). Las pruebas incluyen los casos «sin límite», «hereda los límites de la unidad» y «respuesta incompleta».
+- El perfil AppArmor de Ubuntu para `/usr/sbin/clamd` solo permite leer `/etc/clamav/clamd.conf` y escribir el socket en `/run/clamav/clamd.ctl`. Una configuración o un socket en otra ruta se deniegan (no se debilita el perfil: se usan sus rutas).
+- Los paquetes de Podman activan por sí solos `podman-restart.service` (que ejecuta `podman start --all` como root y crea `/var/lib/containers`); hay que enmascarar las unidades de sistema de Podman antes de instalar.

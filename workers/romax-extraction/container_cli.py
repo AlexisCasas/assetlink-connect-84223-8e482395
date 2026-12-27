@@ -38,22 +38,49 @@ def settings(env):
     return {"cli": cli, "memory": memory, "cpus": cpus, "pids": pids}
 
 
-def verify_controls(conf, run=subprocess.run):
-    """Podman without privileges silently depends on the host delegating cgroup controllers to the user.
-    Ask Podman what it really has and refuse to start if a limit we pass could not be enforced."""
+def expected_limits(conf):
+    """What the kernel must report inside the container for the limits we pass: (memory bytes, cpu.max text or None, pids)."""
+    memory = int(conf["memory"][:-1]) * 1024 * 1024
+    cpu = None if conf["cpus"] == "off" else "%d 100000" % round(float(conf["cpus"]) * 100000)
+    return memory, cpu, int(conf["pids"])
+
+
+def verify_controls(conf, run=subprocess.run, image=None):
+    """Podman without privileges silently ignores --memory/--pids-limit/--cpus when the host does not delegate the cgroup
+    controllers to the user's own cgroup, and `podman info` can say "yes" or "nothing" regardless (with
+    DelegateSubgroup= it lists no controllers although the limits do apply). So do not ask Podman what it thinks: start a
+    throw-away container with exactly the limits we pass and read what the KERNEL enforces from inside it. Refuse to
+    start if any of them is not the one configured. `image` is one of the reader images (already local, never pulled)."""
     if conf["cli"] != "podman":
         return
+    if not image:
+        raise SettingError("no image to check the limits with; not starting")
     try:
-        info = run(["podman", "info", "--format",
-                    "{{.Host.Security.Rootless}} {{range .Host.CgroupControllers}}{{.}} {{end}}"],
-                   capture_output=True, text=True, timeout=30, check=True).stdout.split()
+        rootless = run(["podman", "info", "--format", "{{.Host.Security.Rootless}}"],
+                       capture_output=True, text=True, timeout=30, check=True).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         raise SettingError("podman did not answer; not starting") from None
-    if not info or info[0] != "true":
+    if rootless != "true":
         raise SettingError("podman is not running without privileges; refusing")
-    have = set(info[1:])
-    need = {"memory", "pids"} | ({"cpu"} if conf["cpus"] != "off" else set())
-    missing = sorted(need - have)
-    if missing:
-        raise SettingError("cgroup controllers not delegated to this user: " + ", ".join(missing)
-                          + " (the limits would not apply)")
+    cpu_flag = [] if conf["cpus"] == "off" else ["--cpus=" + conf["cpus"]]
+    probe = ["podman", "run", "--rm", "--pull=never", "--network=none", "--read-only", "--user=65532:65532",
+             "--cap-drop=ALL", "--security-opt=no-new-privileges=true", "--memory=" + conf["memory"],
+             "--memory-swap=" + conf["memory"], *cpu_flag, "--pids-limit=" + conf["pids"], "--log-driver=none",
+             "--entrypoint=cat", image, "/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/pids.max", "/sys/fs/cgroup/cpu.max"]
+    try:
+        seen = run(probe, capture_output=True, text=True, timeout=60, check=True).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        raise SettingError("could not read the limits podman applies; not starting") from None
+    memory, cpu, pids = expected_limits(conf)
+    wrong = []
+    if len(seen) < 3:
+        wrong = ["memory", "pids", "cpu"]
+    else:
+        if seen[0].strip() != str(memory):
+            wrong.append("memory")
+        if seen[1].strip() != str(pids):
+            wrong.append("pids")
+        if cpu is not None and seen[2].strip() != cpu:
+            wrong.append("cpu")
+    if wrong:
+        raise SettingError("limits not enforced by the kernel: " + ", ".join(wrong) + " (refusing to start)")
