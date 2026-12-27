@@ -5,7 +5,8 @@
 #   ensayo-integrado.sh ver <etapa>      imprime EXACTAMENTE lo que haria la etapa, sin ejecutar nada (no necesita root)
 #   ensayo-integrado.sh <etapa>          la ejecuta (root)
 # Etapas, en orden:
-#   previo instalar imagenes firmas credenciales arrancar datos ronda1 ronda2 ronda3 detener revertir verificar
+#   previo instalar imagenes firmas credenciales datos arrancar ronda1 ronda2 ronda3 detener revertir verificar
+# (datos va ANTES de arrancar: los servicios inician sesion al arrancar y necesitan sus cuentas y la marca del proyecto de pruebas.)
 # Las etapas datos/ronda1/ronda2 terminan pidiendo UN paso al propietario del proyecto de pruebas (pegar un SQL en su editor).
 #
 # Alcance: usuarios romax-scan, romax-work, romax-box; grupos romax-av, romax-link; romax.slice; carpetas /opt/romax /etc/romax
@@ -331,10 +332,11 @@ st_arrancar(){
   local M; M=$( [ $DRY = 1 ] && echo 99999 || mem )
   [ "$M" -ge $MIN_MEM_CLAMD ] || fail "memoria libre ${M} MiB < ${MIN_MEM_CLAMD}: no se arrancan los servicios ahora"
   [ $DRY = 1 ] || [ -s /etc/romax/worker.env ] || fail "ejecuta antes la etapa credenciales"
+  [ $DRY = 1 ] || [ -s $INTEG/world.json ] || fail "ejecuta antes la etapa datos (y el SQL del propietario)"
   say "--- guardia de capacidad con los umbrales actuales (solo lectura)"
   if [ $DRY = 1 ]; then echo "  + python3 -I -c 'capacity_guard.Guard(limits_from_env(<worker.env>)).admit()'"
   else python3 -I -c "import sys;sys.path.insert(0,'$CODE');import capacity_guard as g,integrado_setup as s;env=s.parse(open('/etc/romax/worker.env').read());gd=g.Guard(g.limits_from_env(env));print('admite' if gd.admit() else 'RETIENE', gd.last)"; fi
-  say "--- arranque en orden: romax-clamd, romax-box-podman (verifica los limites reales y no arranca si no se aplican), romax-scan, romax-work"
+  say "--- arranque en orden: romax-clamd, romax-box-podman (verifica los limites reales y no arranca si no se aplican), romax-scan, romax-work (si el proyecto no esta marcado o faltan las cuentas, se niegan a arrancar)"
   units_up
   if [ $DRY = 0 ]; then
     log "memoria: $(systemctl show romax-clamd -p MemoryCurrent -p MemoryPeak | tr '\n' ' ') | slice: $(systemctl show $SLICE -p MemoryCurrent | tr '\n' ' ')"
@@ -343,10 +345,10 @@ st_arrancar(){
 }
 
 st_datos(){
-  need_root; [ $DRY = 1 ] || systemctl is-active --quiet romax-work.service || fail "los servicios no estan arrancados (etapa arrancar)"
+  need_root; [ $DRY = 1 ] || [ -s /etc/romax/worker.env ] || fail "ejecuta antes la etapa credenciales"
   say "--- cuentas ficticias en el proyecto de pruebas, tres archivos ficticios en su Storage, lista de huellas permitidas"
   paso --hashes-file /etc/romax/allowed-hashes.txt preparar
-  say "PASO DEL PROPIETARIO DEL PROYECTO DE PRUEBAS: abrir $INTEG/provision.sql (contiene la clave de firma: no copiarlo a otro sitio ni guardarlo) y ejecutarlo en el editor SQL de $TEST_REF. Despues: etapa ronda1."
+  say "PASO DEL PROPIETARIO DEL PROYECTO DE PRUEBAS: abrir $INTEG/provision.sql (contiene la clave de firma: no copiarlo a otro sitio ni guardarlo) y ejecutarlo en el editor SQL de $TEST_REF (marca el proyecto como de pruebas, guarda la clave de firma y crea las dos empresas ficticias). Despues: etapa arrancar."
 }
 
 st_ronda1(){
