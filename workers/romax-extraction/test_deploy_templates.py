@@ -118,6 +118,18 @@ class Templates(unittest.TestCase):
         text = read("host_setup.sh")
         self.assertNotRegex(text, r"systemctl (start|enable)|openssl|passwd|docker (run|pull)")
 
+    def test_podman_launcher_keeps_its_own_primary_group(self):
+        """Found in the integrated rehearsal: with Group=romax-link rootless Podman's newuidmap refuses the process ('Target
+        process is owned by a different user'). The launcher keeps its own primary group, gets romax-link as a supplementary
+        one, and the socket directory is handed to romax-link AFTER the start (systemd re-applies User:Group at every command)."""
+        unit = read("romax-box-podman.service")
+        self.assertIn("\nGroup=romax-box\n", unit)
+        self.assertNotIn("\nGroup=romax-link\n", unit)
+        self.assertIn("\nSupplementaryGroups=romax-link\n", unit)
+        self.assertIn("\nExecStartPost=+/usr/bin/chgrp romax-link /run/romax-box\n", unit)
+        self.assertNotRegex(unit, r"(?m)^ExecStartPre=.*chgrp")
+        self.assertNotRegex(unit, r"(?m)^SupplementaryGroups=.*docker")
+
     def test_clamd_snippet_has_the_limits_the_end_to_end_tests_run_with(self):
         with open(WORKFLOW, encoding="utf8") as handle:
             line = next(x for x in handle if "LocalSocketGroup romax-av" in x)

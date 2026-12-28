@@ -6,7 +6,9 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=romax-box
-Group=romax-link
+# The PRIMARY group must stay romax-box: rootless Podman's newuidmap refuses a process whose gid is not the user's own
+# ("Target process is owned by a different user"). romax-link is only a supplementary group; the socket directory gets it below.
+Group=romax-box
 # NO docker group: this user never reaches the daemon shared with other projects.
 SupplementaryGroups=romax-link
 EnvironmentFile=/etc/romax/box.env
@@ -16,6 +18,9 @@ Environment=XDG_RUNTIME_DIR=/run/romax-box-xdg
 Environment=CONTAINERS_CONF=/etc/romax/containers.conf
 WorkingDirectory=/opt/romax/workers/romax-extraction
 ExecStartPre=+/usr/bin/chmod 0700 /run/romax-box-xdg
+# systemd re-applies User:Group to the runtime directory at every command it runs, so the group of the socket directory is
+# set AFTER the start (the directory is setgid: the socket the launcher binds afterwards inherits romax-link, mode 660).
+ExecStartPost=+/usr/bin/chgrp romax-link /run/romax-box
 ExecStart=/usr/bin/python3 -E -s -B /opt/romax/workers/romax-extraction/box_service.py
 RuntimeDirectory=romax-box romax-box-xdg
 RuntimeDirectoryMode=2750
