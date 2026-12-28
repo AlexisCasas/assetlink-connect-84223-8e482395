@@ -386,7 +386,11 @@ st_ronda3(){
   need_root; [ $DRY = 1 ] || systemctl is-active --quiet romax-work.service || fail "los servicios no estan arrancados"
   say "--- fallos forzados, uno detras de otro, con el segundo documento (txt_a)"
   say "(1) guardia: con un umbral imposible de memoria la lectura queda RETENIDA y no se toma ningun trabajo"
-  if [ $DRY = 1 ]; then echo "  + complemento temporal de romax-work (EnvironmentFile adicional con ROMAX_GUARD_MEM_MIN_MIB=1048576, reinicio de romax-work, solicitar txt_a, esperar 60 s (esperado: sigue en cola), quitar el complemento y reiniciar romax-work"
+  say "(2) antivirus caido (a continuacion, con el mismo documento): sin clamd se detiene tambien el escaner, no se certifica ni se lee nada; al volver, termina"
+  if [ $DRY = 1 ]; then
+    echo "  + complemento temporal de romax-work (EnvironmentFile adicional con ROMAX_GUARD_MEM_MIN_MIB=1048576), reinicio de romax-work, solicitar txt_a, esperar 60 s (esperado: sigue en cola)"
+    echo "  + systemctl stop romax-clamd (systemd detiene tambien romax-scan, que depende de el); quitar el complemento de la guardia y reiniciar romax-work; esperar 90 s (esperado: no termina: scanner_unavailable)"
+    echo "  + arrancar romax-clamd (esperar su socket), romax-scan (esperar su socket) y reiniciar romax-work (un reinicio libera los trabajos aparcados); esperar a que termine"
   else
     mkdir -p /etc/systemd/system/romax-work.service.d
     printf 'ROMAX_GUARD_MEM_MIN_MIB=1048576\n' > /etc/romax/guardia-forzada.env; chmod 600 /etc/romax/guardia-forzada.env
@@ -394,17 +398,17 @@ st_ronda3(){
     systemctl daemon-reload; systemctl restart romax-work.service; sleep 5
     paso solicitar txt_a
     sleep 60
-    local st; st=$(driver estado txt_a 2>/dev/null | tail -1 || true)
-    case "$st" in *queued*|*pending*) pass "guardia: el trabajo sigue en cola mientras el servidor 'no tiene memoria'";; *) bad "guardia: el trabajo no quedo retenido ($st)";; esac
+    local st; st=$(driver estado txt_a 2>/dev/null | awk '$1=="txt_a"{print $2}' | tail -1)
+    case "$st" in queued|pending) pass "guardia: el trabajo sigue en cola mientras el servidor 'no tiene memoria' ($st)";; *) bad "guardia: el trabajo no quedo retenido (estado: ${st:-desconocido})";; esac
+    journalctl -u romax-work --no-pager --since "-2min" | grep -q '"guard": "held"' && pass "guardia: el servicio lo registro (guard held)" || bad "guardia: no hay registro de 'guard held'"
+    systemctl stop romax-clamd.service
     rm -f /etc/systemd/system/romax-work.service.d/guardia.conf /etc/romax/guardia-forzada.env; systemctl daemon-reload; systemctl restart romax-work.service
-  fi
-  say "(2) antivirus caido: sin clamd no se certifica ni se lee nada; al volver, termina"
-  if [ $DRY = 1 ]; then echo "  + systemctl stop romax-clamd; esperar 90 s (esperado: sigue sin terminar); systemctl start romax-clamd; esperar a que termine"
-  else
-    systemctl stop romax-clamd.service; sleep 90
-    local st2; st2=$(driver estado txt_a 2>/dev/null | tail -1 || true)
-    case "$st2" in *succeeded*|*partial*) bad "antivirus caido: la lectura TERMINO sin antivirus ($st2)";; *) pass "antivirus caido: la lectura no termina ($st2)";; esac
+    sleep 90
+    local st2; st2=$(driver estado txt_a 2>/dev/null | awk '$1=="txt_a"{print $2}' | tail -1)
+    systemctl is-active --quiet romax-scan.service && bad "antivirus caido: el escaner sigue activo" || pass "antivirus caido: el escaner se detuvo con el (fail closed)"
+    case "$st2" in succeeded|partial) bad "antivirus caido: la lectura TERMINO sin antivirus ($st2)";; *) pass "antivirus caido: la lectura no termina (estado: ${st2:-desconocido})";; esac
     systemctl start romax-clamd.service; for i in $(seq 1 150); do [ -S $CLAM_SOCK ] && break; sleep 2; done
+    systemctl start romax-scan.service; for i in $(seq 1 60); do [ -S /run/romax-scan/scanner.sock ] && break; sleep 1; done
     systemctl restart romax-work.service
   fi
   paso esperar txt_a --timeout $READ_TIMEOUT
