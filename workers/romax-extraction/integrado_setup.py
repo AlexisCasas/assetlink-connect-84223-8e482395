@@ -143,7 +143,9 @@ def provision_sql(world, signing_key, ref):
         raise SetupError("not a test project reference")
     out = ["-- ROMAX integrated rehearsal. TEST PROJECT %s ONLY. Contains the signing key: do not keep this text." % ref,
            "BEGIN;",
-           "INSERT INTO romax_runtime_private.test_marker(project_ref) VALUES (%s);" % _text(ref),
+           "INSERT INTO romax_runtime_private.test_marker(project_ref) VALUES (%s) ON CONFLICT (singleton) DO NOTHING;" % _text(ref),
+           "DO $$ BEGIN IF (SELECT project_ref FROM romax_runtime_private.test_marker) <> %s THEN "
+           "RAISE EXCEPTION 'this project is marked as another test project'; END IF; END $$;" % _text(ref),
            "INSERT INTO romax_scan_private.signing_keys(secret) VALUES (decode(%s,'hex'));" % _lit(signing_key, HEX64)]
     for label, o in world["orgs"].items():
         org, op, owner = (_lit(o[k], UUID) for k in ("org", "op", "owner"))
