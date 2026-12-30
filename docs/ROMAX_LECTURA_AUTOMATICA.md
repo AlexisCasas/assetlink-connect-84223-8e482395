@@ -14,7 +14,7 @@ Elegible: adjunto entrante de Gmail, PDF, XLSX, DOCX o TXT, de 1 byte a 10 MiB, 
 - **Operador (SQL):** hace elegible a la organización en `romax_automation_private.eligible_organizations`.
 - **Propietario (pantalla):** «Encender» / «Apagar». Queda auditado en `policy_events`.
 
-Apagada: no se descarga, no se encola, no se toma ni se escanea nada; un trabajo en curso no publica su resultado. Los archivos recibidos mientras estuvo apagada no se procesan solos. Un archivo anterior solo entra si el propietario pulsa «Leer este archivo», que envía su SHA-256; si no coincide, se rechaza. Para el piloto de 30 días, el operador fija `eligible_organizations.expires_at`; al vencer, la base corta automáticamente la captura, las descargas, la cola y la lectura aunque quede un cron llamando al worker.
+Apagada: no se descarga, no se encola, no se toma ni se escanea nada; un trabajo en curso no publica su resultado. Los archivos recibidos mientras estuvo apagada no se procesan solos. Un archivo anterior solo entra si el propietario pulsa «Leer este archivo», que envía su SHA-256; si no coincide, se rechaza. El operador habilita a la organización una vez. La activación del propietario permanece hasta que la apague en One o el operador retire la elegibilidad. Los primeros 30 días son un período de observación; no apagan el servicio. Los archivos recibidos antes de activar quedan pendientes y no se incorporan automáticamente.
 
 Parada total (SQL): `SELECT romax_extract_private.stop_reading('motivo');`
 
@@ -22,7 +22,7 @@ Parada total (SQL): `SELECT romax_extract_private.stop_reading('motivo');`
 El panel avisa de: servicio de lectura sin señal (5 min), conservación sin señal (20 min) o con errores, trabajos detenidos, guardia de capacidad, memoria < 1 GiB, disco < 15 %, firmas > 36 h, cola de más de 30 min y propietario ya no válido. **No hay aviso por correo ni mensaje:** solo la pantalla y `journalctl`.
 
 ## Orden de despliegue (cada paso requiere aprobación)
-Para el primer archivo real, seguir [ROMAX_CANARIO_CHECKLIST.md](ROMAX_CANARIO_CHECKLIST.md): el canario **no** despliega ni programa la conservación de Gmail (pasos 3, 4 y el cron).
+Para la primera activación real, seguir [ROMAX_CANARIO_CHECKLIST.md](ROMAX_CANARIO_CHECKLIST.md). Se despliega y programa el worker de adjuntos; el cron normal de sincronización Gmail queda intacto.
 
 1. Fusionar el PR.
 2. Aplicar `supabase/migrations/20261230120000_romax_attachment_automation.sql`. No enciende nada.
@@ -52,7 +52,7 @@ INSERT INTO romax_runtime_private.permanent_marker(project_ref) VALUES ('hplchns
 -- Clave de firma nueva; borrar la del ensayo.
 DELETE FROM romax_scan_private.signing_keys;
 INSERT INTO romax_scan_private.signing_keys(secret) VALUES (decode('<64 hexadecimales>','hex'));
-INSERT INTO romax_automation_private.eligible_organizations(organization_id,reference,expires_at) VALUES ('<organización ROMAX>','<aprobación y fecha>',clock_timestamp()+interval '30 days');
+INSERT INTO romax_automation_private.eligible_organizations(organization_id,reference) VALUES ('<organización ROMAX>','<aprobación y fecha>');
 ```
 Las tres cuentas de servicio del ensayo están bloqueadas: hay que darles contraseña nueva y desbloquearlas desde el panel de Auth, con los roles `romax_scan_api`, `romax_work_api` y `romax_reader`.
 
@@ -68,10 +68,10 @@ SELECT cron.schedule('romax-gmail-attachments','*/5 * * * *', $$
 $$);
 ```
 
-## Piloto automático de 30 días
-Se limita a una organización ROMAX elegible. Cuando su propietario pulsa «Encender», el worker Gmail conserva en cuarentena los adjuntos entrantes elegibles recibidos desde ese momento (PDF, XLSX, DOCX o TXT, hasta 10 MiB). ClamAV y los lectores aislados los procesan automáticamente; One muestra los estados y propuestas. La revisión, aceptación y cotización siguen siendo humanas. No se procesan históricos automáticamente ni se cambia la sincronización Gmail existente. `expires_at` cierra la compuerta después de 30 días.
+## Operación permanente en One
+Se limita a una organización ROMAX habilitada por el operador. Su propietario enciende la lectura una vez desde One. Desde entonces, los adjuntos elegibles entrantes que queden vinculados a una oportunidad pasan automáticamente a cuarentena, antivirus y lectura aislada. Los que no puedan vincularse permanecen pendientes y no se procesan. Los archivos anteriores a la activación tampoco se procesan automáticamente. El propietario puede apagar la lectura desde One; el operador puede retirar la elegibilidad.
 
-Durante el piloto, comprobar constancias limpias, lecturas y propuestas; aislamiento de otra organización; recuperación de servicios tras reinicio; y fallo cerrado con `romax-clamd` detenido. Al vencer, apagar el cron exacto `romax-gmail-attachments`, detener los servicios y parar la EC2 para dejar de consumir créditos.
+Durante los primeros 30 días, revisar los estados, propuestas, alertas, aislamiento entre organizaciones, recuperación tras reinicio y el cierre seguro cuando ClamAV falla. Al terminar la observación, la operación continúa mientras la organización siga habilitada y la EC2 permanezca activa. El cron de adjuntos es independiente; el cron normal de sincronización Gmail no cambia.
 
 ## Reversión
 1. Apagar en la pantalla o `stop_reading`.
