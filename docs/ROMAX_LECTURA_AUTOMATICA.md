@@ -33,9 +33,13 @@ El panel avisa de: servicio de lectura sin señal (5 min), conservación sin se�
 ### EC2
 - Usar un volumen cifrado: la máquina guardará las contraseñas de los servicios y la clave de firma.
 - Copiar el repositorio en el commit aprobado y ejecutar `sudo bash workers/romax-extraction/deploy/host_setup_podman.sh`. **No se ha ejecutado en ningún servidor.**
-- `scanner.env` y `worker.env`: partir de los `*.env.example`, con `ROMAX_ENVIRONMENT=permanent`, `ROMAX_PERMANENT_PROJECT_REF=hplchnsseylngjopgbtl`, sin `ROMAX_TEST_PROJECT_REF` ni `ROMAX_ALLOWED_HASHES_FILE`. Solo la clave pública (anon). **Nunca `service_role`:** los servicios se niegan a arrancar con ella.
-- `box.env`: `ROMAX_CONTAINER_CLI=podman` y los identificadores de las cuatro imágenes construidas como `romax-box` (`Dockerfile.{txt,docx,pdf,xlsx}`).
-- Comprobar con `preflight.py` (sin secretos en la salida) y después `systemctl enable --now romax-clamd romax-box romax-scan romax-work`.
+- El lector `romax-box.service` requiere `NoNewPrivileges=false` para que rootless Podman pueda usar `newuidmap`/`newgidmap`. Es una reducción deliberada de una protección del servicio; revisar y aprobar ese riesgo antes de arrancar cualquier servicio ROMAX.
+- Las plantillas `deploy/scanner.permanent.env.example`, `deploy/worker.permanent.env.example` y `deploy/box.env.example` contienen solo marcadores y comienzan con `ROMAX_ATTACHMENTS_ENABLED=false`. Copiarlas a `/etc/romax/` y reemplazar todos los valores de ejemplo manualmente. No habilitar servicios con `CHANGE-ME`, IDs 0 ni image IDs de ceros.
+- Para ambos servicios: `ROMAX_ENVIRONMENT=permanent`, `ROMAX_PERMANENT_PROJECT_REF=hplchnsseylngjopgbtl`; sin `ROMAX_TEST_PROJECT_REF`, `ROMAX_ALLOWED_HASHES_FILE` ni `service_role`. Solo la clave pública anon de producción.
+- Construir cuatro lectores en el host dedicado como `romax-box`: `sudo -u romax-box bash /opt/romax/workers/romax-extraction/deploy/build_reader_images.sh`. El único acceso de red de contenedor en ese script descarga el wheel de PDF fijado por hash; después los cuatro `podman build` usan `--network=none`. La imagen Python se resuelve a digest antes de construir y el script imprime los cuatro IDs inmutables.
+- Copiar los cuatro valores `ROMAX_READER_IMAGE_*` impresos a `/etc/romax/box.env`; conservar esos IDs `sha256:` completos, nunca tags. Para repetir exactamente el build, pasar `ROMAX_PYTHON_BASE_REF=docker.io/library/python@sha256:<digest>` (el script imprime el digest usado).
+- Revisar UIDs/GIDs y umbrales de guardia según mediciones reales antes de quitar el interruptor apagado. El `NoNewPrivileges=false` del servicio box es parte de esa revisión.
+- Comprobar con `preflight.py` (sin secretos en la salida). Arrancar `romax-clamd`, `romax-box`, `romax-scan` y `romax-work` requiere aprobación separada.
 
 ### SQL del operador (con valores generados por el responsable, nunca en el repositorio)
 ```sql
@@ -55,7 +59,9 @@ SELECT cron.schedule('romax-gmail-attachments','*/5 * * * *', $$
   SELECT net.http_post(
     url := 'https://hplchnsseylngjopgbtl.supabase.co/functions/v1/romax-gmail-attachment-worker',
     headers := jsonb_build_object('x-romax-worker-secret',
-      (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name='romax_attachment_worker_secret')))
+      (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name='romax_attachment_worker_secret')),
+    timeout_milliseconds := 150000
+  )
 $$);
 ```
 
