@@ -1,47 +1,48 @@
-# Canario ROMAX: un solo XLSX en producción
+# Piloto ROMAX en One: automatización de adjuntos durante 30 días
 
-**No ejecutar sin las autorizaciones.** Ningún secreto va a GitHub, chat ni capturas. La clave `service_role` no se usa. **Nunca `supabase db push`.** Detalle: [ROMAX_LECTURA_AUTOMATICA.md](ROMAX_LECTURA_AUTOMATICA.md).
+**No ejecutar sin las autorizaciones.** Ningún secreto va a GitHub, chat ni capturas. No usar `service_role`. **Nunca `supabase db push`.** Alcance: una organización ROMAX; adjuntos Gmail entrantes elegibles desde que el propietario enciende la lectura; revisión humana en One. Los históricos no entran solos.
 
 ## Autorizaciones (propietario)
-- [ ] A1 Operar en AWS de forma continua (~77 US$/mes; confirmar que el plan de la cuenta lo permite) y crear la instancia.
+- [ ] A1 Ejecutar un piloto de 30 días con el plan Gratis y créditos disponibles; estimado EC2 ~US$77 por mes. Confirmar saldo y elegibilidad antes de iniciar.
 - [ ] A2 Aceptar `NoNewPrivileges=false` en `romax-box`.
-- [ ] A3 Fusionar el PR y aplicar **solo** `20261230120000_romax_attachment_automation.sql` y su SQL de operador.
-- [ ] A4 Activar cuentas de servicio, servicios de la EC2 y la organización.
-- [ ] A5 Dos variables de Vercel Production y despliegue manual; mantener ausente o desactivado solo el cron de conservación de adjuntos. No modificar el cron de sincronización Gmail existente.
-- [ ] A6 Elegir el XLSX (nombre y huella de 12 caracteres): ______
+- [ ] A3 Fusionar el PR y aplicar solo `20261230120000_romax_attachment_automation.sql` más su SQL de operador.
+- [ ] A4 Activar las cuentas de servicio y los servicios de la EC2.
+- [ ] A5 Desplegar la función de conservación de adjuntos y activar únicamente su cron; mantener intacto el cron de sincronización Gmail existente.
+- [ ] A6 Identificar la organización ROMAX exacta. La elegibilidad vence automáticamente a los 30 días.
 
-## Pasos (propietario u operador autorizado)
-**1. Instancia** (consola AWS, us-east-2): Ubuntu 24.04, `m7i-flex.large`, gp3 40 GB **Encrypted**, SSH solo desde tu IP.
-- [ ] Verificar en *Volumes*: `Encrypted = Yes`. Detener la instancia del ensayo (no borrarla).
+## Preparación (propietario u operador autorizado)
+**1. Instancia** (AWS, us-east-2): Ubuntu 24.04, `m7i-flex.large`, gp3 de 40 GB con cifrado activado, SSH limitado a tu IP.
+- [ ] Verificar en *Volumes*: `Encrypted = Yes`. Detener la instancia del ensayo; no borrarla.
 
 **2. Instalar** (SSH desde tu PC; la llave no sale de ella):
 ```bash
 git clone https://github.com/AlexisCasas/assetlink-connect-84223-8e482395.git romax && cd romax
 git checkout <commit fusionado> && git rev-parse HEAD
 sudo bash workers/romax-extraction/deploy/host_setup_podman.sh
-# Con sudo a secas: el script se relanza como romax-box (Podman nunca corre como root). «sudo -u romax-box» falla.
 sudo bash /opt/romax/workers/romax-extraction/deploy/build_reader_images.sh
 d=workers/romax-extraction/deploy
 sudo install -m 600 $d/scanner.permanent.env.example /etc/romax/scanner.env
 sudo install -m 600 $d/worker.permanent.env.example /etc/romax/worker.env
 sudo install -m 600 $d/box.env.example /etc/romax/box.env
-id -u clamav; id -u romax-scan; id -u romax-work; id -u romax-box; getent group romax-av; getent group romax-link
+id -u clamav; id -u romax-scan; id -u romax-work; id -u romax-box
+getent group romax-av; getent group romax-link
 ```
-- [ ] Salen 4 líneas `ROMAX_READER_IMAGE_*=sha256:…`; copiar solo esas cuatro a `box.env`. Verificar que `/var/lib/romax-box` pertenece a `romax-box:romax-link`. Ningún servicio ROMAX activo.
+- [ ] Copiar solo las cuatro líneas `ROMAX_READER_IMAGE_*` al `box.env`. Verificar `/var/lib/romax-box` como `romax-box:romax-link`. Ningún servicio ROMAX activo.
 
-**3. Base** (editor SQL de Supabase, proyecto `hplchnsseylngjopgbtl`):
+**3. Base de producción** (proyecto `hplchnsseylngjopgbtl`):
+Primero consultar solo el cron de conservación ROMAX. No pausar ni cambiar otros trabajos Gmail:
 ```sql
--- Consultar solo el cron de conservación de adjuntos. No tocar el cron de sincronización Gmail.
-SELECT jobid, jobname, active FROM cron.job WHERE jobname = 'romax-gmail-attachments';
--- Si ese job existiera, desactivar únicamente ese job:
-SELECT cron.alter_job(jobid, active := false) FROM cron.job
-WHERE jobname = 'romax-gmail-attachments' AND active;
+SELECT jobid,jobname,active FROM cron.job WHERE jobname='romax-gmail-attachments';
+-- Si existe un job anterior, desactivar solo este:
+SELECT cron.alter_job(jobid,active:=false) FROM cron.job
+WHERE jobname='romax-gmail-attachments' AND active;
 ```
-- [ ] Ejecutar el contenido completo del archivo de migración (solo ese) y después, en una transacción, el «SQL del operador» del documento principal con la organización ROMAX y una clave nueva (`openssl rand -hex 32` en la EC2).
-- [ ] Verificar: `test_marker` vacía, `permanent_marker` = `hplchnsseylngjopgbtl`, una sola clave, una sola organización elegible, `policies` vacía.
-- [ ] Desbloquear las 3 cuentas (roles `romax_scan_api`, `romax_work_api`, `romax_reader`) con contraseñas nuevas, desde Auth. Si el panel no permite fijarlas, el operador usa SQL y borra esa consulta del historial.
+- [ ] Aplicar el contenido completo de la migración nueva y ningún otro archivo de migración.
+- [ ] Ejecutar el SQL de operador del documento principal con `expires_at = clock_timestamp() + interval '30 days'` para la organización ROMAX elegida y una clave de firma nueva.
+- [ ] Verificar marca permanente, una sola clave, exactamente una organización elegible con vencimiento y ninguna política encendida.
+- [ ] Renovar y desbloquear las cuentas de servicio con sus roles correspondientes.
 
-**4. Configurar y comprobar** (EC2): `sudoedit` de los tres `.env`: clave anon, correos, contraseñas, clave de firma, UID/GID del paso 2 y `ROMAX_ATTACHMENTS_ENABLED=true`.
+**4. Configurar EC2**: completar los tres `.env` con la clave anon, usuarios, contraseñas nuevas, clave de firma, UID/GID e IDs de imagen. Mantener `ROMAX_ATTACHMENTS_ENABLED=false` mientras se preparan credenciales; antes del preflight autorizado, ponerlo en `true`.
 ```bash
 base=/opt/romax/workers/romax-extraction
 sudo systemctl start romax-clamd romax-box
@@ -50,25 +51,24 @@ sudo -u romax-scan python3 -E -s -B $base/deploy/host_check.py scan
 for r in scanner:romax-scan worker:romax-work; do sudo systemd-run --pipe --wait -p User=${r#*:} -p EnvironmentFile=/etc/romax/${r%:*}.env /usr/bin/python3 -E -s -B $base/preflight.py ${r%:*}; done
 sudo systemctl start romax-scan romax-work
 ```
-- [ ] Todo `PASS` (si `clamd` falla, esperar a que termine `clamav-freshclam`). Sin trabajos nuevos en `journalctl -u romax-work`.
+- [ ] Preflight y servicios pasan; si ClamAV aún no tiene firmas, esperar a `clamav-freshclam`.
 
-**5. Pantalla:** en Vercel Production, `VITE_ROMAX_EXTRACTION_REVIEW_ENABLED=true` y `VITE_ROMAX_AUTOMATION_ENABLED=true`; desplegar el commit fusionado (la primera también muestra la importación documental).
+**5. One y worker Gmail**
+- [ ] En Vercel Production activar `VITE_ROMAX_EXTRACTION_REVIEW_ENABLED=true` y `VITE_ROMAX_AUTOMATION_ENABLED=true`; desplegar manualmente el commit aprobado.
+- [ ] Desplegar `romax-gmail-attachment-worker` y el cambio de `romax-gmail-connection`.
+- [ ] Configurar los secretos solo en Supabase: `ROMAX_GMAIL_ATTACHMENT_AUTOMATION_ENABLED=true`, secreto nuevo `ROMAX_GMAIL_ATTACHMENT_WORKER_SECRET` (32+ caracteres), y switches de discovery/quarantine en `true`.
+- [ ] Programar solo `romax-gmail-attachments` cada 5 minutos, con timeout de 150 s. Confirmar que el cron existente de sincronización Gmail conserva su configuración.
+- [ ] En One, el propietario ROMAX pulsa «Encender». Desde entonces se procesan adjuntos nuevos elegibles; archivos históricos requieren aprobación individual por huella.
 
-## Límites del canario
-- **No** desplegar `romax-gmail-attachment-worker`, **no** crear su cron ni sus secretos: no hay conservación automática.
-- Nadie pulsa «conservar» en adjuntos nuevos mientras dure: encendida la lectura, un adjunto recibido después y conservado **sí** se leería.
-- Los conservados antes de encender no se leen sin aprobación individual. La pantalla avisará que la conservación no corre: es lo esperado.
+## Revisión del piloto
+- [ ] Durante 30 días, revisar en One los estados y propuestas. Nada se acepta, cotiza, guarda ni envía automáticamente.
+- [ ] Confirmar aislamiento de otra organización y que si ClamAV falla, el lector no procesa y aparece el estado/alerta.
+- [ ] El vencimiento de `eligible_organizations.expires_at` cierra la compuerta en la base sin intervención: no se consultan nuevos adjuntos en Gmail, no se descargan, no se encolan ni se leen.
 
-**6. Canario** (propietario, en One): abrir la solicitud del XLSX → **Encender** → **Leer este archivo** (solo ese; comprobar la huella de A6) → **Confirmar**.
-- [ ] Constancia limpia, lectura y propuestas con evidencia; nada aprobado, guardado ni enviado.
-- [ ] Exactamente una admisión y un trabajo nuevo:
-```sql
-SELECT origin, left(source_hash,12), admitted_at FROM romax_automation_private.admissions;
-SELECT status, left(source_hash,12), created_at FROM romax_extract_private.jobs ORDER BY created_at DESC LIMIT 3;
-```
-- [ ] Otro usuario de otra organización no ve nada. Con `romax-clamd` detenido no se lee y aparece la alerta.
-
-**7. Cierre:** revisar el resultado → **Apagar** → `sudo systemctl stop romax-work romax-scan romax-box romax-clamd`. El cron de conservación de adjuntos queda ausente o desactivado; el cron de sincronización Gmail existente no se cambia. Reactivar conservación automática requiere una decisión y autorización posteriores.
+## Cierre al día 30
+- [ ] Apagar solo el cron `romax-gmail-attachments`; no cambiar el cron de sincronización Gmail.
+- [ ] En One, el propietario apaga la lectura. Detener los servicios ROMAX y parar la EC2 en AWS para cortar el costo.
+- [ ] Conservar resultados y evidencia; una extensión o activación permanente requiere otra autorización.
 
 ## Reversión inmediata
-`SELECT romax_extract_private.stop_reading('canario');` → detener los servicios → quitar las dos variables y redesplegar el commit anterior. Deshacer la migración: sección «Reversión» del documento principal.
+`SELECT romax_extract_private.stop_reading('canario');` → desactivar el cron exacto `romax-gmail-attachments` → detener servicios → parar la EC2. Quitar variables de Vercel solo si se decide revertir la pantalla; usar la reversión de la migración únicamente tras exportar evidencia y aprobarlo.
