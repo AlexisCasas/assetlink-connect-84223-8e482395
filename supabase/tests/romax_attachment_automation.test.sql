@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
-SELECT plan(53);
+SELECT plan(49);
 
 -- Two providers. Only the first is made eligible. Synthetic rows only.
 INSERT INTO auth.users(id,email) VALUES
@@ -121,19 +121,12 @@ UPDATE romax_automation_private.policies SET enabled=true WHERE organization_id=
 UPDATE public.organization_members SET is_active=false WHERE organization_id='a0700000-0000-4000-8000-000000000001';
 SELECT is(romax_automation_private.mail_targets('a0700000-0000-4000-8000-000000000001',5)->>'enabled','false','without an active owner the mail side stops');
 
--- The pilot is time-boxed: expiry closes mail discovery, downloads, queueing and the owner switch.
-UPDATE public.organization_members SET is_active=true WHERE organization_id='a0700000-0000-4000-8000-000000000001';
-UPDATE romax_automation_private.eligible_organizations SET expires_at=statement_timestamp()-interval '1 second'
+-- Permanent activation: it remains on after the first month, with no timed shutdown.
+UPDATE romax_automation_private.policies SET enabled_since=statement_timestamp()-interval '31 days'
  WHERE organization_id='a0700000-0000-4000-8000-000000000001';
-SELECT ok(NOT romax_automation_private.is_on('a0700000-0000-4000-8000-000000000001'),'expired eligibility closes the policy');
-SELECT is(romax_automation_private.mail_targets('a0700000-0000-4000-8000-000000000001',5)->>'enabled','false','expiry stops Gmail discovery before it opens the mailbox');
-SELECT is(romax_automation_private.download_candidates('a0700000-0000-4000-8000-000000000001','a0700000-0000-4000-8000-000000000004'),'[]'::jsonb,'expiry stops quarantine downloads');
-SELECT is((romax_automation_private.sweep()->>'queued')::int,0,'expiry stops new reading jobs');
-SET LOCAL ROLE authenticated;
-SELECT throws_ok($SELECT public.romax_automation_set('a0700000-0000-4000-8000-000000000001',true)$,'55000',NULL,'an expired pilot cannot be turned back on');
-SELECT is(public.romax_automation_status('a0700000-0000-4000-8000-000000000001','a0700000-0000-4000-8000-000000000004')->>'available','false','expired pilot is no longer available in One');
-SELECT is(public.romax_automation_status('a0700000-0000-4000-8000-000000000001','a0700000-0000-4000-8000-000000000004')->>'enabled','false','One shows the expired pilot as off');
-RESET ROLE;
+SELECT ok(romax_automation_private.is_on('a0700000-0000-4000-8000-000000000001'),'activation remains on after 30 days');
+SELECT is(romax_automation_private.mail_targets('a0700000-0000-4000-8000-000000000001',5)->>'enabled','true','Gmail discovery remains enabled after 30 days');
+SELECT is((romax_automation_private.sweep()->>'queued')::int,0,'permanent automation does not duplicate completed work');
 
 -- Stop everything.
 SELECT is((romax_extract_private.stop_reading('synthetic stop')->>'policies_turned_off')::int,1,'one call turns the policy off');
