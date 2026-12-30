@@ -67,3 +67,7 @@ Pruebas: `tests/romax-ai-assist-history.test.ts` (6, con proveedor simulado). Ha
 ### Estado de cada propuesta (panel)
 
 Cada propuesta muestra su estado: **Pendiente**, **Aceptada/Corregida · falta agregar**, **Agregada al borrador**, **Ya existía; no se agregó** o **Rechazada**. Un resumen sobre la lista cuenta cada estado. Al pulsar «Agregar aceptadas» solo se envían las decisiones aún no aplicadas; lo ya agregado queda bloqueado en el panel, así que un segundo clic no duplica nada. Un resultado nuevo del asistente empieza limpio. Nada se guarda: el borrador sigue siendo local hasta «Guardar nueva versión».
+
+## Demo de cotización asistida en Preview (2026-12-29)
+
+Ruta `/demo-cotizacion-asistida`, solo en builds Preview de Vercel. `vite.config.ts` define `__ROMAX_PREVIEW_DEMO__` como `VERCEL_ENV === "preview"` al compilar (no hay variable que configurar); `main.tsx` importa la demo dinámicamente detrás de esa constante, así que en producción (y en local/CI) el código y sus textos no existen en el paquete. La demo reutiliza `AiAssistLauncher`, `AiAssistPanel`, el validador y `createAssistHandler` reales; el único "proveedor" es un `fetch` simulado en memoria. No usa Supabase ni red, no guarda ni envía, no conecta Gemini. Comprobaciones: `tests/romax-preview-demo.test.ts` (estáticas) y `scripts/qa/check-preview-demo-build.mjs` (compila production/development/sin variable/preview y busca marcadores), ambas en el workflow `romax-preview-demo.yml`. Captura del recorrido: `docs/demo/recorrido-cotizacion-asistida.png`.

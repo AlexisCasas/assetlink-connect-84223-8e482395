@@ -18,8 +18,8 @@ const serverInvoke:Invoke=async body=>{const {data,error}=await supabase.functio
 
 export type HistoryAccess={org:string;clientId:string|null;siteId:string|null;loaders?:HistoryLoaders};
 
-export default function AiAssistLauncher({opportunityId,subject,draft,disabled,onApply,invoke=serverInvoke,history}:{opportunityId:string;subject:string;draft:Draft;disabled:boolean;onApply:(draft:Draft)=>void;invoke?:Invoke;history?:HistoryAccess}){
- const [email,setEmail]=useState(''),[doc,setDoc]=useState(''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false);
+export default function AiAssistLauncher({opportunityId,subject,draft,disabled,onApply,invoke=serverInvoke,history,defaults}:{opportunityId:string;subject:string;draft:Draft;disabled:boolean;onApply:(draft:Draft)=>void;invoke?:Invoke;history?:HistoryAccess;defaults?:{email?:string;doc?:string}}){
+ const [email,setEmail]=useState(defaults?.email??''),[doc,setDoc]=useState(defaults?.doc??''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false);
  const [run,setRun]=useState<RunResult|null>(null),[picks,setPicks]=useState<HistoryPick[]>([]);
  const loaders=useMemo(()=>history?(history.loaders??makeHistoryLoaders(supabase,history.org)):null,[history]);
  const input=useMemo(()=>buildAssistInput([

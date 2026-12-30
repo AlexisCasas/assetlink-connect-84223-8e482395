@@ -9,6 +9,10 @@ export default defineConfig(({ mode }) => ({
     host: "::",
     port: 8080,
   },
+  // Solo los builds Preview de Vercel (VERCEL_ENV=preview) llevan la demo de cotización asistida.
+  define: {
+    __ROMAX_PREVIEW_DEMO__: JSON.stringify(process.env.VERCEL_ENV === "preview"),
+  },
   plugins: [
     react(),
     mode === 'development' &&
