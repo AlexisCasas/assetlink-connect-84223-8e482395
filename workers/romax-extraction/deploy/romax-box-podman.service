@@ -20,6 +20,7 @@ ExecStart=/usr/bin/python3 -E -s -B /opt/romax/workers/romax-extraction/box_serv
 RuntimeDirectory=romax-box romax-box-xdg
 RuntimeDirectoryMode=2750
 StateDirectory=romax-box
+StateDirectoryMode=0700
 # Lets Podman create the per-reader cgroups with real limits. The launcher refuses to start if a limit could not apply.
 Delegate=cpu memory pids
 # Found in the disposable rehearsal: without this the main process stays in the unit's own cgroup, the controllers cannot be

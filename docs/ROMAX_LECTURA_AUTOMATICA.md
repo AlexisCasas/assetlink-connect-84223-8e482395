@@ -22,6 +22,8 @@ Parada total (SQL): `SELECT romax_extract_private.stop_reading('motivo');`
 El panel avisa de: servicio de lectura sin señal (5 min), conservación sin señal (20 min) o con errores, trabajos detenidos, guardia de capacidad, memoria < 1 GiB, disco < 15 %, firmas > 36 h, cola de más de 30 min y propietario ya no válido. **No hay aviso por correo ni mensaje:** solo la pantalla y `journalctl`.
 
 ## Orden de despliegue (cada paso requiere aprobación)
+Para el primer archivo real, seguir [ROMAX_CANARIO_CHECKLIST.md](ROMAX_CANARIO_CHECKLIST.md): el canario **no** despliega ni programa la conservación de Gmail (pasos 3, 4 y el cron).
+
 1. Fusionar el PR.
 2. Aplicar `supabase/migrations/20261230120000_romax_attachment_automation.sql`. No enciende nada.
 3. Desplegar las funciones `romax-gmail-attachment-worker` y `romax-gmail-connection` (cambia un archivo compartido).
@@ -36,8 +38,9 @@ El panel avisa de: servicio de lectura sin señal (5 min), conservación sin se�
 - El lector `romax-box.service` requiere `NoNewPrivileges=false` para que rootless Podman pueda usar `newuidmap`/`newgidmap`. Es una reducción deliberada de una protección del servicio; revisar y aprobar ese riesgo antes de arrancar cualquier servicio ROMAX.
 - Las plantillas `deploy/scanner.permanent.env.example`, `deploy/worker.permanent.env.example` y `deploy/box.env.example` contienen solo marcadores y comienzan con `ROMAX_ATTACHMENTS_ENABLED=false`. Copiarlas a `/etc/romax/` y reemplazar todos los valores de ejemplo manualmente. No habilitar servicios con `CHANGE-ME`, IDs 0 ni image IDs de ceros.
 - Para ambos servicios: `ROMAX_ENVIRONMENT=permanent`, `ROMAX_PERMANENT_PROJECT_REF=hplchnsseylngjopgbtl`; sin `ROMAX_TEST_PROJECT_REF`, `ROMAX_ALLOWED_HASHES_FILE` ni `service_role`. Solo la clave pública anon de producción.
-- Construir cuatro lectores en el host dedicado como `romax-box`: `sudo -u romax-box bash /opt/romax/workers/romax-extraction/deploy/build_reader_images.sh`. El único acceso de red de contenedor en ese script descarga el wheel de PDF fijado por hash; después los cuatro `podman build` usan `--network=none`. La imagen Python se resuelve a digest antes de construir y el script imprime los cuatro IDs inmutables. Copiar solo las cuatro líneas `ROMAX_READER_IMAGE_*` a `box.env`; el digest base se informa por separado para repetir el build.
-- Copiar los cuatro valores `ROMAX_READER_IMAGE_*` impresos a `/etc/romax/box.env`; conservar esos IDs `sha256:` completos, nunca tags. Para repetir exactamente el build, pasar `ROMAX_PYTHON_BASE_REF=docker.io/library/python@sha256:<digest>` (el script imprime el digest usado).
+- Construir los cuatro lectores, con `romax-box` detenido: `sudo bash /opt/romax/workers/romax-extraction/deploy/build_reader_images.sh`. El script se vuelve a ejecutar como `romax-box` en una unidad transitoria con el mismo usuario, grupo y directorios que el servicio. Solo descarga la imagen Python (resuelta a digest) y el paquete de PDF fijado por hash; los cuatro `podman build` van sin red.
+- Copiar a `/etc/romax/box.env` las cuatro líneas `ROMAX_READER_IMAGE_*` impresas, con sus IDs `sha256:` completos, nunca tags. Para repetir el build: `sudo ROMAX_PYTHON_BASE_REF=docker.io/library/python@sha256:<digest> bash …/build_reader_images.sh`.
+- Comprobación sin credenciales y con archivos sintéticos: `deploy/host_check.py read` como `romax-work` y `deploy/host_check.py scan` como `romax-scan`.
 - Revisar UIDs/GIDs y umbrales de guardia según mediciones reales antes de quitar el interruptor apagado. El `NoNewPrivileges=false` del servicio box es parte de esa revisión.
 - Mantener `ROMAX_ATTACHMENTS_ENABLED=false` durante la preparación. Solo después de aprobar explícitamente el canario, reemplazar todos los marcadores, poner el interruptor en `true` y ejecutar `preflight.py` (no arranca servicios ni imprime secretos). Iniciar `romax-clamd`, `romax-box`, `romax-scan` y `romax-work` requiere la aprobación de activación correspondiente.
 
@@ -81,5 +84,5 @@ Aproximado, todo el mes: instancia `m7i-flex.large` ~70 US$, IPv4 pública ~3,65
 
 ## Sin verificar
 - El modo permanente no se ha probado de punta a punta con ClamAV y contenedores reales: la base se probó en local, los servicios con pruebas unitarias; el canario será la primera ejecución completa.
-- El script de la EC2 y las imágenes en Podman no se han ejecutado.
+- El script de la EC2, el build en Podman, los lectores y ClamAV se prueban en CI (job `host-package`, Ubuntu 24.04 desechable, archivos sintéticos). No se han ejecutado en un servidor propio.
 - El umbral de memoria de la guardia (3000 MiB) es provisional.

@@ -252,7 +252,7 @@ class PodmanUnitTemplate(unittest.TestCase):
             if line.startswith(("ROMAX_CONTAINER_CLI", "ROMAX_READER_MEMORY", "ROMAX_READER_CPUS", "ROMAX_READER_PIDS")):
                 key, _, value = line.partition("=")
                 shipped[key] = value
-        self.assertEqual(shipped, {"ROMAX_CONTAINER_CLI": "docker", "ROMAX_READER_MEMORY": "256m",
+        self.assertEqual(shipped, {"ROMAX_CONTAINER_CLI": "podman", "ROMAX_READER_MEMORY": "256m",
                                    "ROMAX_READER_CPUS": "1", "ROMAX_READER_PIDS": "32"})
 
 

@@ -1,17 +1,34 @@
 #!/usr/bin/env bash
 # Build all four ROMAX readers as the dedicated rootless romax-box user.
 # The base image and the PDF wheel are pinned before networkless image builds.
+#     sudo bash build_reader_images.sh
+# Started as root it only re-runs itself as romax-box inside a transient unit that has the same user, groups,
+# storage and runtime folder as romax-box.service: Podman refuses, or mislays, a store created with others.
 set -euo pipefail
 
-[ "$(id -un)" = romax-box ] || { echo "Run as romax-box, never as root." >&2; exit 1; }
+if [ "$(id -u)" = 0 ]; then
+  if systemctl is-active --quiet romax-box.service; then
+    echo "Stop romax-box.service first: it shares the runtime folder." >&2; exit 1
+  fi
+  exec systemd-run --quiet --wait --pipe --collect \
+    -p User=romax-box -p Group=romax-link -p SupplementaryGroups=romax-link \
+    -p Delegate=yes -p DelegateSubgroup=supervisor -p PrivateTmp=true \
+    -p RuntimeDirectory=romax-box-xdg -p RuntimeDirectoryMode=0700 \
+    -p StateDirectory=romax-box -p StateDirectoryMode=0700 -p WorkingDirectory=/var/lib/romax-box \
+    --setenv=HOME=/var/lib/romax-box --setenv=XDG_RUNTIME_DIR=/run/romax-box-xdg \
+    --setenv=CONTAINERS_CONF=/etc/romax/containers.conf \
+    --setenv=ROMAX_PYTHON_BASE_REF="${ROMAX_PYTHON_BASE_REF:-}" \
+    /usr/bin/bash "$(readlink -f -- "$0")"
+fi
+[ "$(id -un)" = romax-box ] || { echo "Run with sudo, or as romax-box." >&2; exit 1; }
 command -v podman >/dev/null || { echo "Podman is not installed." >&2; exit 1; }
 
 source_dir="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 HOME=/var/lib/romax-box
 export HOME
 export CONTAINERS_CONF="${CONTAINERS_CONF:-/etc/romax/containers.conf}"
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$HOME/.local/run}"
-install -d -m 0700 "$XDG_RUNTIME_DIR"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/romax-box-xdg}"
+[ -d "$XDG_RUNTIME_DIR" ] || { echo "Run with sudo so the runtime folder exists." >&2; exit 1; }
 
 base_tag=docker.io/library/python:3.12-slim-bookworm
 if [ -n "${ROMAX_PYTHON_BASE_REF:-}" ]; then
@@ -60,6 +77,8 @@ for kind in txt docx pdf xlsx; do
   podman build --network=none --pull=never --format oci --build-arg "BASE_IMAGE=$base_ref" \
     --file "$context/$kind/Dockerfile" --tag "$tag" "$context/$kind"
   image_id="$(podman image inspect --format '{{.Id}}' "$tag")"
+  # Podman prints the bare identifier; the launcher takes it as sha256:<64 hex>.
+  image_id="sha256:${image_id#sha256:}"
   [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]] || {
     echo "Podman returned an invalid image ID for $kind." >&2; exit 1;
   }
