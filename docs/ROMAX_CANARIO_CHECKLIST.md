@@ -19,14 +19,14 @@
 git clone https://github.com/AlexisCasas/assetlink-connect-84223-8e482395.git romax && cd romax
 git checkout <commit fusionado> && git rev-parse HEAD
 sudo bash workers/romax-extraction/deploy/host_setup_podman.sh
-sudo bash /opt/romax/workers/romax-extraction/deploy/build_reader_images.sh
+sudo -u romax-box bash /opt/romax/workers/romax-extraction/deploy/build_reader_images.sh
 d=workers/romax-extraction/deploy
 sudo install -m 600 $d/scanner.permanent.env.example /etc/romax/scanner.env
 sudo install -m 600 $d/worker.permanent.env.example /etc/romax/worker.env
 sudo install -m 600 $d/box.env.example /etc/romax/box.env
-id -u clamav romax-scan romax-work romax-box; getent group romax-av
+id -u clamav; id -u romax-scan; id -u romax-work; id -u romax-box; getent group romax-av; getent group romax-link
 ```
-- [ ] Salen 4 líneas `ROMAX_READER_IMAGE_*=sha256:…`; copiarlas a `box.env`. Ningún servicio ROMAX activo.
+- [ ] Salen 4 líneas `ROMAX_READER_IMAGE_*=sha256:…`; copiar solo esas cuatro a `box.env`. Verificar que `/var/lib/romax-box` pertenece a `romax-box:romax-link`. Ningún servicio ROMAX activo.
 
 **3. Base** (editor SQL de Supabase, proyecto `hplchnsseylngjopgbtl`):
 ```sql
@@ -64,7 +64,7 @@ SELECT status, left(source_hash,12), created_at FROM romax_extract_private.jobs 
 ```
 - [ ] Otro usuario de otra organización no ve nada. Con `romax-clamd` detenido no se lee y aparece la alerta.
 
-**7. Cierre:** revisar el resultado → **Apagar** → `sudo systemctl stop romax-work romax-scan romax-box romax-clamd` → reactivar el cron con `active := true`. Dejarlo permanente es otra decisión.
+**7. Cierre:** revisar el resultado → **Apagar** → `sudo systemctl stop romax-work romax-scan romax-box romax-clamd`. El cron de Gmail queda desactivado y no se crea uno para este canario. Reactivar conservación automática requiere una decisión y autorización posteriores.
 
 ## Reversión inmediata
 `SELECT romax_extract_private.stop_reading('canario');` → detener los servicios → quitar las dos variables y redesplegar el commit anterior. Deshacer la migración: sección «Reversión» del documento principal.
