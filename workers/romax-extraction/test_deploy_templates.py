@@ -103,6 +103,7 @@ class Templates(unittest.TestCase):
             self.assertIn(text, build)
         self.assertIn('image_id="sha256:${image_id#sha256:}"', build)  # the form broker.py accepts
         self.assertIn("-o romax-box -g romax-link /var/lib/romax-box", setup)
+        self.assertIn("usermod -g romax-link romax-box", setup)  # newuidmap needs the primary group
         self.assertNotRegex(setup, r"systemctl (start|enable --now) romax")
 
     def test_units_use_their_own_user_files_and_groups(self):

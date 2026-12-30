@@ -20,7 +20,9 @@ usermod -d /var/lib/romax-box romax-box
 grep -q '^romax-box:' /etc/subuid || usermod --add-subuids 200000-265535 --add-subgids 200000-265535 romax-box
 usermod -aG romax-av,romax-link romax-scan
 usermod -aG romax-link romax-work
-usermod -aG romax-link romax-box
+# romax-link must be the PRIMARY group: the unit runs with it, and rootless Podman (newuidmap) refuses a process
+# whose group is not the account's own.
+usermod -g romax-link romax-box
 usermod -aG romax-av clamav
 # The reader store: needed to build the images before the launcher has ever started.
 install -d -m 700 -o romax-box -g romax-link /var/lib/romax-box
