@@ -4,6 +4,7 @@ Synthetic files only. The three services (scanner, reader dispatcher, launcher) 
 script prepares the fictitious world, asks for readings the way the application does (a signed-in owner), waits, then
 does the person's side with the application's own functions: review, analysis, price decisions and a SIMULATED quotation.
 
+    claves [--online]  check that operador.env holds real keys of the test project (no value printed)
     preparar         create the five accounts, upload three fictitious files, write provision SQL and the hash list
     base             check the accounts and the test mark (after the project owner ran the provision SQL)
     autorizar L      write the SQL that opens ONE reading window for document L (xlsx_a, txt_a)
@@ -92,6 +93,7 @@ class Session:
             expect(url.startswith("http://127.0.0.1:"), "a local rehearsal uses a loopback API")
         else:
             expect(url == "https://%s.supabase.co" % self.ref, "the API is not the declared test project")
+        setup.check_operator_keys(env, self.ref)
         self.api = Api(url, anon, service)
         self.ids = self.load("identidades.json")
         self._tokens = {}
@@ -114,6 +116,16 @@ def files():
     text_b = "Objeto: Servicio ficticio de la otra empresa\nAlcance: Revision sintetica B\n".encode()
     return {"xlsx_a": ("a", made[romax_rehearsal_files.XLSX_NAME], XLSX),
             "txt_a": ("a", made[romax_rehearsal_files.TXT_NAME], TXT), "txt_b": ("b", text_b, TXT)}
+
+
+def claves(s, args):
+    """The keys have the right shape and role (checked in Session). With --online, two read-only calls prove the project accepts them."""
+    if args.online:
+        status, _ = s.api.http("GET", "/auth/v1/settings", s.api.anon)
+        expect(status == 200, "the project refuses the anon key (HTTP %s)" % status)
+        status, _ = s.api.http("GET", "/auth/v1/admin/users?page=1&per_page=1", s.api.service)
+        expect(status == 200, "the project refuses the service key (HTTP %s)" % status)
+    print("PASS claves: anon y service_role son claves reales del proyecto %s%s" % (s.ref, " y el proyecto las acepta" if args.online else " (comprobacion local)"))
 
 
 def preparar(s, args):
@@ -333,6 +345,7 @@ def main():
     parser.add_argument("--operator", default="/etc/romax/operador.env")
     parser.add_argument("--hashes-file", default="/etc/romax/allowed-hashes.txt")
     sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("claves").add_argument("--online", action="store_true")
     for name in ("preparar", "base", "analizar", "cotizar", "aislamiento", "limpiar"):
         sub.add_parser(name)
     for name in ("autorizar", "solicitar", "esperar", "revisar", "estado"):

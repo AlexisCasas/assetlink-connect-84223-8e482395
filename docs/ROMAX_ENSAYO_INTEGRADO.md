@@ -46,3 +46,15 @@ Recorrido completo sin errores: instalación, imágenes, firmas, credenciales, d
 Hallazgos corregidos por el ensayo: `Group=romax-link` en `romax-box-podman.service` impide el `newuidmap` de Podman sin privilegios (ahora grupo primario `romax-box` + `ExecStartPost` que da el directorio del socket a `romax-link`); `git archive` en Windows convertía a CRLF; `python3 -I` no añade la carpeta del script; el orden `datos` antes de `arrancar`.
 Otros avisos: `host_setup.sh` es solo para Docker; `romax-work.service` espera `romax-box.service` (no la variante podman), por eso el script fija el orden; la compuerta documental y el interruptor impiden cualquier lectura sin autorización escrita.
 No se pudo probar en el entorno desechable: AppArmor real de la VPS (se comprueba al ejecutar), red real a Supabase Cloud, límites de CPU del steal de la VPS.
+
+## Costura Gmail → lectura, y claves del operador (2026-12-29)
+
+- `supabase/tests/romax_gmail_to_reading_seam.test.sql` (18 comprobaciones): lleva un adjunto por el camino real de Gmail
+  (`romax_claim_attachment_downloads` → objeto → `romax_finish_attachment_download`), no por INSERT directos, y sigue
+  con la solicitud del propietario. Comprueba que solo el propietario pide, que la otra organización no alcanza el
+  archivo ni el trabajo, que el trabajo queda ligado a intento, hash, tamaño, tipo y solicitante, que el escáner recibe
+  exactamente ese objeto (y es rechazado si el tamaño guardado cambió) y que el worker no toma el trabajo sin constancia limpia.
+- Incidente de la EC2: `credenciales` aceptaba cualquier texto en `OPERADOR_ANON_KEY`/`OPERADOR_SERVICE_KEY` (pasó con los
+  textos de ejemplo y `datos` falló con 401). Ahora `credenciales` ejecuta `romax_integrado_driver.py claves --online`: exige
+  claves reales de Supabase, con el rol correcto, del proyecto de pruebas, distintas entre sí, y dos GET de solo lectura
+  que el proyecto debe aceptar (200). Nunca imprime un valor.
