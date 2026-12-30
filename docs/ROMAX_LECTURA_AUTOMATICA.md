@@ -14,7 +14,7 @@ Elegible: adjunto entrante de Gmail, PDF, XLSX, DOCX o TXT, de 1 byte a 10 MiB, 
 - **Operador (SQL):** hace elegible a la organización en `romax_automation_private.eligible_organizations`.
 - **Propietario (pantalla):** «Encender» / «Apagar». Queda auditado en `policy_events`.
 
-Apagada: no se descarga, no se encola, no se toma ni se escanea nada; un trabajo en curso no publica su resultado. Los archivos recibidos mientras estuvo apagada no se procesan solos. Un archivo anterior solo entra si el propietario pulsa «Leer este archivo», que envía su SHA-256; si no coincide, se rechaza.
+Apagada: no se descarga, no se encola, no se toma ni se escanea nada; un trabajo en curso no publica su resultado. Los archivos recibidos mientras estuvo apagada no se procesan solos. Un archivo anterior solo entra si el propietario pulsa «Leer este archivo», que envía su SHA-256; si no coincide, se rechaza. Para el piloto de 30 días, el operador fija `eligible_organizations.expires_at`; al vencer, la base corta automáticamente la captura, las descargas, la cola y la lectura aunque quede un cron llamando al worker.
 
 Parada total (SQL): `SELECT romax_extract_private.stop_reading('motivo');`
 
@@ -52,7 +52,7 @@ INSERT INTO romax_runtime_private.permanent_marker(project_ref) VALUES ('hplchns
 -- Clave de firma nueva; borrar la del ensayo.
 DELETE FROM romax_scan_private.signing_keys;
 INSERT INTO romax_scan_private.signing_keys(secret) VALUES (decode('<64 hexadecimales>','hex'));
-INSERT INTO romax_automation_private.eligible_organizations(organization_id,reference) VALUES ('<organización ROMAX>','<quién aprobó y cuándo>');
+INSERT INTO romax_automation_private.eligible_organizations(organization_id,reference,expires_at) VALUES ('<organización ROMAX>','<aprobación y fecha>',clock_timestamp()+interval '30 days');
 ```
 Las tres cuentas de servicio del ensayo están bloqueadas: hay que darles contraseña nueva y desbloquearlas desde el panel de Auth, con los roles `romax_scan_api`, `romax_work_api` y `romax_reader`.
 
@@ -68,8 +68,10 @@ SELECT cron.schedule('romax-gmail-attachments','*/5 * * * *', $$
 $$);
 ```
 
-## Canario
-Un solo XLSX real elegido por el responsable. Encender, pulsar «Leer este archivo» y confirmar la huella que muestra la pantalla. Comprobar: constancia limpia, lectura y propuestas; que un usuario de otra organización no ve nada; que tras reiniciar la EC2 los cuatro servicios vuelven; que con `romax-clamd` detenido no se lee nada y aparece la alerta.
+## Piloto automático de 30 días
+Se limita a una organización ROMAX elegible. Cuando su propietario pulsa «Encender», el worker Gmail conserva en cuarentena los adjuntos entrantes elegibles recibidos desde ese momento (PDF, XLSX, DOCX o TXT, hasta 10 MiB). ClamAV y los lectores aislados los procesan automáticamente; One muestra los estados y propuestas. La revisión, aceptación y cotización siguen siendo humanas. No se procesan históricos automáticamente ni se cambia la sincronización Gmail existente. `expires_at` cierra la compuerta después de 30 días.
+
+Durante el piloto, comprobar constancias limpias, lecturas y propuestas; aislamiento de otra organización; recuperación de servicios tras reinicio; y fallo cerrado con `romax-clamd` detenido. Al vencer, apagar el cron exacto `romax-gmail-attachments`, detener los servicios y parar la EC2 para dejar de consumir créditos.
 
 ## Reversión
 1. Apagar en la pantalla o `stop_reading`.
