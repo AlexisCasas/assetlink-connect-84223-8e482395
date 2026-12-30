@@ -11,6 +11,7 @@ import { RomaxOpportunityQuotation } from './RomaxOpportunityQuotation';
 import DocumentAnalysisImport from './DocumentAnalysisImport';
 import VisitResultsImport from './VisitResultsImport';
 import HistoricalReferencePanel from './HistoricalReferencePanel';
+import AiAssistLauncher from './AiAssistLauncher';
 import QuoteReferenceDecision from './QuoteReferenceDecision';
 import type {Origin} from './romaxHistoricalReference';
 import { analysisGaps } from './romaxVisitResults';
@@ -74,6 +75,8 @@ const historyReferenceEnabled = import.meta.env.VITE_ROMAX_HISTORY_REFERENCE_ENA
 const documentOriginEnabled = import.meta.env.VITE_ROMAX_DOCUMENT_ORIGIN_ENABLED === 'true';
 // DOC-ORIGIN-02: same for the origin of text lines (scope, risks and the rest), with its own migration.
 const lineOriginEnabled = import.meta.env.VITE_ROMAX_DOCUMENT_LINE_ORIGIN_ENABLED === 'true';
+// IA-ASIST-02: off by default; the server has its own switches and no provider is configured.
+const aiAssistEnabled = import.meta.env.VITE_ROMAX_AI_ASSIST_ENABLED === 'true';
 const originFlags = { historyReference: historyReferenceEnabled, documentOrigin: documentOriginEnabled, lineOrigin: lineOriginEnabled };
 const ownOrigin = (value: unknown): Origin | null => knownOrigin<Origin>(value);
 const emptyItem = (): AnalysisItem => ({
@@ -313,6 +316,7 @@ const OpportunityAnalysisView = ({ opportunityId }: Props) => {
       {import.meta.env.VITE_ROMAX_EXTRACTION_REVIEW_ENABLED==='true'&&opportunityId&&<DocumentAnalysisImport key={opportunityId} org={organizationId} op={opportunityId} disabled={loading||saving} itemOrigin={documentOriginEnabled} draft={{requestedService,scope,missingInformation,technicalConsiderations,risks,items,...(lineOriginEnabled?{lineSources}:{})}} onApply={(draft)=>{setRequestedService(draft.requestedService);setScope(draft.scope);setMissingInformation(draft.missingInformation);setTechnicalConsiderations(draft.technicalConsiderations);setRisks(draft.risks);setItems(draft.items as AnalysisItem[]);if(draft.lineSources)setLineSources(draft.lineSources);}} />}
       {historyReferenceEnabled&&opportunityId&&<HistoricalReferencePanel key={'ref:'+opportunityId} org={organizationId} clientId={opportunity?.commercial_client_id??null} siteId={opportunity?.commercial_site_id??null} disabled={loading||saving} draft={{requestedService,scope,missingInformation,technicalConsiderations,risks,items}} onApply={(draft)=>{setItems(draft.items as AnalysisItem[]);}} />}
       {import.meta.env.VITE_ROMAX_EXTRACTION_REVIEW_ENABLED==='true'&&opportunityId&&<DocumentDataImport key={'data:'+opportunityId} org={organizationId} op={opportunityId} disabled={loading||saving} draft={{requestedService,scope,missingInformation,technicalConsiderations,risks,items}} onApply={(draft)=>{setRequestedService(draft.requestedService);setScope(draft.scope);setMissingInformation(draft.missingInformation);setTechnicalConsiderations(draft.technicalConsiderations);setRisks(draft.risks);setItems(draft.items as AnalysisItem[]);}} />}
+      {aiAssistEnabled&&opportunityId&&<AiAssistLauncher key={'ai:'+opportunityId} opportunityId={opportunityId} history={historyReferenceEnabled?{org:organizationId,clientId:opportunity?.commercial_client_id??null,siteId:opportunity?.commercial_site_id??null}:undefined} subject={opportunity?.subject??''} disabled={loading||saving} draft={{requestedService,scope,missingInformation,technicalConsiderations,risks,items}} onApply={(draft)=>{setScope(draft.scope);setMissingInformation(draft.missingInformation);setItems(draft.items as AnalysisItem[]);}} />}
       <form className="space-y-5" onSubmit={saveAnalysis}>
         <Card>
           <CardHeader>

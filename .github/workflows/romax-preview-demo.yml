@@ -1,0 +1,30 @@
+name: ROMAX Preview demo (cotizacion asistida)
+# Sin secretos, sin Supabase, sin Cloud. Comprueba que la demo esta en el build Preview y NO en el de produccion.
+on:
+  pull_request:
+    paths:
+      - "src/main.tsx"
+      - "src/demo/**"
+      - "src/components/provider/AiAssist*.tsx"
+      - "src/components/provider/romaxAiAssist*.ts"
+      - "supabase/functions/romax-ai-assist/**"
+      - "vite.config.ts"
+      - "scripts/qa/check-preview-demo-build.mjs"
+      - "tests/romax-preview-demo.test.ts"
+      - ".github/workflows/romax-preview-demo.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --experimental-strip-types --test tests/romax-preview-demo.test.ts tests/romax-ai-assist.test.ts tests/romax-ai-assist-history.test.ts tests/romax-ai-assist-function.test.ts
+      - run: node scripts/qa/check-preview-demo-build.mjs
