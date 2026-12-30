@@ -106,6 +106,14 @@ class Templates(unittest.TestCase):
         self.assertIn("usermod -g romax-link romax-box", setup)  # newuidmap needs the primary group
         self.assertNotRegex(setup, r"systemctl (start|enable --now) romax")
 
+    def test_documented_build_command_is_the_one_that_works(self):
+        # Run directly as romax-box the script stops: only its own transient unit creates the runtime folder.
+        for name in ("ROMAX_CANARIO_CHECKLIST.md", "ROMAX_LECTURA_AUTOMATICA.md"):
+            with open(os.path.join(HERE, "..", "..", "docs", name), encoding="utf8") as handle:
+                text = handle.read()
+            self.assertIn("sudo bash /opt/romax/workers/romax-extraction/deploy/build_reader_images.sh", text, name)
+            self.assertNotRegex(text, r"sudo -u romax-box bash \S*build_reader_images", name)
+
     def test_units_use_their_own_user_files_and_groups(self):
         for short, (role, script, groups) in UNITS.items():
             unit = read("romax-%s.service" % short)

@@ -19,7 +19,8 @@
 git clone https://github.com/AlexisCasas/assetlink-connect-84223-8e482395.git romax && cd romax
 git checkout <commit fusionado> && git rev-parse HEAD
 sudo bash workers/romax-extraction/deploy/host_setup_podman.sh
-sudo -u romax-box bash /opt/romax/workers/romax-extraction/deploy/build_reader_images.sh
+# Con sudo a secas: el script se relanza como romax-box (Podman nunca corre como root). «sudo -u romax-box» falla.
+sudo bash /opt/romax/workers/romax-extraction/deploy/build_reader_images.sh
 d=workers/romax-extraction/deploy
 sudo install -m 600 $d/scanner.permanent.env.example /etc/romax/scanner.env
 sudo install -m 600 $d/worker.permanent.env.example /etc/romax/worker.env
