@@ -67,6 +67,7 @@ SELECT is(jsonb_array_length(romax_extract_private.pending(10)),1,'the queued jo
 -- pgTAP lives in the extensions schema and this role has no access to it; granted only inside this rolled-back test.
 GRANT USAGE ON SCHEMA extensions TO romax_work_api;
 SET LOCAL ROLE romax_work_api;
+SET LOCAL search_path = public, extensions;
 SELECT lives_ok($$SELECT public.romax_svc_sweep()$$,'the worker identity can sweep');
 SELECT lives_ok($$SELECT public.romax_automation_heartbeat('worker','{"parked":0,"guard_blocked":0,"mem_available_mib":5000}')$$,'the worker identity can report');
 SELECT throws_ok($$SELECT public.romax_automation_heartbeat('worker','{"filename":1}')$$,'22023',NULL,'a heartbeat cannot carry other data');
