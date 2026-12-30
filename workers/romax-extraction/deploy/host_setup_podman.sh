@@ -5,6 +5,7 @@
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run as root." >&2; exit 1; }
 here=workers/romax-extraction
+dest=/opt/romax/workers/romax-extraction
 [ -f "$here/worker_service.py" ] || { echo "Run from the repository root." >&2; exit 1; }
 
 # The Podman and clamd units of the distribution must never start by themselves.
@@ -22,8 +23,10 @@ usermod -aG romax-link romax-work
 usermod -aG romax-link romax-box
 usermod -aG romax-av clamav
 
-install -d -m 755 -o root -g root /etc/romax /opt/romax /opt/romax/workers /opt/romax/workers/romax-extraction
-install -m 644 -o root -g root "$here"/*.py /opt/romax/workers/romax-extraction/
+install -d -m 755 -o root -g root /etc/romax /opt/romax /opt/romax/workers "$dest" "$dest/deploy"
+install -m 644 -o root -g root "$here"/*.py "$dest/"
+install -m 644 -o root -g root "$here"/Dockerfile.* "$here"/requirements.pdf.lock "$dest/"
+install -m 755 -o root -g root "$here"/deploy/build_reader_images.sh "$dest/deploy/"
 install -m 644 -o root -g root "$here"/deploy/containers.conf /etc/romax/containers.conf
 for f in scanner worker box; do
   [ -e "/etc/romax/$f.env" ] || install -m 600 -o root -g root /dev/null "/etc/romax/$f.env"
@@ -42,5 +45,9 @@ install -m 644 "$here"/deploy/romax-clamd.service "$here"/deploy/romax-scan.serv
 install -m 644 "$here"/deploy/romax-box-podman.service /etc/systemd/system/romax-box.service
 systemctl daemon-reload
 systemctl enable --now clamav-freshclam >/dev/null
-echo "Done. Next: fill /etc/romax/*.env, build the four reader images as romax-box, run preflight.py, then enable the units."
+echo "Done. Next, after the production host and the NoNewPrivileges tradeoff are approved:"
+echo "  1) fill /etc/romax/*.env from the permanent examples; keep ROMAX_ATTACHMENTS_ENABLED=false"
+echo "  2) build four readers: sudo -u romax-box bash $dest/deploy/build_reader_images.sh"
+echo "  3) copy the printed image IDs into /etc/romax/box.env and run preflight.py"
+echo "  4) start ROMAX units only after the separate activation approval"
 echo "See docs/ROMAX_LECTURA_AUTOMATICA.md. Stop everything with: systemctl stop romax-work romax-scan romax-box romax-clamd"
