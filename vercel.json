@@ -29,7 +29,8 @@
       "integration/romax-primera-cotizacion": false,
       "feature/romax-adjuntos-recorrido-sintetico": false,
       "docs/romax-ensayo-migracion-aplicada": false,
-      "fix/romax-servicios-revision": false
+      "fix/romax-servicios-revision": false,
+      "feature/romax-lectura-automatica-gmail": false
     }
   },
   "headers": [

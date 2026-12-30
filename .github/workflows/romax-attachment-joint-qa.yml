@@ -112,7 +112,7 @@ jobs:
           done
       - name: Fail-closed unit tests of the two services
         working-directory: workers/romax-extraction
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_services test_deploy_templates
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_services test_deploy_templates test_capacity_guard test_container_cli test_preflight test_permanent
       - name: Separate Linux users and a read-only copy of the code
         run: |
           set -euo pipefail
@@ -167,3 +167,59 @@ jobs:
           test -z "$(docker ps -aq --filter name=romax-qa-)"
       - if: always()
         run: supabase stop --no-backup
+  host-package:
+    # The server scripts themselves, on a throw-away Ubuntu 24.04 with systemd. Synthetic files, no credentials.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restrict user namespaces as a stock Ubuntu server does
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+      - name: Prepare the host with the real script
+        run: |
+          set -euo pipefail
+          sudo bash workers/romax-extraction/deploy/host_setup_podman.sh
+          for unit in romax-clamd romax-box romax-scan romax-work; do
+            if systemctl is-active --quiet "$unit"; then echo "$unit was started by the setup"; exit 1; fi
+          done
+      - name: Build the four readers with the real script
+        run: |
+          set -euo pipefail
+          sudo bash /opt/romax/workers/romax-extraction/deploy/build_reader_images.sh | tee "$RUNNER_TEMP/build.log"
+          test "$(grep -cE '^ROMAX_READER_IMAGE_(TXT|DOCX|PDF|XLSX)=sha256:[a-f0-9]{64}$' "$RUNNER_TEMP/build.log")" = 4
+      - name: Start the launcher unit and read one synthetic file of each type
+        run: |
+          set -euo pipefail
+          {
+            echo ROMAX_ATTACHMENTS_ENABLED=true
+            echo ROMAX_BOX_SOCKET=/run/romax-box/box.sock
+            echo "ROMAX_WORKER_UID=$(id -u romax-work)"
+            echo ROMAX_CONTAINER_CLI=podman
+            grep '^ROMAX_READER_IMAGE_' "$RUNNER_TEMP/build.log"
+          } | sudo tee /etc/romax/box.env >/dev/null
+          sudo systemctl start romax-box
+          for i in $(seq 1 90); do sudo test -S /run/romax-box/box.sock && break; sleep 1; done
+          sudo -u romax-work python3 -E -s -B /opt/romax/workers/romax-extraction/deploy/host_check.py read
+          systemctl is-active romax-box
+      - name: Start the antivirus unit and check a clean file and the test virus
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 120); do
+            ls /var/lib/clamav/main.c?d /var/lib/clamav/daily.c?d >/dev/null 2>&1 && break
+            sleep 5
+          done
+          sudo systemctl start romax-clamd
+          for i in $(seq 1 180); do sudo test -S /run/clamav/clamd.ctl && break; sleep 1; done
+          sudo -u romax-scan python3 -E -s -B /opt/romax/workers/romax-extraction/deploy/host_check.py scan
+      - name: Restarting the launcher keeps the images usable
+        run: |
+          set -euo pipefail
+          sudo systemctl restart romax-box
+          for i in $(seq 1 90); do sudo test -S /run/romax-box/box.sock && break; sleep 1; done
+          sudo -u romax-work python3 -E -s -B /opt/romax/workers/romax-extraction/deploy/host_check.py read
+      - if: failure()
+        run: |
+          sudo journalctl -u romax-box -u romax-clamd -u clamav-freshclam --no-pager | tail -80
+

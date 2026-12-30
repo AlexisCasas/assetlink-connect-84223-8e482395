@@ -12,7 +12,8 @@ import service_config
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEPLOY = os.path.join(HERE, "deploy")
 WORKFLOW = os.path.join(HERE, "..", "..", ".github", "workflows", "romax-attachment-joint-qa.yml")
-SOURCES = {"scanner": ("scanner_service.py",), "worker": ("worker_service.py",), "box": ("box_service.py",)}
+SOURCES = {"scanner": ("scanner_service.py",), "worker": ("worker_service.py", "capacity_guard.py"),
+           "box": ("box_service.py", "container_cli.py")}
 UNITS = {"scan": ("scanner", "scanner_service.py", {"romax-av", "romax-link"}),
          "work": ("worker", "worker_service.py", {"romax-link"}),
          "box": ("box", "box_service.py", {"romax-link", "docker"})}
@@ -78,6 +79,41 @@ class Templates(unittest.TestCase):
         finally:
             os.unlink(hashes.name)
 
+    def test_permanent_templates_are_complete_disabled_and_load_once_approved(self):
+        for role in ("scanner", "worker"):
+            env = env_of(role + ".permanent.env.example")
+            self.assertLessEqual(set(env), reads(*SOURCES[role]), role + ": a setting nobody reads")
+            needed = NEEDED[role] - {"ROMAX_ALLOWED_HASHES_FILE"} | {"ROMAX_PERMANENT_PROJECT_REF"}
+            self.assertEqual(needed - set(env), set(), role + ": a needed setting is missing")
+            for key, value in env.items():
+                if key.endswith(("PASSWORD", "SIGNING_KEY", "EMAIL")):
+                    self.assertTrue(value.startswith("CHANGE-ME"), key)
+            with self.assertRaises(service_config.ConfigError):  # as shipped it stays off
+                service_config.load(env, role)
+            loaded = service_config.load(dict(env, ROMAX_ATTACHMENTS_ENABLED="true"), role)
+            self.assertTrue(loaded["permanent"])
+        self.assertEqual(env_of("box.env.example")["ROMAX_ATTACHMENTS_ENABLED"], "false")
+        self.assertEqual(env_of("box.env.example")["ROMAX_CONTAINER_CLI"], "podman")
+
+    def test_podman_package_keeps_the_build_and_the_service_on_the_same_store(self):
+        build, unit, setup = read("build_reader_images.sh"), read("romax-box-podman.service"), read("host_setup_podman.sh")
+        for text in ("User=romax-box", "Group=romax-link", "HOME=/var/lib/romax-box", "XDG_RUNTIME_DIR=/run/romax-box-xdg",
+                     "CONTAINERS_CONF=/etc/romax/containers.conf"):
+            self.assertIn(text, unit)
+            self.assertIn(text, build)
+        self.assertIn('image_id="sha256:${image_id#sha256:}"', build)  # the form broker.py accepts
+        self.assertIn("-o romax-box -g romax-link /var/lib/romax-box", setup)
+        self.assertIn("usermod -g romax-link romax-box", setup)  # newuidmap needs the primary group
+        self.assertNotRegex(setup, r"systemctl (start|enable --now) romax")
+
+    def test_documented_build_command_is_the_one_that_works(self):
+        # Run directly as romax-box the script stops: only its own transient unit creates the runtime folder.
+        for name in ("ROMAX_CANARIO_CHECKLIST.md", "ROMAX_LECTURA_AUTOMATICA.md"):
+            with open(os.path.join(HERE, "..", "..", "docs", name), encoding="utf8") as handle:
+                text = handle.read()
+            self.assertIn("sudo bash /opt/romax/workers/romax-extraction/deploy/build_reader_images.sh", text, name)
+            self.assertNotRegex(text, r"sudo -u romax-box bash \S*build_reader_images", name)
+
     def test_units_use_their_own_user_files_and_groups(self):
         for short, (role, script, groups) in UNITS.items():
             unit = read("romax-%s.service" % short)
@@ -105,6 +141,7 @@ class Templates(unittest.TestCase):
         self.assertNotIn("ROMAX_CLAMD_SOCKET", env_of("worker.env.example"))  # the worker refuses to start with it
         clamd = read("romax-clamd.service")
         self.assertIn("User=clamav", clamd)
+        self.assertIn("NoNewPrivileges=true", clamd)
         self.assertNotRegex(clamd, r"(?m)^(Requires|Wants|After)=.*clamav-daemon")  # not tied to the distribution's socket activation
         snippet = read("clamd.conf.snippet")
         self.assertIn("EnableVersionCommand yes", snippet)

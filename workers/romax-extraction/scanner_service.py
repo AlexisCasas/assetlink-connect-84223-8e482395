@@ -150,16 +150,14 @@ def build(env):
     except ValueError:
         raise ConfigError("user ids must be numbers") from None
     key = signing_key(service_config.required(env, "ROMAX_SCANNER_SIGNING_KEY"))
-    listed = settings["allowed_hashes_file"]
-    service_config.allowed_hashes(listed)
+    allowed = service_config.hash_list(settings)
     database = service_config.connect(settings)
     database.verify()
 
     def scan(data, digest):
         return clamav_scan(data, digest, socket_path=clamd, service_uid=clamd_uid, service_gid=clamd_gid)
 
-    return Issuer(database, scan, lambda: service_config.allowed_hashes(listed),
-                  key, controlled=settings["limit"]), path, worker_uid
+    return Issuer(database, scan, allowed, key, controlled=settings["limit"]), path, worker_uid
 
 
 def main():

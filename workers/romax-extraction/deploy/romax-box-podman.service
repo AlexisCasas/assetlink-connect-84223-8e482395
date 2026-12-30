@@ -1,0 +1,48 @@
+[Unit]
+Description=ROMAX attachments — reader container launcher with rootless Podman (DRAFT: validate in the isolated test before any use; synthetic files only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=romax-box
+Group=romax-link
+# NO docker group: this user never reaches the daemon shared with other projects.
+SupplementaryGroups=romax-link
+EnvironmentFile=/etc/romax/box.env
+Environment=ROMAX_CONTAINER_CLI=podman
+Environment=HOME=/var/lib/romax-box
+Environment=XDG_RUNTIME_DIR=/run/romax-box-xdg
+Environment=CONTAINERS_CONF=/etc/romax/containers.conf
+WorkingDirectory=/opt/romax/workers/romax-extraction
+ExecStartPre=+/usr/bin/chmod 0700 /run/romax-box-xdg
+ExecStart=/usr/bin/python3 -E -s -B /opt/romax/workers/romax-extraction/box_service.py
+RuntimeDirectory=romax-box romax-box-xdg
+RuntimeDirectoryMode=2750
+StateDirectory=romax-box
+StateDirectoryMode=0700
+# Lets Podman create the per-reader cgroups with real limits. The launcher refuses to start if a limit could not apply.
+Delegate=cpu memory pids
+# Found in the disposable rehearsal: without this the main process stays in the unit's own cgroup, the controllers cannot be
+# handed to the readers' cgroups, and rootless Podman silently IGNORES --memory/--pids-limit/--cpus. With it they apply.
+DelegateSubgroup=supervisor
+# Memory and CPU for everything this unit runs, in case a limit were ever lost.
+MemoryMax=768M
+CPUQuota=100%
+TasksMax=256
+RestartPreventExitStatus=78
+Restart=on-failure
+RestartSec=10
+# Rootless Podman starts newuidmap/newgidmap, which are privileged helpers: NoNewPrivileges=true would block them.
+# This is the one protection of the Docker unit that cannot be kept here; the readers themselves still run with
+# no-new-privileges, no network, read-only root, all capabilities dropped. Weigh this in the security review.
+NoNewPrivileges=false
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/opt/romax /etc/romax
+ReadWritePaths=/var/lib/romax-box
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

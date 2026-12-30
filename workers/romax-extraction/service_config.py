@@ -1,8 +1,8 @@
 """Settings and connections shared by the scanner and the reading service.
 
-Everything is off unless configured on purpose, and only a test environment is
-accepted: production references are refused before any connection is opened,
-and the database itself must carry the test marker.
+Everything is off unless configured on purpose. Production references are refused
+before any connection is opened except in the two modes that name them on purpose
+(controlled and permanent), and the database itself must carry a marker for the mode.
 
 Neither service opens a database connection. Each signs in as an Auth user with
 its own role and calls functions through the API, which exposes only the public
@@ -102,10 +102,21 @@ def load(env, role):
     if env.get("ROMAX_ATTACHMENTS_ENABLED") != "true":
         raise ConfigError("disabled: ROMAX_ATTACHMENTS_ENABLED is not true")
     mode = env.get("ROMAX_ENVIRONMENT")
-    if mode not in ("test", "controlled"):
-        raise ConfigError("only a test or a controlled environment is supported")
+    if mode not in ("test", "controlled", "permanent"):
+        raise ConfigError("only a test, a controlled or a permanent environment is supported")
     limit = None
-    if mode == "controlled":
+    permanent = mode == "permanent"
+    if any(name.startswith("ROMAX_PERMANENT_") for name in env) and not permanent:
+        raise ConfigError("permanent settings are only accepted in a permanent environment")
+    if permanent:
+        if any(name.startswith(("ROMAX_CONTROLLED_", "ROMAX_TEST_")) or name == "ROMAX_ALLOWED_HASHES_FILE" for name in env):
+            raise ConfigError("a permanent environment takes no test, controlled or file list settings")
+        ref = required(env, "ROMAX_PERMANENT_PROJECT_REF")
+        # "local" lets the same path be exercised against a disposable stack.
+        if ref != "local" and ref not in PRODUCTION_REFS:
+            raise ConfigError("a permanent environment targets the production project only")
+        _no_production(env, allowed_ref=ref)
+    elif mode == "controlled":
         limit = controlled_limit(env)
         ref = required(env, "ROMAX_CONTROLLED_PROJECT_REF")
         if ref not in PRODUCTION_REFS:
@@ -130,7 +141,8 @@ def load(env, role):
     prefix = "ROMAX_%s_" % role.upper()
     return {"ref": ref, "role": role, "url": url, "public": public,
             "email": required(env, prefix + "EMAIL"), "password": required(env, prefix + "PASSWORD"),
-            "allowed_hashes_file": required(env, "ROMAX_ALLOWED_HASHES_FILE"), "limit": limit}
+            "allowed_hashes_file": None if permanent else required(env, "ROMAX_ALLOWED_HASHES_FILE"),
+            "limit": limit, "permanent": permanent}
 
 
 def api_settings(env, ref):
@@ -162,6 +174,23 @@ def allowed_hashes(path):
     if not all(HASH.fullmatch(line) for line in lines):
         raise ConfigError("the list of synthetic files is malformed")
     return frozenset(lines)
+
+
+class AdmittedByDatabase:
+    """Permanent mode has no file list on the host: the database names the exact bytes of each job it
+    authorizes, and every step compares the downloaded bytes with that hash. This only rejects non-hashes."""
+
+    def __contains__(self, digest):
+        return isinstance(digest, str) and HASH.fullmatch(digest) is not None
+
+
+def hash_list(settings):
+    """What a file's hash is checked against: the synthetic list, or in permanent mode the job itself."""
+    if settings.get("permanent"):
+        return lambda: AdmittedByDatabase()
+    listed = settings["allowed_hashes_file"]
+    allowed_hashes(listed)
+    return lambda: allowed_hashes(listed)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -211,8 +240,8 @@ class Session:
 class Api:
     """Database functions through the API, as the signed-in identity."""
 
-    def __init__(self, session, ref):
-        self.session, self.ref = session, ref
+    def __init__(self, session, ref, permanent=False):
+        self.session, self.ref, self.permanent = session, ref, permanent
 
     def call(self, function, arguments=None, retry=True):
         headers = dict(self.session.headers(), **{"Content-Type": "application/json"})
@@ -239,13 +268,16 @@ class Api:
             raise Unavailable("API") from None
 
     def verify(self):
-        """Right identity and a database marked for testing."""
+        """Right identity and a database marked by hand for this kind of use."""
         self.session.sign_in()
-        if self.call("romax_runtime_marker") != self.ref:
+        if self.permanent:
+            if self.call("romax_runtime_permanent_marker") != self.ref:
+                raise ConfigError("the database is not marked for permanent use")
+        elif self.call("romax_runtime_marker") != self.ref:
             raise ConfigError("the database is not marked as this test environment")
 
 
 def connect(settings):
     session = Session(settings["url"], settings["public"], settings["email"], settings["password"],
                       ROLES[settings["role"]])
-    return Api(session, settings["ref"])
+    return Api(session, settings["ref"], permanent=settings.get("permanent", False))

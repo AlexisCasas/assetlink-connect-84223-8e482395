@@ -17,6 +17,8 @@ import urllib.error
 import urllib.request
 from urllib.parse import quote
 
+import capacity_guard
+import health
 import service_config
 from attachment_pipeline import Refused, process
 from broker import BUCKET, MAX_FILE, Failure, Scope
@@ -46,6 +48,13 @@ class Queue:
     @staticmethod
     def _job(s):
         return {"p_org": s.org, "p_op": s.opportunity, "p_job": s.job}
+
+    def sweep(self):
+        """Queue every file the policies admit. Repeating it changes nothing."""
+        return self._call("romax_svc_sweep", {})
+
+    def heartbeat(self, detail):
+        return self._call("romax_automation_heartbeat", {"p_service": "worker", "p_detail": detail})
 
     def pending(self, limit):
         return self._call("romax_extract_pending", {"p_limit": limit})
@@ -192,7 +201,8 @@ class Dispatcher:
     MAX_FAILURES technical failures in a row it is parked and an alert is raised."""
 
     def __init__(self, queue, issuer, storage, run, allowed, clock=time.monotonic, alert=raise_alert, limit=MAX_FAILURES,
-                 controlled=None):
+                 controlled=None, guard=None):
+        self.guard = guard
         self.queue, self.issuer, self.storage, self.run = queue, issuer, storage, run
         self.allowed, self.clock, self.waiting = allowed, clock, {}
         self.alert, self.limit, self.parked = alert, limit, set()
@@ -232,8 +242,20 @@ class Dispatcher:
             except (Refused, Unavailable):
                 pass  # the permission expires on its own
 
+    def _admit(self):
+        """False while the host lacks capacity: nothing is asked of the queue, claimed or read."""
+        if self.guard is None:
+            return True
+        allowed, event = self.guard.admit()
+        if event:
+            print(json.dumps(dict(event, service="worker")), flush=True)
+            self.alert(dict(event, alert="capacity_" + event["guard"]))
+        return allowed
+
     def once(self):
         done = []
+        if not self._admit():
+            return done
         for item in self.queue.pending(100):
             job = item["job"]
             if self.controlled is not None and not self.controlled.allows(item["org"], item["doc"]):
@@ -244,6 +266,8 @@ class Dispatcher:
                 continue
             if job in self.parked or self.waiting.get(job, (0, 0))[1] > self.clock():
                 continue
+            if done and not self._admit():
+                break  # capacity ran out while working: stop before taking the next job
             outcome = self.handle(Scope(item["org"], item["op"], item["doc"], job))
             if outcome["stored"]:
                 self.waiting.pop(job, None)
@@ -261,6 +285,29 @@ class Dispatcher:
         return done
 
 
+SWEEP_EVERY, BEAT_EVERY = 30, 60
+
+
+class Upkeep:
+    """Permanent mode only: asks the database to queue new files and reports that the service is alive."""
+
+    def __init__(self, queue, dispatcher, measure=health.measure, clock=time.monotonic):
+        self.queue, self.dispatcher, self.measure, self.clock = queue, dispatcher, measure, clock
+        self.swept = self.beaten = None
+
+    def tick(self):
+        now = self.clock()
+        if self.beaten is None or now - self.beaten >= BEAT_EVERY:
+            self.beaten = now
+            guard = self.dispatcher.guard
+            self.queue.heartbeat(dict(self.measure(), parked=len(self.dispatcher.parked),
+                                      guard_blocked=int(bool(guard and guard.held))))
+        # A host short of capacity queues nothing new either.
+        if (self.swept is None or now - self.swept >= SWEEP_EVERY) and not (self.dispatcher.guard and self.dispatcher.guard.held):
+            self.swept = now
+            self.queue.sweep()
+
+
 def build(env):
     settings = service_config.load(env, "worker")
     storage = Storage(service_config.Session(
@@ -275,14 +322,16 @@ def build(env):
     except ValueError:
         raise ConfigError("user ids must be numbers") from None
     box = service_config.required(env, "ROMAX_BOX_SOCKET")
-    listed = settings["allowed_hashes_file"]
-    service_config.allowed_hashes(listed)
+    allowed = service_config.hash_list(settings)
+    guard = capacity_guard.Guard(capacity_guard.limits_from_env(env))
     database = service_config.connect(settings)
     database.verify()
     storage.sign_in()
-    return Dispatcher(Queue(database), RemoteIssuer(path, scanner_uid), storage,
-                      RemoteRunner(box, box_uid), lambda: service_config.allowed_hashes(listed),
-                      controlled=settings["limit"])
+    queue = Queue(database)
+    dispatcher = Dispatcher(queue, RemoteIssuer(path, scanner_uid), storage, RemoteRunner(box, box_uid), allowed,
+                            controlled=settings["limit"], guard=guard)
+    dispatcher.upkeep = Upkeep(queue, dispatcher) if settings["permanent"] else None
+    return dispatcher
 
 
 def main():
@@ -292,6 +341,8 @@ def main():
         dispatcher = build(dict(os.environ))
         while not stop:
             try:
+                if dispatcher.upkeep:
+                    dispatcher.upkeep.tick()
                 dispatcher.once()
             except (Unavailable, Refused):
                 print(json.dumps({"service": "worker", "status": "queue unavailable"}), flush=True)
@@ -299,7 +350,7 @@ def main():
             if "--once" in sys.argv:
                 return
             time.sleep(5)
-    except ConfigError as exc:
+    except (ConfigError, capacity_guard.GuardConfigError) as exc:
         print("not started: %s" % exc, file=sys.stderr)
         sys.exit(78)
     except (Unavailable, Failure):

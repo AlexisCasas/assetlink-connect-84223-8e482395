@@ -9,6 +9,8 @@ import subprocess
 import time
 import uuid
 
+import container_cli
+
 MAX_FILE = 10 * 1024 * 1024
 MAX_OUTPUT = 2 * 1024 * 1024
 BUCKET = "romax-request-attachments"
@@ -76,13 +78,16 @@ def read_bounded(chunks, expected_size, expected_hash, deadline):
 READER_LABEL = "romax.reader=1"
 
 
-def docker_command(image, name):
+def docker_command(image, name, conf=None):
+    """The fixed `create` command. `conf` (see container_cli.settings) only changes the program and the three limits."""
     if not isinstance(image, str) or not IMAGE.fullmatch(image):
         raise Failure("worker_error")
-    return ["docker", "create", "--pull=never", "--name", name, "--label=" + READER_LABEL, "-i",
+    conf = conf or container_cli.DEFAULT
+    cpus = [] if conf["cpus"] == "off" else ["--cpus=" + conf["cpus"]]
+    return [conf["cli"], "create", "--pull=never", "--name", name, "--label=" + READER_LABEL, "-i",
             "--network=none", "--ipc=none", "--read-only", "--user=65532:65532",
             "--cap-drop=ALL", "--security-opt=no-new-privileges=true",
-            "--memory=256m", "--memory-swap=256m", "--cpus=1", "--pids-limit=32",
+            "--memory=" + conf["memory"], "--memory-swap=" + conf["memory"], *cpus, "--pids-limit=" + conf["pids"],
             "--ulimit=nofile=64:64", "--ulimit=core=0:0", "--log-driver=none",
             "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777", image]
 
@@ -104,7 +109,11 @@ def _run_container(image, data, timeout):
         raise Failure("worker_error")
     deadline = time.monotonic() + timeout
     name = "romax-qa-" + uuid.uuid4().hex
-    cmd = docker_command(image, name)
+    try:
+        conf = container_cli.settings(os.environ)
+    except container_cli.SettingError:
+        raise Failure("worker_error") from None
+    cmd = docker_command(image, name, conf)
     proc = None
     created = False
     output = bytearray()
@@ -113,7 +122,7 @@ def _run_container(image, data, timeout):
         subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        timeout=_remaining(deadline))
         created = True
-        proc = subprocess.Popen(["docker", "start", "-ai", name], stdin=subprocess.PIPE,
+        proc = subprocess.Popen([conf["cli"], "start", "-ai", name], stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         # Full-duplex nonblocking IO: large synthetic XLSX inputs cannot deadlock stdout or timeout.
         os.set_blocking(proc.stdin.fileno(), False)
@@ -159,7 +168,7 @@ def _run_container(image, data, timeout):
         # Remove only our random container. Never issue broad prune/kill commands.
         # Even a failed create may have succeeded server-side before its response was lost.
         try:
-            cleanup = subprocess.run(["docker", "rm", "-f", name], stdout=subprocess.DEVNULL,
+            cleanup = subprocess.run([conf["cli"], "rm", "-f", name], stdout=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL, timeout=8)
             if created and cleanup.returncode != 0:
                 raise Failure("worker_error")
