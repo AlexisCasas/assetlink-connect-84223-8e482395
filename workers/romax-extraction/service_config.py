@@ -187,7 +187,7 @@ class AdmittedByDatabase:
 def hash_list(settings):
     """What a file's hash is checked against: the synthetic list, or in permanent mode the job itself."""
     if settings.get("permanent"):
-        return AdmittedByDatabase
+        return lambda: AdmittedByDatabase()
     listed = settings["allowed_hashes_file"]
     allowed_hashes(listed)
     return lambda: allowed_hashes(listed)
