@@ -68,6 +68,7 @@ env:
   API_IDENTITY_MIGRATION: supabase/migrations/20261218230000_romax_api_identities.sql
   CONFLICT_MIGRATION: supabase/migrations/20261218235900_romax_conflict_without_retry.sql
   SERVER_CONFLICT_MIGRATION: supabase/migrations/20261219000000_romax_server_conflict_without_retry.sql
+  AUTOMATION_MIGRATION: supabase/migrations/20261230120000_romax_attachment_automation.sql
 jobs:
   engine:
     runs-on: ubuntu-latest
@@ -281,6 +282,7 @@ jobs:
           mv "$API_IDENTITY_MIGRATION" /tmp/api-identities.sql
           mv "$CONFLICT_MIGRATION" /tmp/conflict-40001.sql
           mv "$SERVER_CONFLICT_MIGRATION" /tmp/server-conflict-40001.sql
+          mv "$AUTOMATION_MIGRATION" /tmp/attachment-automation.sql
           git fetch --depth=1 origin "$HIST01_SHA"
           git show "$HIST01_SHA:$HIST01" >"$HIST01"
           grep -q 'CREATE TABLE public.commercial_quote_line_reviews' "$HIST01"
@@ -319,6 +321,7 @@ jobs:
           cp /tmp/api-identities.sql "$API_IDENTITY_MIGRATION"
           cp /tmp/conflict-40001.sql "$CONFLICT_MIGRATION"
           cp /tmp/server-conflict-40001.sql "$SERVER_CONFLICT_MIGRATION"
+          cp /tmp/attachment-automation.sql "$AUTOMATION_MIGRATION"
           supabase migration up --local --include-all
           psql "$DB" -Atc "select to_jsonb(o) from public.romax_opportunities o order by id" | diff /tmp/before.txt -
           test "$(psql "$DB" -Atc "select count(*) from public.romax_gmail_ai_settings")" = 0

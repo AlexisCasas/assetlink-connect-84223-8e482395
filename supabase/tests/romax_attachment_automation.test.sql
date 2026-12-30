@@ -64,6 +64,8 @@ SELECT is((SELECT count(*)::int FROM romax_extract_private.jobs WHERE organizati
 
 -- The whole database route of an automatic job, with the roles the services sign in as.
 SELECT is(jsonb_array_length(romax_extract_private.pending(10)),1,'the queued job is offered to the worker');
+-- pgTAP lives in the extensions schema and this role has no access to it; granted only inside this rolled-back test.
+GRANT USAGE ON SCHEMA extensions TO romax_work_api;
 SET LOCAL ROLE romax_work_api;
 SELECT lives_ok($$SELECT public.romax_svc_sweep()$$,'the worker identity can sweep');
 SELECT lives_ok($$SELECT public.romax_automation_heartbeat('worker','{"parked":0,"guard_blocked":0,"mem_available_mib":5000}')$$,'the worker identity can report');

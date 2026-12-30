@@ -39,6 +39,13 @@ gate(){ # $1 = t when the one-document gate is installed
  expect "select (count(*)=3)::text from pg_trigger where tgname in ('gate_job_insert','gate_job_claim','gate_run_insert') and not tgisinternal" "$1"
 }
 
+automation(){ expect "select (to_regnamespace('romax_automation_private') is not null)::text" "$1"; }
+
+echo "== the automatic reading depends on the migrations below, so it is rolled back first"
+automation t
+psql "$DB" -q -v ON_ERROR_STOP=1 -f "$R/20261230120000_romax_attachment_automation.sql" >/dev/null
+automation f
+
 echo "== all six present, and the one-document gate"; present t; kept; gate t
 expect "select count(*)::text from romax_extract_private.document_gate" 1   # seeded closed
 JOBS=$(q "select count(*) from romax_extract_private.jobs")
@@ -93,6 +100,8 @@ psql "$DB" -q -v ON_ERROR_STOP=1 -f "$M/20261221170000_romax_document_authorizat
 present t; kept; gate t
 expect "select count(*)::text from romax_extract_private.document_gate" 1
 expect "select count(*)::text from romax_extract_private.document_authorizations" 0
+psql "$DB" -q -v ON_ERROR_STOP=1 -f "$M/20261230120000_romax_attachment_automation.sql" >/dev/null
+automation t
 # Reading stays off: the switch table is empty and no application role can write to it.
 expect "select count(*)::text from romax_extract_private.reading_switch" 0
 echo "OK: rollback and re-apply verified"

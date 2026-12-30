@@ -47,6 +47,18 @@ class Settings(unittest.TestCase):
         for value in ("", "a" * 63, "A" * 64, None, 1):
             self.assertNotIn(value, allowed)
 
+    def test_the_synthetic_mode_still_reads_its_file_list_on_every_call(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "hashes")
+            with open(path, "w") as out:
+                out.write("a" * 64 + "\n")
+            allowed = service_config.hash_list({"permanent": False, "allowed_hashes_file": path})
+            self.assertIn("a" * 64, allowed())
+            self.assertNotIn("b" * 64, allowed())
+            with open(path, "w") as out:
+                out.write("b" * 64 + "\n")
+            self.assertIn("b" * 64, allowed())
+
     def test_marker_checked_is_the_permanent_one(self):
         class Fake(service_config.Api):
             def __init__(self, answer, permanent):
