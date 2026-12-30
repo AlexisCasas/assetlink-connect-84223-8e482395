@@ -14,7 +14,7 @@ Elegible: adjunto entrante de Gmail, PDF, XLSX, DOCX o TXT, de 1 byte a 10 MiB, 
 - **Operador (SQL):** hace elegible a la organización en `romax_automation_private.eligible_organizations`.
 - **Propietario (pantalla):** «Encender» / «Apagar». Queda auditado en `policy_events`.
 
-Apagada: no se descarga, no se encola, no se toma ni se escanea nada; un trabajo en curso no publica su resultado. Los archivos recibidos mientras estuvo apagada no se procesan solos. Un archivo anterior solo entra si el propietario pulsa «Leer este archivo», que envía su SHA-256; si no coincide, se rechaza. El operador habilita a la organización una vez. La activación del propietario permanece hasta que la apague en One o el operador retire la elegibilidad. Los primeros 30 días son un período de observación; no apagan el servicio. Los archivos recibidos antes de activar quedan pendientes y no se incorporan automáticamente.
+Apagada: no se descarga, no se encola, no se toma ni se escanea nada; un trabajo en curso no publica su resultado. Los archivos recibidos mientras estuvo apagada no se procesan solos. Un archivo anterior solo entra si el propietario pulsa «Leer este archivo», que envía su SHA-256; si no coincide, se rechaza. El operador habilita a la organización una vez. La activación del propietario permanece hasta que la apague en One o el operador retire la elegibilidad. Retirar la elegibilidad apaga la política: al volver a habilitar la organización, el propietario tiene que encenderla otra vez y lo recibido en el intervalo no se procesa solo. Los primeros 30 días son un período de observación; no apagan el servicio. Los archivos recibidos antes de activar quedan pendientes y no se incorporan automáticamente.
 
 Parada total (SQL): `SELECT romax_extract_private.stop_reading('motivo');`
 
@@ -26,7 +26,7 @@ Para la primera activación real, seguir [ROMAX_CANARIO_CHECKLIST.md](ROMAX_CANA
 
 1. Fusionar el PR.
 2. Aplicar `supabase/migrations/20261230120000_romax_attachment_automation.sql`. No enciende nada.
-3. Desplegar las funciones `romax-gmail-attachment-worker` y `romax-gmail-connection` (cambia un archivo compartido).
+3. Desplegar **solo** la función nueva `romax-gmail-attachment-worker`. No redesplegar `romax-gmail-connection` (la usa el cron de sincronización): los cambios en sus archivos compartidos son aditivos y la función nueva los empaqueta por su cuenta.
 4. Secretos de funciones: `ROMAX_GMAIL_ATTACHMENT_AUTOMATION_ENABLED=true`, `ROMAX_GMAIL_ATTACHMENT_WORKER_SECRET` (≥ 32 caracteres, generado por el responsable), y confirmar `ROMAX_GMAIL_ATTACHMENT_DISCOVERY_ENABLED` y `..._QUARANTINE_ENABLED`.
 5. Vercel, solo Production: `VITE_ROMAX_EXTRACTION_REVIEW_ENABLED=true` y `VITE_ROMAX_AUTOMATION_ENABLED=true`. **Requiere build nuevo** y despliegue manual.
 6. EC2 (ver abajo).
@@ -73,6 +73,19 @@ Se limita a una organización ROMAX habilitada por el operador. Su propietario e
 
 Durante los primeros 30 días, revisar los estados, propuestas, alertas, aislamiento entre organizaciones, recuperación tras reinicio y el cierre seguro cuando ClamAV falla. Al terminar la observación, la operación continúa mientras la organización siga habilitada y la EC2 permanezca activa. El cron de adjuntos es independiente; el cron normal de sincronización Gmail no cambia.
 
+## Salud y costo
+- **AWS Budgets:** presupuesto mensual de 90 US$ con avisos al 50 %, 80 % y 100 % de gasto real y al 100 % pronosticado. Si la cuenta usa créditos, el presupuesto debe contar el costo **antes** de créditos, o no avisará mientras el crédito se consume.
+- **CloudWatch:** alarma sobre `StatusCheckFailed` de la instancia con aviso por SNS a un correo.
+- **Workers:** el panel de One muestra las alertas. El operador puede comprobar las señales de vida en SQL (solo lectura):
+```sql
+SELECT service, seen_at, clock_timestamp()-seen_at AS antiguedad, detail
+FROM romax_automation_private.heartbeats ORDER BY service;
+```
+`worker` debe tener menos de 5 minutos y `mail` menos de 20. **Pendiente:** ninguna alerta de los workers llega por correo.
+
+## Pausa sin borrar evidencia
+Apagar en One (o `stop_reading`), desactivar solo el cron `romax-gmail-attachments`, `sudo systemctl disable --now romax-work romax-scan romax-box romax-clamd` y **detener** (no terminar) la instancia. No ejecutar la reversión SQL ni borrar objetos de cuarentena. Detenida, la instancia deja de cobrar cómputo; el volumen se sigue cobrando.
+
 ## Reversión
 1. Apagar en la pantalla o `stop_reading`.
 2. `SELECT cron.unschedule('romax-gmail-attachments');` y quitar el secreto `..._AUTOMATION_ENABLED`.
@@ -80,6 +93,9 @@ Durante los primeros 30 días, revisar los estados, propuestas, alertas, aislami
 4. Vercel: quitar las dos variables y redesplegar el commit anterior.
 5. Base: `supabase/rollback/20261230120000_romax_attachment_automation.sql`. Se niega si hay historial hasta aceptar con `SET romax.allow_automation_loss='yes';` (expórtalo antes). Trabajos, lecturas, constancias y archivos se conservan.
 6. `DELETE FROM romax_runtime_private.permanent_marker;` ya no hace falta tras el paso 5 (la tabla se elimina).
+
+## Riesgo `NoNewPrivileges=false` en `romax-box`
+Es la única unidad sin esa protección: un fallo explotable en el lanzador podría ganar privilegios a través de un binario setuid del host (entre ellos `newuidmap`/`newgidmap`). Las otras tres unidades y los contenedores lectores la mantienen. Mitiga: usuario dedicado sin shell ni grupo `docker`, `ProtectSystem=strict`, topes de memoria/CPU/tareas, lectores sin red, de solo lectura y sin capacidades, y una instancia dedicada a ROMAX sin rol IAM. Antes del primer arranque: aprobarlo (A2) y confirmar en el host que `systemctl show -p NoNewPrivileges romax-scan romax-work` devuelve `yes`.
 
 ## Costo de mantenerla encendida
 Aproximado, todo el mes: instancia `m7i-flex.large` ~70 US$, IPv4 pública ~3,65 US$, disco 40 GB ~3,20 US$: **~77 US$/mes**, sin tráfico ni impuestos. Comprobar en la cuenta que el plan permita operar de forma continua.
