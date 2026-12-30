@@ -62,6 +62,33 @@ def template(name, values):
     return text
 
 
+def jwt_claims(token):
+    """Claims of a Supabase key, or None when it is not a key (an example text, a placeholder, a pasted label)."""
+    import base64
+    parts = token.strip().split(".")
+    if len(parts) != 3 or not all(re.fullmatch(r"[A-Za-z0-9_-]+", p or "") for p in parts):
+        return None
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+    except ValueError:
+        return None
+    return claims if isinstance(claims, dict) else None
+
+
+def check_operator_keys(env, ref):
+    """Offline check of operador.env: both values must be real keys of THIS test project. Never echoes a value."""
+    for name, role in (("OPERADOR_ANON_KEY", "anon"), ("OPERADOR_SERVICE_KEY", "service_role")):
+        claims = jwt_claims(env.get(name, ""))
+        if claims is None:
+            raise SetupError("%s no es una clave de Supabase (parece un texto de ejemplo o esta incompleta)" % name)
+        if claims.get("role") != role:
+            raise SetupError("%s no es la clave '%s' (es '%s'): estan cambiadas o es otra clave" % (name, role, claims.get("role")))
+        if ref != "local" and claims.get("ref") != ref:
+            raise SetupError("%s no pertenece al proyecto de pruebas %s" % (name, ref))
+    if env["OPERADOR_ANON_KEY"].strip() == env["OPERADOR_SERVICE_KEY"].strip():
+        raise SetupError("las dos claves son iguales")
+
+
 def parse(text):
     env = {}
     for line in text.splitlines():

@@ -140,5 +140,35 @@ class Sql(unittest.TestCase):
         self.assertEqual(s.object_path(w, "txt_a"), "quarantine/%s/%s/%s/%s" % (o["org"], o["op"], d["doc"], d["attempt"]))
 
 
+class OperatorKeysTests(unittest.TestCase):
+    """EC2 incident: operador.env held the example texts and `credenciales` passed. The keys must be real, of the right role, of this project."""
+
+    def env(self, **more):
+        base = {"OPERADOR_ANON_KEY": jwt("anon"), "OPERADOR_SERVICE_KEY": jwt("service_role")}
+        base.update(more)
+        return base
+
+    def test_real_shaped_keys_pass(self):
+        s.check_operator_keys(self.env(), REF)
+
+    def test_example_texts_and_labels_are_refused_without_echoing_them(self):
+        for text in ("<anon key>", "tu-clave-anon-aqui", "eyJhbGciOi.example", "a" * 36, "b" * 44, "", "x.y.z", "a.b.c.d"):
+            with self.assertRaises(s.SetupError) as raised:
+                s.check_operator_keys(self.env(OPERADOR_ANON_KEY=text), REF)
+            self.assertNotIn(text or "\0", str(raised.exception).replace("OPERADOR_ANON_KEY", ""))
+
+    def test_swapped_same_or_foreign_keys_are_refused(self):
+        with self.assertRaises(s.SetupError):
+            s.check_operator_keys(self.env(OPERADOR_ANON_KEY=jwt("service_role"), OPERADOR_SERVICE_KEY=jwt("anon")), REF)
+        with self.assertRaises(s.SetupError):
+            s.check_operator_keys(self.env(OPERADOR_SERVICE_KEY=jwt("anon")), REF)
+        with self.assertRaises(s.SetupError):
+            s.check_operator_keys(self.env(), "abcdefghijklmnopqrst")
+
+    def test_a_service_key_is_never_accepted_as_the_public_one(self):
+        with self.assertRaises(s.SetupError):
+            s.check_operator_keys(self.env(OPERADOR_ANON_KEY=jwt("service_role")), REF)
+
+
 if __name__ == "__main__":
     unittest.main()

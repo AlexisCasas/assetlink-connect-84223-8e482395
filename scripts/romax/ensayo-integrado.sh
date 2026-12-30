@@ -293,6 +293,7 @@ st_credenciales(){
   need_root
   if [ $DRY = 1 ]; then
     echo "  (lectura) exige $OPERADOR de root con modo 600 y con las claves OPERADOR_REF=$TEST_REF, OPERADOR_API_URL=$API_URL, OPERADOR_ANON_KEY y OPERADOR_SERVICE_KEY (la coloca el propietario; nunca por el chat)"
+    echo "  + python3 -I $DRIVER --state $INTEG --operator $OPERADOR claves --online   (rechaza textos de ejemplo, claves cambiadas o de otro proyecto; sin imprimir valores)"
     echo "  + python3 -I $PYSETUP env --ref $TEST_REF --anon-file <clave publica extraida> --dest /etc/romax --state $INTEG --uids <ids> --images-file $INTEG/imagenes.json"
     echo "    genera 5 cuentas ficticias y la clave de firma con 'secrets', escribe /etc/romax/{scanner,worker,box}.env (root, 600) y $INTEG/identidades.json (root, 600); cada archivo contiene solo los secretos de su servicio y se valida con el mismo codigo con que arrancan los servicios; no imprime ningun secreto"; return; fi
   [ -f $OPERADOR ] && [ "$(stat -c '%U %a' $OPERADOR)" = "root 600" ] || fail "falta $OPERADOR o no es de root con modo 600"
@@ -300,6 +301,8 @@ st_credenciales(){
   [ "$(grep '^OPERADOR_REF=' $OPERADOR | cut -d= -f2)" = "$TEST_REF" ] || fail "OPERADOR_REF no es el proyecto de pruebas $TEST_REF"
   [ "$(grep '^OPERADOR_API_URL=' $OPERADOR | cut -d= -f2)" = "$API_URL" ] || fail "OPERADOR_API_URL no es $API_URL"
   [ -s $INTEG/imagenes.json ] || fail "ejecuta antes la etapa imagenes"
+  python3 -I $DRIVER --state $INTEG --operator $OPERADOR claves --online 2>&1 | tee -a $LOG | sed 's/^/    /'
+  [ "${PIPESTATUS[0]}" = 0 ] || fail "operador.env no tiene claves reales del proyecto de pruebas (ver arriba); corrigelas y repite"
   [ ! -e /etc/romax/scanner.env ] || fail "ya hay credenciales en /etc/romax: no se sobrescriben"
   grep '^OPERADOR_ANON_KEY=' $OPERADOR | cut -d= -f2- > $INTEG/anon.pub; chmod 600 $INTEG/anon.pub
   manifest "file /etc/romax/scanner.env"; manifest "file /etc/romax/worker.env"; manifest "file /etc/romax/box.env"; manifest "file $OPERADOR"
