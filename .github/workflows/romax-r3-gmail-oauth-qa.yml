@@ -63,8 +63,8 @@ jobs:
           cmp supabase/functions/romax-gmail-connection/history-audit.ts supabase/functions/romax-gmail-connection-qa/history-audit.ts
           cmp supabase/functions/romax-gmail-connection/sync-control.ts supabase/functions/romax-gmail-connection-qa/sync-control.ts
           cmp supabase/functions/romax-gmail-connection/ai-worker-auth.ts supabase/functions/romax-gmail-connection-qa/ai-worker-auth.ts
-      - run: deno check --node-modules-dir=none supabase/functions/romax-gmail-connection/index.ts supabase/functions/romax-gmail-connection-qa/index.ts
-      - run: deno test --node-modules-dir=none supabase/functions/romax-gmail-connection/crypto.test.ts supabase/functions/romax-gmail-connection/handler.test.ts supabase/functions/romax-gmail-connection/preview.test.ts supabase/functions/romax-gmail-connection/import.test.ts supabase/functions/romax-gmail-connection/attachments.test.ts supabase/functions/romax-gmail-connection/quarantine.test.ts
+      - run: deno check --node-modules-dir=none supabase/functions/romax-gmail-attachment-worker/index.ts supabase/functions/romax-gmail-connection/index.ts supabase/functions/romax-gmail-connection-qa/index.ts
+      - run: deno test --node-modules-dir=none supabase/functions/romax-gmail-connection/crypto.test.ts supabase/functions/romax-gmail-connection/handler.test.ts supabase/functions/romax-gmail-connection/preview.test.ts supabase/functions/romax-gmail-connection/import.test.ts supabase/functions/romax-gmail-connection/attachments.test.ts supabase/functions/romax-gmail-connection/quarantine.test.ts supabase/functions/romax-gmail-connection/attachment-worker.test.ts
   database:
     runs-on: ubuntu-latest
     timeout-minutes: 50

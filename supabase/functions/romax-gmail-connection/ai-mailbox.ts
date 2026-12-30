@@ -39,5 +39,5 @@ export async function openMailbox(deps: MailboxDeps, db: Db, organizationId: str
   const gmail = createGmailReader(deps.request, tokens.access_token);
   const profile = await gmail.profile();
   if (profile.email !== mailbox) throw new ServiceError(403, "wrong_mailbox");
-  return { gmail, mailbox, historyId: profile.historyId, connectedAt: row.connected_at as string };
+  return { gmail, mailbox, historyId: profile.historyId, connectedAt: row.connected_at as string, accessToken: tokens.access_token as string };
 }

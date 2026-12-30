@@ -18,6 +18,7 @@ import urllib.request
 from urllib.parse import quote
 
 import capacity_guard
+import health
 import service_config
 from attachment_pipeline import Refused, process
 from broker import BUCKET, MAX_FILE, Failure, Scope
@@ -47,6 +48,13 @@ class Queue:
     @staticmethod
     def _job(s):
         return {"p_org": s.org, "p_op": s.opportunity, "p_job": s.job}
+
+    def sweep(self):
+        """Queue every file the policies admit. Repeating it changes nothing."""
+        return self._call("romax_svc_sweep", {})
+
+    def heartbeat(self, detail):
+        return self._call("romax_automation_heartbeat", {"p_service": "worker", "p_detail": detail})
 
     def pending(self, limit):
         return self._call("romax_extract_pending", {"p_limit": limit})
@@ -277,6 +285,29 @@ class Dispatcher:
         return done
 
 
+SWEEP_EVERY, BEAT_EVERY = 30, 60
+
+
+class Upkeep:
+    """Permanent mode only: asks the database to queue new files and reports that the service is alive."""
+
+    def __init__(self, queue, dispatcher, measure=health.measure, clock=time.monotonic):
+        self.queue, self.dispatcher, self.measure, self.clock = queue, dispatcher, measure, clock
+        self.swept = self.beaten = None
+
+    def tick(self):
+        now = self.clock()
+        if self.beaten is None or now - self.beaten >= BEAT_EVERY:
+            self.beaten = now
+            guard = self.dispatcher.guard
+            self.queue.heartbeat(dict(self.measure(), parked=len(self.dispatcher.parked),
+                                      guard_blocked=int(bool(guard and guard.held))))
+        # A host short of capacity queues nothing new either.
+        if (self.swept is None or now - self.swept >= SWEEP_EVERY) and not (self.dispatcher.guard and self.dispatcher.guard.held):
+            self.swept = now
+            self.queue.sweep()
+
+
 def build(env):
     settings = service_config.load(env, "worker")
     storage = Storage(service_config.Session(
@@ -291,15 +322,16 @@ def build(env):
     except ValueError:
         raise ConfigError("user ids must be numbers") from None
     box = service_config.required(env, "ROMAX_BOX_SOCKET")
-    listed = settings["allowed_hashes_file"]
-    service_config.allowed_hashes(listed)
+    allowed = service_config.hash_list(settings)
     guard = capacity_guard.Guard(capacity_guard.limits_from_env(env))
     database = service_config.connect(settings)
     database.verify()
     storage.sign_in()
-    return Dispatcher(Queue(database), RemoteIssuer(path, scanner_uid), storage,
-                      RemoteRunner(box, box_uid), lambda: service_config.allowed_hashes(listed),
-                      controlled=settings["limit"], guard=guard)
+    queue = Queue(database)
+    dispatcher = Dispatcher(queue, RemoteIssuer(path, scanner_uid), storage, RemoteRunner(box, box_uid), allowed,
+                            controlled=settings["limit"], guard=guard)
+    dispatcher.upkeep = Upkeep(queue, dispatcher) if settings["permanent"] else None
+    return dispatcher
 
 
 def main():
@@ -309,6 +341,8 @@ def main():
         dispatcher = build(dict(os.environ))
         while not stop:
             try:
+                if dispatcher.upkeep:
+                    dispatcher.upkeep.tick()
                 dispatcher.once()
             except (Unavailable, Refused):
                 print(json.dumps({"service": "worker", "status": "queue unavailable"}), flush=True)

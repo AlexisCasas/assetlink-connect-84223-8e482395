@@ -6,9 +6,12 @@ export const WORKER_HEADER = "x-romax-worker-secret";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const digest = async (s: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
 
-export async function authorizeWorker(req: Request, readEnv: (name: string) => string | undefined): Promise<WorkerAuth> {
-  if (readEnv("ROMAX_GMAIL_AI_WORKER_ENABLED") !== "true") return { ok: false, status: 403 };
-  const secret = readEnv("ROMAX_GMAIL_AI_WORKER_SECRET") ?? "";
+export async function authorizeWorker(
+  req: Request, readEnv: (name: string) => string | undefined,
+  names = { enabled: "ROMAX_GMAIL_AI_WORKER_ENABLED", secret: "ROMAX_GMAIL_AI_WORKER_SECRET" },
+): Promise<WorkerAuth> {
+  if (readEnv(names.enabled) !== "true") return { ok: false, status: 403 };
+  const secret = readEnv(names.secret) ?? "";
   const organizationId = readEnv("ROMAX_GMAIL_ORGANIZATION_ID") ?? "";
   if (secret.length < 32 || !UUID.test(organizationId)) return { ok: false, status: 503 };
   if (req.method !== "POST") return { ok: false, status: 405 };

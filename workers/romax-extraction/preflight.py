@@ -7,8 +7,8 @@ Run it AS the service user with that service's settings loaded by systemd, for e
 It prints one line per check: `PASS name` or `FAIL name: kind`. `kind` is a fixed word (never an exception message, a
 value or a name from the environment), so the output can be pasted anywhere. Exit code 0 only if everything passed.
 Checks per role:
-  scanner/worker: settings accepted (test project only), hash list readable, the account signs in with exactly the
-                  expected database role, and the database carries this test project's marker.
+  scanner/worker: settings accepted (test or permanent), hash list readable (test only), the account signs in with
+                  exactly the expected database role, and the database carries the marker for that mode.
   worker also:    the reading account signs in with its own role.
   all:            own sockets folder visible when the unit created it; no other identity's secret is present.
 """
@@ -46,12 +46,13 @@ def run_checks(role, env, connect=service_config.connect, session_class=service_
     def settings():
         holder["s"] = service_config.load(env, role)
 
-    check("settings accepted (test project only)", settings)
+    check("settings accepted", settings)
     if "s" not in holder:
         return results
     s = holder["s"]
-    check("hash list readable", lambda: service_config.allowed_hashes(s["allowed_hashes_file"]))
-    check("service account signs in with its own role and the test marker", lambda: connect(s).verify())
+    if not s.get("permanent"):
+        check("hash list readable", lambda: service_config.allowed_hashes(s["allowed_hashes_file"]))
+    check("service account signs in with its own role and the database marker", lambda: connect(s).verify())
     if role == "worker":
         def reader():
             session = session_class(s["url"], s["public"], service_config.required(env, "ROMAX_READER_EMAIL"),

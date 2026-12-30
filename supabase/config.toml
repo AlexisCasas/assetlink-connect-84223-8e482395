@@ -59,3 +59,7 @@ verify_jwt = false
 
 [functions.romax-gmail-connection-qa]
 verify_jwt = true
+
+# Server to server only: authenticated by its own secret header.
+[functions.romax-gmail-attachment-worker]
+verify_jwt = false

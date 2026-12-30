@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Prepares ONE dedicated Ubuntu 24.04 host for the ROMAX attachment services with rootless Podman and ClamAV.
+# NOT run yet on any server. Review it, then run as root from the repository root. It creates no credentials,
+# fills no secret and starts none of the ROMAX services. Safe to run again: filled-in *.env files are kept.
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Run as root." >&2; exit 1; }
+here=workers/romax-extraction
+[ -f "$here/worker_service.py" ] || { echo "Run from the repository root." >&2; exit 1; }
+
+# The Podman and clamd units of the distribution must never start by themselves.
+systemctl mask podman.service podman.socket podman-restart.service podman-auto-update.service podman-auto-update.timer \
+  clamav-daemon.service clamav-daemon.socket >/dev/null
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y podman crun uidmap slirp4netns clamav-daemon clamav-freshclam
+
+for g in romax-av romax-link; do getent group "$g" >/dev/null || groupadd --system "$g"; done
+for u in romax-scan romax-work romax-box; do id "$u" >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$u"; done
+usermod -d /var/lib/romax-box romax-box
+grep -q '^romax-box:' /etc/subuid || usermod --add-subuids 200000-265535 --add-subgids 200000-265535 romax-box
+usermod -aG romax-av,romax-link romax-scan
+usermod -aG romax-link romax-work
+usermod -aG romax-link romax-box
+usermod -aG romax-av clamav
+
+install -d -m 755 -o root -g root /etc/romax /opt/romax /opt/romax/workers /opt/romax/workers/romax-extraction
+install -m 644 -o root -g root "$here"/*.py /opt/romax/workers/romax-extraction/
+install -m 644 -o root -g root "$here"/deploy/containers.conf /etc/romax/containers.conf
+for f in scanner worker box; do
+  [ -e "/etc/romax/$f.env" ] || install -m 600 -o root -g root /dev/null "/etc/romax/$f.env"
+  chown root:root "/etc/romax/$f.env"; chmod 600 "/etc/romax/$f.env"
+done
+
+# clamd: replace only the settings named in the snippet.
+while read -r key value; do
+  case "$key" in ''|'#'*) continue ;; esac
+  sed -i "/^$key[[:space:]]/d" /etc/clamav/clamd.conf
+  printf '%s %s\n' "$key" "$value" >> /etc/clamav/clamd.conf
+done < "$here/deploy/clamd.conf.snippet"
+
+install -m 644 "$here"/deploy/romax-clamd.service "$here"/deploy/romax-scan.service "$here"/deploy/romax-work.service /etc/systemd/system/
+# Installed under the common name so the other units' ordering applies to it.
+install -m 644 "$here"/deploy/romax-box-podman.service /etc/systemd/system/romax-box.service
+systemctl daemon-reload
+systemctl enable --now clamav-freshclam >/dev/null
+echo "Done. Next: fill /etc/romax/*.env, build the four reader images as romax-box, run preflight.py, then enable the units."
+echo "See docs/ROMAX_LECTURA_AUTOMATICA.md. Stop everything with: systemctl stop romax-work romax-scan romax-box romax-clamd"

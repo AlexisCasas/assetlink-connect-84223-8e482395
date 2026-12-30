@@ -1,0 +1,79 @@
+# Lectura automática de adjuntos Gmail por organización
+
+Estado: **código en revisión. Nada aplicado en producción: ni migración, ni funciones, ni variables, ni servicios.**
+
+## Recorrido
+1. Cada 5 minutos, `romax-gmail-attachment-worker` (función Edge) revisa hasta 10 solicitudes activas, registra los adjuntos y conserva en cuarentena los **recibidos desde que se encendió** (máximo 5 por solicitud y pasada, 25 MiB, 3 intentos por archivo).
+2. El worker de la EC2 llama a `romax_svc_sweep()` cada 30 s. La base admite los archivos elegibles y encola **un** trabajo por archivo y huella.
+3. ClamAV escanea; sin constancia limpia de firmas de menos de 48 h no se lee.
+4. El lector aislado (Podman sin privilegios, sin red) extrae texto y propuestas. Una persona las revisa en One. Nada se aprueba, guarda ni envía solo.
+
+Elegible: adjunto entrante de Gmail, PDF, XLSX, DOCX o TXT, de 1 byte a 10 MiB, sin restricción, en una solicitud no cotizada ni descartada. No hay OCR: imágenes y PDF escaneados no se leen.
+
+## Dos llaves para encender
+- **Operador (SQL):** hace elegible a la organización en `romax_automation_private.eligible_organizations`.
+- **Propietario (pantalla):** «Encender» / «Apagar». Queda auditado en `policy_events`.
+
+Apagada: no se descarga, no se encola, no se toma ni se escanea nada; un trabajo en curso no publica su resultado. Los archivos recibidos mientras estuvo apagada no se procesan solos. Un archivo anterior solo entra si el propietario pulsa «Leer este archivo», que envía su SHA-256; si no coincide, se rechaza.
+
+Parada total (SQL): `SELECT romax_extract_private.stop_reading('motivo');`
+
+## Alertas
+El panel avisa de: servicio de lectura sin señal (5 min), conservación sin señal (20 min) o con errores, trabajos detenidos, guardia de capacidad, memoria < 1 GiB, disco < 15 %, firmas > 36 h, cola de más de 30 min y propietario ya no válido. **No hay aviso por correo ni mensaje:** solo la pantalla y `journalctl`.
+
+## Orden de despliegue (cada paso requiere aprobación)
+1. Fusionar el PR.
+2. Aplicar `supabase/migrations/20261230120000_romax_attachment_automation.sql`. No enciende nada.
+3. Desplegar las funciones `romax-gmail-attachment-worker` y `romax-gmail-connection` (cambia un archivo compartido).
+4. Secretos de funciones: `ROMAX_GMAIL_ATTACHMENT_AUTOMATION_ENABLED=true`, `ROMAX_GMAIL_ATTACHMENT_WORKER_SECRET` (≥ 32 caracteres, generado por el responsable), y confirmar `ROMAX_GMAIL_ATTACHMENT_DISCOVERY_ENABLED` y `..._QUARANTINE_ENABLED`.
+5. Vercel, solo Production: `VITE_ROMAX_EXTRACTION_REVIEW_ENABLED=true` y `VITE_ROMAX_AUTOMATION_ENABLED=true`. **Requiere build nuevo** y despliegue manual.
+6. EC2 (ver abajo).
+7. SQL del operador (ver abajo), programar la función y encender desde la pantalla.
+
+### EC2
+- Usar un volumen cifrado: la máquina guardará las contraseñas de los servicios y la clave de firma.
+- Copiar el repositorio en el commit aprobado y ejecutar `sudo bash workers/romax-extraction/deploy/host_setup_podman.sh`. **No se ha ejecutado en ningún servidor.**
+- `scanner.env` y `worker.env`: partir de los `*.env.example`, con `ROMAX_ENVIRONMENT=permanent`, `ROMAX_PERMANENT_PROJECT_REF=hplchnsseylngjopgbtl`, sin `ROMAX_TEST_PROJECT_REF` ni `ROMAX_ALLOWED_HASHES_FILE`. Solo la clave pública (anon). **Nunca `service_role`:** los servicios se niegan a arrancar con ella.
+- `box.env`: `ROMAX_CONTAINER_CLI=podman` y los identificadores de las cuatro imágenes construidas como `romax-box` (`Dockerfile.{txt,docx,pdf,xlsx}`).
+- Comprobar con `preflight.py` (sin secretos en la salida) y después `systemctl enable --now romax-clamd romax-box romax-scan romax-work`.
+
+### SQL del operador (con valores generados por el responsable, nunca en el repositorio)
+```sql
+-- Restos del ensayo: la marca de pruebas no debe estar en producción.
+DELETE FROM romax_runtime_private.test_marker;
+INSERT INTO romax_runtime_private.permanent_marker(project_ref) VALUES ('hplchnsseylngjopgbtl');
+-- Clave de firma nueva; borrar la del ensayo.
+DELETE FROM romax_scan_private.signing_keys;
+INSERT INTO romax_scan_private.signing_keys(secret) VALUES (decode('<64 hexadecimales>','hex'));
+INSERT INTO romax_automation_private.eligible_organizations(organization_id,reference) VALUES ('<organización ROMAX>','<quién aprobó y cuándo>');
+```
+Las tres cuentas de servicio del ensayo están bloqueadas: hay que darles contraseña nueva y desbloquearlas desde el panel de Auth, con los roles `romax_scan_api`, `romax_work_api` y `romax_reader`.
+
+Programar la conservación (el secreto se guarda antes en Vault con el nombre usado aquí):
+```sql
+SELECT cron.schedule('romax-gmail-attachments','*/5 * * * *', $$
+  SELECT net.http_post(
+    url := 'https://hplchnsseylngjopgbtl.supabase.co/functions/v1/romax-gmail-attachment-worker',
+    headers := jsonb_build_object('x-romax-worker-secret',
+      (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name='romax_attachment_worker_secret')))
+$$);
+```
+
+## Canario
+Un solo XLSX real elegido por el responsable. Encender, pulsar «Leer este archivo» y confirmar la huella que muestra la pantalla. Comprobar: constancia limpia, lectura y propuestas; que un usuario de otra organización no ve nada; que tras reiniciar la EC2 los cuatro servicios vuelven; que con `romax-clamd` detenido no se lee nada y aparece la alerta.
+
+## Reversión
+1. Apagar en la pantalla o `stop_reading`.
+2. `SELECT cron.unschedule('romax-gmail-attachments');` y quitar el secreto `..._AUTOMATION_ENABLED`.
+3. En la EC2: `sudo systemctl disable --now romax-work romax-scan romax-box romax-clamd`; detener la instancia.
+4. Vercel: quitar las dos variables y redesplegar el commit anterior.
+5. Base: `supabase/rollback/20261230120000_romax_attachment_automation.sql`. Se niega si hay historial hasta aceptar con `SET romax.allow_automation_loss='yes';` (expórtalo antes). Trabajos, lecturas, constancias y archivos se conservan.
+6. `DELETE FROM romax_runtime_private.permanent_marker;` ya no hace falta tras el paso 5 (la tabla se elimina).
+
+## Costo de mantenerla encendida
+Aproximado, todo el mes: instancia `m7i-flex.large` ~70 US$, IPv4 pública ~3,65 US$, disco 40 GB ~3,20 US$: **~77 US$/mes**, sin tráfico ni impuestos. Comprobar en la cuenta que el plan permita operar de forma continua.
+
+## Sin verificar
+- El modo permanente no se ha probado de punta a punta con ClamAV y contenedores reales: la base se probó en local, los servicios con pruebas unitarias; el canario será la primera ejecución completa.
+- El script de la EC2 y las imágenes en Podman no se han ejecutado.
+- El umbral de memoria de la guardia (3000 MiB) es provisional.
