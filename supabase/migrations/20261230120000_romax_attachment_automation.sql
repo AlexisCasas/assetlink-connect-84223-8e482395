@@ -1,8 +1,8 @@
 -- Automatic reading of incoming Gmail attachments, per organization.
 -- Turns nothing on: no organization is eligible, no policy exists and no production marker is written.
 -- Two separate keys are needed: the project operator makes an organization eligible (SQL only), and its
--- owner turns the reading on or off from the application. Files received before that moment are never
--- processed by themselves: the owner admits each one, naming its SHA-256.
+-- owner turns the reading on or off from the application. From that moment, eligible incoming files
+-- linked to an opportunity are processed automatically; earlier files remain pending for individual admission.
 
 CREATE SCHEMA romax_automation_private;
 REVOKE ALL ON SCHEMA romax_automation_private FROM PUBLIC,anon,authenticated,service_role;
@@ -10,8 +10,7 @@ REVOKE ALL ON SCHEMA romax_automation_private FROM PUBLIC,anon,authenticated,ser
 CREATE TABLE romax_automation_private.eligible_organizations(
  organization_id uuid PRIMARY KEY REFERENCES public.organizations(id) ON DELETE RESTRICT,
  reference text NOT NULL CHECK(char_length(btrim(reference)) BETWEEN 1 AND 200),
- added_at timestamptz NOT NULL DEFAULT clock_timestamp(),
- expires_at timestamptz
+ added_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE TABLE romax_automation_private.policies(
  organization_id uuid PRIMARY KEY REFERENCES public.organizations(id) ON DELETE RESTRICT,
@@ -67,8 +66,7 @@ CREATE FUNCTION romax_automation_private.is_on(p_org uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path='' AS $$
  SELECT EXISTS(SELECT 1 FROM romax_automation_private.policies p
   JOIN romax_automation_private.eligible_organizations e ON e.organization_id=p.organization_id
-  WHERE p.organization_id=p_org AND p.enabled
-   AND (e.expires_at IS NULL OR e.expires_at>statement_timestamp()))
+  WHERE p.organization_id=p_org AND p.enabled)
 $$;
 -- The person who turned it on must still be an active owner of an active provider.
 CREATE FUNCTION romax_automation_private.actor(p_org uuid) RETURNS uuid
@@ -96,7 +94,7 @@ BEGIN
  IF p_enabled THEN
   PERFORM 1 FROM public.organizations WHERE id=p_org AND status='active' AND organization_type='provider_company';
   IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM romax_automation_private.eligible_organizations
-   WHERE organization_id=p_org AND (expires_at IS NULL OR expires_at>statement_timestamp()))
+   WHERE organization_id=p_org)
   THEN RAISE EXCEPTION 'Automatic reading is not available' USING ERRCODE='55000'; END IF;
   -- Turning it on again while it is on keeps the starting point; after being off, it moves to now.
   INSERT INTO romax_automation_private.policies AS p(organization_id,enabled,enabled_by,enabled_since)
