@@ -7,7 +7,7 @@ set -euo pipefail
 command -v podman >/dev/null || { echo "Podman is not installed." >&2; exit 1; }
 
 source_dir="$(cd -- "$(dirname -- "$0")/.." && pwd)"
-HOME="${HOME:-/var/lib/romax-box}"
+HOME=/var/lib/romax-box
 export HOME
 export CONTAINERS_CONF="${CONTAINERS_CONF:-/etc/romax/containers.conf}"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$HOME/.local/run}"
@@ -65,6 +65,6 @@ for kind in txt docx pdf xlsx; do
   }
   printf 'ROMAX_READER_IMAGE_%s=%s\n' "${kind^^}" "$image_id"
 done
-printf 'ROMAX_PYTHON_BASE_REF=%s\n' "$base_ref"
-echo "Copy the five lines above into /etc/romax/box.env after reviewing the image IDs."
+printf 'Resolved Python base (for an exact rebuild): %s\n' "$base_ref"
+echo "Copy only the four ROMAX_READER_IMAGE_* lines into /etc/romax/box.env after reviewing the image IDs."
 echo "No service was started and no credential was read or written."
