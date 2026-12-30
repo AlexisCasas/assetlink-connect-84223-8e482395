@@ -1,14 +1,14 @@
-# Piloto ROMAX en One: automatización de adjuntos durante 30 días
+# Activación permanente de lectura automática ROMAX en One
 
-**No ejecutar sin las autorizaciones.** Ningún secreto va a GitHub, chat ni capturas. No usar `service_role`. **Nunca `supabase db push`.** Alcance: una organización ROMAX; adjuntos Gmail entrantes elegibles desde que el propietario enciende la lectura; revisión humana en One. Los históricos no entran solos.
+**No ejecutar sin las autorizaciones.** Ningún secreto va a GitHub, chat ni capturas. No usar `service_role`. **Nunca `supabase db push`.** Alcance: una organización ROMAX; al encenderse una vez, los adjuntos Gmail elegibles que lleguen y se vinculen a una oportunidad se procesan automáticamente; revisión humana en One. Los archivos no vinculados o anteriores a la activación quedan pendientes.
 
 ## Autorizaciones (propietario)
-- [ ] A1 Ejecutar un piloto de 30 días con el plan Gratis y créditos disponibles; estimado EC2 ~US$77 por mes. Confirmar saldo y elegibilidad antes de iniciar.
+- [ ] A1 Autorizar operación permanente de la EC2 (estimado ~US$77 por mes). Confirmar en Billing que el crédito disponible cubre el primer mes y revisar cargos/alertas de presupuesto.
 - [ ] A2 Aceptar `NoNewPrivileges=false` en `romax-box`.
 - [ ] A3 Fusionar el PR y aplicar solo `20261230120000_romax_attachment_automation.sql` más su SQL de operador.
 - [ ] A4 Activar las cuentas de servicio y los servicios de la EC2.
 - [ ] A5 Desplegar la función de conservación de adjuntos y activar únicamente su cron; mantener intacto el cron de sincronización Gmail existente.
-- [ ] A6 Identificar la organización ROMAX exacta. La elegibilidad vence automáticamente a los 30 días.
+- [ ] A6 Identificar la organización ROMAX exacta. La habilitación no vence sola; el propietario puede apagarla en One y el operador puede retirar la elegibilidad.
 
 ## Preparación (propietario u operador autorizado)
 **1. Instancia** (AWS, us-east-2): Ubuntu 24.04, `m7i-flex.large`, gp3 de 40 GB con cifrado activado, SSH limitado a tu IP.
@@ -38,7 +38,7 @@ SELECT cron.alter_job(jobid,active:=false) FROM cron.job
 WHERE jobname='romax-gmail-attachments' AND active;
 ```
 - [ ] Aplicar el contenido completo de la migración nueva y ningún otro archivo de migración.
-- [ ] Ejecutar el SQL de operador del documento principal con `expires_at = clock_timestamp() + interval '30 days'` para la organización ROMAX elegida y una clave de firma nueva.
+- [ ] Ejecutar el SQL de operador del documento principal para la organización ROMAX elegida y una clave de firma nueva; no definir expiración.
 - [ ] Verificar marca permanente, una sola clave, exactamente una organización elegible con vencimiento y ninguna política encendida.
 - [ ] Renovar y desbloquear las cuentas de servicio con sus roles correspondientes.
 
@@ -60,15 +60,17 @@ sudo systemctl start romax-scan romax-work
 - [ ] Programar solo `romax-gmail-attachments` cada 5 minutos, con timeout de 150 s. Confirmar que el cron existente de sincronización Gmail conserva su configuración.
 - [ ] En One, el propietario ROMAX pulsa «Encender». Desde entonces se procesan adjuntos nuevos elegibles; archivos históricos requieren aprobación individual por huella.
 
-## Revisión del piloto
-- [ ] Durante 30 días, revisar en One los estados y propuestas. Nada se acepta, cotiza, guarda ni envía automáticamente.
-- [ ] Confirmar aislamiento de otra organización y que si ClamAV falla, el lector no procesa y aparece el estado/alerta.
-- [ ] El vencimiento de `eligible_organizations.expires_at` cierra la compuerta en la base sin intervención: no se consultan nuevos adjuntos en Gmail, no se descargan, no se encolan ni se leen.
+## Primeros 30 días de observación
+- [ ] Revisar en One estados y propuestas. Nada se acepta, cotiza, guarda ni envía automáticamente.
+- [ ] Confirmar aislamiento de otra organización y que, si ClamAV falla, el lector no procesa y One muestra estado/alerta.
+- [ ] Verificar que los adjuntos sin oportunidad vinculada quedan pendientes y que no se incorpora el histórico automáticamente.
+- [ ] Revisar disponibilidad de EC2, memoria, disco, firmas de ClamAV y heartbeats de los workers.
+- [ ] Al día 30, continuar la operación si las métricas y resultados son correctos. La automatización permanece habilitada; no hay apagado programado.
 
-## Cierre al día 30
-- [ ] Apagar solo el cron `romax-gmail-attachments`; no cambiar el cron de sincronización Gmail.
-- [ ] En One, el propietario apaga la lectura. Detener los servicios ROMAX y parar la EC2 en AWS para cortar el costo.
-- [ ] Conservar resultados y evidencia; una extensión o activación permanente requiere otra autorización.
+## Pausa o cierre
+- [ ] Para detener lectura, el propietario apaga la automatización en One; para parar Gmail attachment polling, el operador desactiva solo `romax-gmail-attachments`. No cambiar el cron normal de sincronización Gmail.
+- [ ] Para cortar el costo de cómputo, detener los servicios ROMAX y parar la EC2 en AWS.
+- [ ] Conservar resultados y evidencia antes de retirar configuración o migración.
 
 ## Reversión inmediata
 `SELECT romax_extract_private.stop_reading('canario');` → desactivar el cron exacto `romax-gmail-attachments` → detener servicios → parar la EC2. Quitar variables de Vercel solo si se decide revertir la pantalla; usar la reversión de la migración únicamente tras exportar evidencia y aprobarlo.
