@@ -62,6 +62,24 @@ FOR EACH STATEMENT EXECUTE FUNCTION romax_docs_private.deny_event_mutation();
 CREATE TRIGGER immutable_record BEFORE UPDATE OR DELETE OR TRUNCATE ON romax_automation_private.admissions
 FOR EACH STATEMENT EXECUTE FUNCTION romax_docs_private.deny_event_mutation();
 
+-- Withdrawing an organization is a real "off": adding it again must not resume from the old starting
+-- point and process what arrived in between. The owner has to turn it on again.
+CREATE FUNCTION romax_automation_private.withdraw() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ PERFORM pg_advisory_xact_lock(734812946::bigint);
+ UPDATE romax_automation_private.policies SET enabled=false,updated_at=clock_timestamp()
+ WHERE organization_id=OLD.organization_id AND enabled;
+ IF FOUND THEN
+  UPDATE romax_extract_private.reading_switch SET enabled=false WHERE organization_id=OLD.organization_id;
+  INSERT INTO romax_automation_private.policy_events(organization_id,action,reason)
+  VALUES(OLD.organization_id,'stopped','eligibility withdrawn');
+ END IF;
+ RETURN OLD;
+END $$;
+CREATE TRIGGER withdraw AFTER DELETE ON romax_automation_private.eligible_organizations
+FOR EACH ROW EXECUTE FUNCTION romax_automation_private.withdraw();
+
 CREATE FUNCTION romax_automation_private.is_on(p_org uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path='' AS $$
  SELECT EXISTS(SELECT 1 FROM romax_automation_private.policies p

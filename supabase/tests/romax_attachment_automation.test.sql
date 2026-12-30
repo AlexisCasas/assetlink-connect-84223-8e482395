@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
-SELECT plan(49);
+SELECT plan(62);
 
 -- Two providers. Only the first is made eligible. Synthetic rows only.
 INSERT INTO auth.users(id,email) VALUES
@@ -16,17 +16,19 @@ INSERT INTO public.romax_opportunities(id,organization_id,subject,source_system,
  ('a0700000-0000-4000-8000-000000000004','a0700000-0000-4000-8000-000000000001','Synthetic auto','gmail','thread-auto','source-auto');
 
 -- n: 10 new xlsx, 11 historical xlsx, 12 new image, 13 new outgoing pdf, 14 new, only detected
-CREATE FUNCTION pg_temp.doc(n integer,mime text,received timestamptz,direction text,stored boolean) RETURNS void LANGUAGE plpgsql AS $f$
+CREATE FUNCTION pg_temp.doc(n integer,mime text,received timestamptz,direction text,stored boolean,
+ org uuid DEFAULT 'a0700000-0000-4000-8000-000000000001',op uuid DEFAULT 'a0700000-0000-4000-8000-000000000004',
+ who uuid DEFAULT 'a0700000-0000-4000-8000-000000000002') RETURNS void LANGUAGE plpgsql AS $f$
 DECLARE d uuid:=('a0700000-0000-4000-8000-0000000000'||n)::uuid; a uuid:=('a0700000-0000-4000-8000-0000000001'||n)::uuid;
  h text:=encode(sha256(convert_to('synthetic '||n,'UTF8')),'hex'); path text;
 BEGIN
- path:='quarantine/a0700000-0000-4000-8000-000000000001/a0700000-0000-4000-8000-000000000004/'||d||'/'||a;
+ path:='quarantine/'||org||'/'||op||'/'||d||'/'||a;
  INSERT INTO public.romax_opportunity_attachments(id,organization_id,opportunity_id,source_system,source_message_id,source_attachment_id,source_locator_kind,source_received_at,source_direction,discovered_by,filename,mime_type,size_bytes,availability_status,processing_status,scan_status,checksum_sha256)
- VALUES(d,'a0700000-0000-4000-8000-000000000001','a0700000-0000-4000-8000-000000000004','gmail','message-'||n,'attachment-'||n,'attachment_id',received,direction,'a0700000-0000-4000-8000-000000000002','synthetic-'||n,mime,1024,
+ VALUES(d,org,op,'gmail','message-'||n,'attachment-'||n,'attachment_id',received,direction,who,'synthetic-'||n,mime,1024,
   CASE WHEN stored THEN 'quarantined' ELSE 'metadata_only' END,CASE WHEN stored THEN 'downloaded' ELSE 'detected' END,CASE WHEN stored THEN 'pending' ELSE 'not_scanned' END,CASE WHEN stored THEN h END);
  IF stored THEN
   INSERT INTO romax_docs_private.download_attempts(id,organization_id,opportunity_id,attachment_id,actor_id,connection_at,lease_until,object_path,state,checksum_sha256,size_bytes,finished_at)
-  VALUES(a,'a0700000-0000-4000-8000-000000000001','a0700000-0000-4000-8000-000000000004',d,'a0700000-0000-4000-8000-000000000002','2026-01-01T00:00:00Z',now()+interval '180 seconds',path,'quarantined',h,1024,now());
+  VALUES(a,org,op,d,who,'2026-01-01T00:00:00Z',now()+interval '180 seconds',path,'quarantined',h,1024,now());
   INSERT INTO storage.objects(bucket_id,name,metadata) VALUES('romax-request-attachments',path,jsonb_build_object('size',1024));
  END IF;
 END $f$;
@@ -121,14 +123,59 @@ UPDATE romax_automation_private.policies SET enabled=true WHERE organization_id=
 UPDATE public.organization_members SET is_active=false WHERE organization_id='a0700000-0000-4000-8000-000000000001';
 SELECT is(romax_automation_private.mail_targets('a0700000-0000-4000-8000-000000000001',5)->>'enabled','false','without an active owner the mail side stops');
 
+UPDATE public.organization_members SET is_active=true WHERE organization_id='a0700000-0000-4000-8000-000000000001';
+
 -- Permanent activation: it remains on after the first month, with no timed shutdown.
 UPDATE romax_automation_private.policies SET enabled_since=statement_timestamp()-interval '31 days'
  WHERE organization_id='a0700000-0000-4000-8000-000000000001';
 SELECT ok(romax_automation_private.is_on('a0700000-0000-4000-8000-000000000001'),'activation remains on after 30 days');
 SELECT is(romax_automation_private.mail_targets('a0700000-0000-4000-8000-000000000001',5)->>'enabled','true','Gmail discovery remains enabled after 30 days');
 SELECT is((romax_automation_private.sweep()->>'queued')::int,0,'permanent automation does not duplicate completed work');
+SELECT pg_temp.doc(15,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',now()+interval '2 minutes','incoming',true);
+SELECT is((romax_automation_private.sweep()->>'queued')::int,1,'a file arriving after 30 days is still queued');
+SELECT is((romax_automation_private.sweep()->>'queued')::int,0,'and only once');
+
+-- Turning it on again while on, or approving the same file twice, changes nothing.
+CREATE TEMP TABLE qa_before AS SELECT enabled_since s FROM romax_automation_private.policies WHERE organization_id='a0700000-0000-4000-8000-000000000001';
+SET LOCAL ROLE authenticated;
+SELECT public.romax_automation_set('a0700000-0000-4000-8000-000000000001',true);
+SELECT public.romax_automation_admit('a0700000-0000-4000-8000-000000000001','a0700000-0000-4000-8000-000000000004','a0700000-0000-4000-8000-000000000011',encode(sha256(convert_to('synthetic 11','UTF8')),'hex'));
+RESET ROLE;
+SELECT is((SELECT enabled_since FROM romax_automation_private.policies WHERE organization_id='a0700000-0000-4000-8000-000000000001'),(SELECT s FROM qa_before),'turning it on while on keeps the starting point');
+SELECT is((SELECT count(*)::int FROM romax_automation_private.policy_events WHERE action='admitted'),1,'one approval is recorded once');
+
+-- Another organization with an identical new file, even with a stray policy row, is never taken.
+INSERT INTO public.romax_opportunities(id,organization_id,subject,source_system,source_thread_id,source_message_id) VALUES
+ ('a0700000-0000-4000-8000-000000000014','a0700000-0000-4000-8000-000000000011','Synthetic other','gmail','thread-other','source-other');
+SELECT pg_temp.doc(16,'application/pdf',now()+interval '2 minutes','incoming',true,
+ 'a0700000-0000-4000-8000-000000000011','a0700000-0000-4000-8000-000000000014','a0700000-0000-4000-8000-000000000003');
+INSERT INTO romax_automation_private.policies(organization_id,enabled,enabled_by,enabled_since)
+VALUES('a0700000-0000-4000-8000-000000000011',true,'a0700000-0000-4000-8000-000000000003',now()-interval '1 day');
+SELECT is((romax_automation_private.sweep()->>'queued')::int,0,'a non-eligible organization is never queued');
+SELECT is(romax_automation_private.mail_targets('a0700000-0000-4000-8000-000000000011',5)->>'enabled','false','nor is its mail read');
+SELECT is(romax_automation_private.download_candidates('a0700000-0000-4000-8000-000000000001','a0700000-0000-4000-8000-000000000014'),'[]'::jsonb,'a request of another organization yields no downloads');
+
+-- A file that is not linked to a request cannot be registered, and only linked threads are read.
+SELECT col_not_null('public','romax_opportunity_attachments','opportunity_id','an attachment cannot exist without a request');
+INSERT INTO public.romax_opportunities(id,organization_id,subject) VALUES
+ ('a0700000-0000-4000-8000-000000000024','a0700000-0000-4000-8000-000000000001','Synthetic without mail');
+SELECT is((SELECT jsonb_agg(x->>'thread') FROM jsonb_array_elements(romax_automation_private.mail_targets('a0700000-0000-4000-8000-000000000001',20)->'opportunities') x),
+ '["thread-auto"]'::jsonb,'only requests linked to a mail thread are read');
+
+SELECT ok(NOT romax_automation_private.supported('application/zip') AND NOT romax_automation_private.supported('application/vnd.ms-excel')
+ AND NOT romax_automation_private.supported('image/jpeg') AND NOT romax_automation_private.supported(NULL),'archives, legacy Office, images and unknown types are not read');
+
+-- The operator withdraws the organization and adds it back: it stays off until the owner turns it on.
+DELETE FROM romax_automation_private.eligible_organizations WHERE organization_id='a0700000-0000-4000-8000-000000000001';
+INSERT INTO romax_automation_private.eligible_organizations(organization_id,reference) VALUES('a0700000-0000-4000-8000-000000000001','synthetic again');
+SELECT ok(NOT romax_automation_private.is_on('a0700000-0000-4000-8000-000000000001'),'adding an organization back does not resume reading');
+SELECT ok(NOT (SELECT enabled FROM romax_extract_private.reading_switch WHERE organization_id='a0700000-0000-4000-8000-000000000001'),'its queue switch is off too');
+SET LOCAL ROLE authenticated;
+SELECT lives_ok($$SELECT public.romax_automation_set('a0700000-0000-4000-8000-000000000001',true)$$,'the owner turns it on again');
+RESET ROLE;
 
 -- Stop everything.
+DELETE FROM romax_automation_private.policies WHERE organization_id='a0700000-0000-4000-8000-000000000011';
 SELECT is((romax_extract_private.stop_reading('synthetic stop')->>'policies_turned_off')::int,1,'one call turns the policy off');
 SELECT ok(NOT romax_automation_private.is_on('a0700000-0000-4000-8000-000000000001'),'policy is off');
 SELECT throws_ok($$DELETE FROM romax_automation_private.policy_events$$,NULL,NULL,'history cannot be erased');
