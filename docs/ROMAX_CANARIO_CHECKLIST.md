@@ -7,7 +7,7 @@
 - [ ] A2 Aceptar `NoNewPrivileges=false` en `romax-box`.
 - [ ] A3 Fusionar el PR y aplicar **solo** `20261230120000_romax_attachment_automation.sql` y su SQL de operador.
 - [ ] A4 Activar cuentas de servicio, servicios de la EC2 y la organización.
-- [ ] A5 Dos variables de Vercel Production y despliegue manual; pausar el cron de Gmail.
+- [ ] A5 Dos variables de Vercel Production y despliegue manual; mantener ausente o desactivado solo el cron de conservación de adjuntos. No modificar el cron de sincronización Gmail existente.
 - [ ] A6 Elegir el XLSX (nombre y huella de 12 caracteres): ______
 
 ## Pasos (propietario u operador autorizado)
@@ -30,8 +30,11 @@ id -u clamav; id -u romax-scan; id -u romax-work; id -u romax-box; getent group 
 
 **3. Base** (editor SQL de Supabase, proyecto `hplchnsseylngjopgbtl`):
 ```sql
-SELECT cron.alter_job(jobid, active := false) FROM cron.job WHERE jobname ILIKE '%gmail%';
-SELECT jobname, active FROM cron.job;  -- ningún Gmail activo
+-- Consultar solo el cron de conservación de adjuntos. No tocar el cron de sincronización Gmail.
+SELECT jobid, jobname, active FROM cron.job WHERE jobname = 'romax-gmail-attachments';
+-- Si ese job existiera, desactivar únicamente ese job:
+SELECT cron.alter_job(jobid, active := false) FROM cron.job
+WHERE jobname = 'romax-gmail-attachments' AND active;
 ```
 - [ ] Ejecutar el contenido completo del archivo de migración (solo ese) y después, en una transacción, el «SQL del operador» del documento principal con la organización ROMAX y una clave nueva (`openssl rand -hex 32` en la EC2).
 - [ ] Verificar: `test_marker` vacía, `permanent_marker` = `hplchnsseylngjopgbtl`, una sola clave, una sola organización elegible, `policies` vacía.
@@ -64,7 +67,7 @@ SELECT status, left(source_hash,12), created_at FROM romax_extract_private.jobs 
 ```
 - [ ] Otro usuario de otra organización no ve nada. Con `romax-clamd` detenido no se lee y aparece la alerta.
 
-**7. Cierre:** revisar el resultado → **Apagar** → `sudo systemctl stop romax-work romax-scan romax-box romax-clamd`. El cron de Gmail queda desactivado y no se crea uno para este canario. Reactivar conservación automática requiere una decisión y autorización posteriores.
+**7. Cierre:** revisar el resultado → **Apagar** → `sudo systemctl stop romax-work romax-scan romax-box romax-clamd`. El cron de conservación de adjuntos queda ausente o desactivado; el cron de sincronización Gmail existente no se cambia. Reactivar conservación automática requiere una decisión y autorización posteriores.
 
 ## Reversión inmediata
 `SELECT romax_extract_private.stop_reading('canario');` → detener los servicios → quitar las dos variables y redesplegar el commit anterior. Deshacer la migración: sección «Reversión» del documento principal.
