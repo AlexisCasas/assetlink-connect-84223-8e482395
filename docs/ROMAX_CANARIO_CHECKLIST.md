@@ -2,19 +2,22 @@
 
 **No ejecutar sin las autorizaciones.** Ningún secreto va a GitHub, chat ni capturas. No usar `service_role`. **Nunca `supabase db push`.** Alcance: una organización ROMAX; al encenderse una vez, los adjuntos Gmail elegibles que lleguen y se vinculen a una oportunidad se procesan automáticamente; revisión humana en One. Los archivos no vinculados o anteriores a la activación quedan pendientes.
 
+Avance real, con lo comprobado y lo pendiente: [ROMAX_PILOTO_BITACORA.md](ROMAX_PILOTO_BITACORA.md).
+
 ## Autorizaciones (propietario)
-- [ ] A1 Autorizar operación permanente de la EC2 (estimado ~US$77 por mes). Confirmar en Billing que el crédito disponible cubre el primer mes y revisar cargos/alertas de presupuesto.
-- [ ] A2 Aceptar `NoNewPrivileges=false` en `romax-box`.
-- [ ] A3 Fusionar el PR y aplicar solo `20261230120000_romax_attachment_automation.sql` más su SQL de operador.
-- [ ] A4 Activar las cuentas de servicio y los servicios de la EC2.
-- [ ] A5 Desplegar la función de conservación de adjuntos y activar únicamente su cron; mantener intacto el cron de sincronización Gmail existente.
-- [ ] A6 Identificar la organización ROMAX exacta. La habilitación no vence sola; el propietario puede apagarla en One y el operador puede retirar la elegibilidad.
+- [x] A1 Autorizar operación permanente de la EC2 (estimado ~US$77 por mes). Confirmar en Billing que el crédito disponible cubre el primer mes y revisar cargos/alertas de presupuesto.
+- [x] A2 Aceptar `NoNewPrivileges=false` en `romax-box`.
+- [x] A3 Fusionar el PR y aplicar solo `20261230120000_romax_attachment_automation.sql` más su SQL de operador.
+- [x] A4 Activar las cuentas de servicio y los servicios de la EC2.
+- [x] A5 Desplegar la función de conservación de adjuntos y activar únicamente su cron; mantener intacto el cron de sincronización Gmail existente.
+- [x] A6 Identificar la organización ROMAX exacta. La habilitación no vence sola; el propietario puede apagarla en One y el operador puede retirar la elegibilidad.
 
 ## Preparación (propietario u operador autorizado)
 **1. Instancia nueva** (AWS, us-east-2): Ubuntu 24.04, `m7i-flex.large`, gp3 de 40 GB con cifrado activado. No reutilizar la del ensayo: su disco no está cifrado, el cifrado no se puede activar en el volumen existente y copiarlo arrastraría restos del ensayo.
-- [ ] Security group: única entrada SSH (22) desde tu IP; ningún puerto para los workers. Salida solo a lo necesario (443, 80 para los repositorios de paquetes, DNS y NTP).
-- [ ] IMDSv2 obligatorio, sin rol IAM en la instancia y protección contra terminación activada.
-- [ ] Verificar en *Volumes*: `Encrypted = Yes`. La instancia del ensayo queda detenida; no borrarla sin decidirlo aparte.
+Se puede crear desde AWS CloudShell con `workers/romax-extraction/deploy/aws_launch_instance.sh`, reemplazando antes `__MY_IP__` y `__PUBLIC_KEY__`.
+- [x] Security group: única entrada SSH (22) desde tu IP; ningún puerto para los workers. Salida solo a lo necesario (443, 80 para los repositorios de paquetes, DNS y NTP).
+- [x] IMDSv2 obligatorio, sin rol IAM en la instancia y protección contra terminación activada.
+- [x] Verificar en *Volumes*: `Encrypted = Yes`. La instancia del ensayo queda detenida; no borrarla sin decidirlo aparte.
 
 **2. Instalar** (SSH desde tu PC; la llave no sale de ella):
 ```bash
@@ -61,9 +64,9 @@ SELECT jobid,jobname,active FROM cron.job WHERE jobname='romax-gmail-attachments
 SELECT cron.alter_job(jobid,active:=false) FROM cron.job
 WHERE jobname='romax-gmail-attachments' AND active;
 ```
-- [ ] Aplicar el contenido completo de la migración nueva y ningún otro archivo de migración.
-- [ ] Ejecutar el SQL de operador del documento principal para la organización ROMAX elegida y una clave de firma nueva; no definir expiración.
-- [ ] Verificar marca permanente, una sola clave, exactamente una organización elegible, sin fecha de vencimiento, y ninguna política encendida.
+- [x] Aplicar el contenido completo de la migración nueva y ningún otro archivo de migración.
+- [x] Ejecutar el SQL de operador del documento principal para la organización ROMAX elegida y una clave de firma nueva; no definir expiración.
+- [x] Verificar marca permanente, una sola clave, exactamente una organización elegible, sin fecha de vencimiento, y ninguna política encendida.
 - [ ] Renovar y desbloquear las cuentas de servicio con sus roles correspondientes.
 
 **4. Configurar EC2**: completar los tres `.env` con la clave anon, usuarios, contraseñas nuevas, clave de firma, UID/GID e IDs de imagen. Mantener `ROMAX_ATTACHMENTS_ENABLED=false` mientras se preparan credenciales; antes del preflight autorizado, ponerlo en `true`.
@@ -80,10 +83,10 @@ systemctl is-enabled romax-clamd romax-box romax-scan romax-work
 - [ ] Preflight y servicios pasan; si ClamAV aún no tiene firmas, esperar a `clamav-freshclam`.
 
 **5. One y worker Gmail** (el secreto se guarda antes en Vault como `romax_attachment_worker_secret`; el mismo valor va en el secreto de función `ROMAX_GMAIL_ATTACHMENT_WORKER_SECRET` y en ningún otro lugar)
-- [ ] En Vercel Production activar `VITE_ROMAX_EXTRACTION_REVIEW_ENABLED=true` y `VITE_ROMAX_AUTOMATION_ENABLED=true`; desplegar manualmente el commit aprobado.
-- [ ] Desplegar solo `romax-gmail-attachment-worker`; no redesplegar `romax-gmail-connection`.
-- [ ] Configurar los secretos solo en Supabase: `ROMAX_GMAIL_ATTACHMENT_AUTOMATION_ENABLED=true`, secreto nuevo `ROMAX_GMAIL_ATTACHMENT_WORKER_SECRET` (32+ caracteres), y switches de discovery/quarantine en `true`.
-- [ ] Programar solo `romax-gmail-attachments` cada 5 minutos, con timeout de 150 s. Confirmar que el cron existente de sincronización Gmail conserva su configuración.
+- [x] En Vercel Production activar `VITE_ROMAX_EXTRACTION_REVIEW_ENABLED=true` y `VITE_ROMAX_AUTOMATION_ENABLED=true`; desplegar manualmente el commit aprobado.
+- [x] Desplegar solo `romax-gmail-attachment-worker`; no redesplegar `romax-gmail-connection`.
+- [x] Configurar los secretos solo en Supabase: `ROMAX_GMAIL_ATTACHMENT_AUTOMATION_ENABLED=true`, secreto nuevo `ROMAX_GMAIL_ATTACHMENT_WORKER_SECRET` (32+ caracteres), y switches de discovery/quarantine en `true`.
+- [x] Programar solo `romax-gmail-attachments` cada 5 minutos, con timeout de 150 s. Confirmar que el cron existente de sincronización Gmail conserva su configuración.
 - [ ] En One, el propietario ROMAX pulsa «Encender». Desde entonces se procesan adjuntos nuevos elegibles; archivos históricos requieren aprobación individual por huella.
 
 **6. Alarmas:** crear el presupuesto de AWS y la alarma de estado de la instancia descritos en «Salud y costo» del documento principal.
