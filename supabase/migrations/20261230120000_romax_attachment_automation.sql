@@ -336,7 +336,7 @@ BEGIN
   WHERE a.organization_id=p_org AND a.opportunity_id=p_op ORDER BY a.id LIMIT 500) x;
  RETURN jsonb_build_object(
   'available',EXISTS(SELECT 1 FROM romax_automation_private.eligible_organizations
-    WHERE organization_id=p_org AND (expires_at IS NULL OR expires_at>statement_timestamp())),
+    WHERE organization_id=p_org),
   'enabled',romax_automation_private.is_on(p_org),'owner',owner,
   'since',CASE WHEN romax_automation_private.is_on(p_org) THEN p.enabled_since END,
   'alerts',romax_automation_private.alerts(p_org),'documents',docs);
