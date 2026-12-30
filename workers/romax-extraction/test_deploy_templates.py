@@ -141,6 +141,7 @@ class Templates(unittest.TestCase):
         self.assertNotIn("ROMAX_CLAMD_SOCKET", env_of("worker.env.example"))  # the worker refuses to start with it
         clamd = read("romax-clamd.service")
         self.assertIn("User=clamav", clamd)
+        self.assertIn("NoNewPrivileges=true", clamd)
         self.assertNotRegex(clamd, r"(?m)^(Requires|Wants|After)=.*clamav-daemon")  # not tied to the distribution's socket activation
         snippet = read("clamd.conf.snippet")
         self.assertIn("EnableVersionCommand yes", snippet)

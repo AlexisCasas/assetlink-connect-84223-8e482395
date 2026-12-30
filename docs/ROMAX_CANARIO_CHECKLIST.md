@@ -79,7 +79,7 @@ systemctl is-enabled romax-clamd romax-box romax-scan romax-work
 - [ ] Las cuatro líneas de `is-enabled` dicen `enabled` (sin eso los workers no vuelven tras un reinicio). Reiniciar una vez la instancia y comprobar que los cuatro quedan `active`.
 - [ ] Preflight y servicios pasan; si ClamAV aún no tiene firmas, esperar a `clamav-freshclam`.
 
-**5. One y worker Gmail** (el secreto se guarda antes en Vault como `romax_attachment_worker_secret`; el valor no se pega en ningún otro lugar)
+**5. One y worker Gmail** (el secreto se guarda antes en Vault como `romax_attachment_worker_secret`; el mismo valor va en el secreto de función `ROMAX_GMAIL_ATTACHMENT_WORKER_SECRET` y en ningún otro lugar)
 - [ ] En Vercel Production activar `VITE_ROMAX_EXTRACTION_REVIEW_ENABLED=true` y `VITE_ROMAX_AUTOMATION_ENABLED=true`; desplegar manualmente el commit aprobado.
 - [ ] Desplegar solo `romax-gmail-attachment-worker`; no redesplegar `romax-gmail-connection`.
 - [ ] Configurar los secretos solo en Supabase: `ROMAX_GMAIL_ATTACHMENT_AUTOMATION_ENABLED=true`, secreto nuevo `ROMAX_GMAIL_ATTACHMENT_WORKER_SECRET` (32+ caracteres), y switches de discovery/quarantine en `true`.
@@ -88,7 +88,7 @@ systemctl is-enabled romax-clamd romax-box romax-scan romax-work
 
 **6. Alarmas:** crear el presupuesto de AWS y la alarma de estado de la instancia descritos en «Salud y costo» del documento principal.
 
-**Para actualizar o revertir el código en la EC2:** `git checkout <commit>` en el clon, detener los cuatro servicios, repetir `host_setup_podman.sh` (conserva los `.env`), reconstruir los lectores si cambiaron y volver a arrancar.
+**Para actualizar o revertir el código en la EC2:** `git checkout <commit>` en el clon, detener los cuatro servicios, repetir `host_setup_podman.sh` (conserva los `.env`), reconstruir los lectores si cambiaron (copiando los IDs nuevos a `box.env`) y volver a arrancar.
 
 ## Primeros 30 días de observación
 - [ ] Revisar en One estados y propuestas. Nada se acepta, cotiza, guarda ni envía automáticamente.
@@ -99,8 +99,8 @@ systemctl is-enabled romax-clamd romax-box romax-scan romax-work
 
 ## Pausa o cierre
 - [ ] Para detener lectura, el propietario apaga la automatización en One; para parar Gmail attachment polling, el operador desactiva solo `romax-gmail-attachments`. No cambiar el cron normal de sincronización Gmail.
-- [ ] Para cortar el costo de cómputo, detener los servicios ROMAX y parar la EC2 en AWS.
+- [ ] Para cortar el costo de cómputo, `sudo systemctl disable --now romax-work romax-scan romax-box romax-clamd` (solo detener no alcanza: vuelven al reiniciar) y parar la EC2 en AWS. Para reanudar: `sudo systemctl enable --now romax-clamd romax-box romax-scan romax-work`.
 - [ ] Conservar resultados y evidencia antes de retirar configuración o migración.
 
 ## Reversión inmediata
-`SELECT romax_extract_private.stop_reading('canario');` → desactivar el cron exacto `romax-gmail-attachments` → detener servicios → parar la EC2. Quitar variables de Vercel solo si se decide revertir la pantalla; usar la reversión de la migración únicamente tras exportar evidencia y aprobarlo.
+`SELECT romax_extract_private.stop_reading('canario');` → desactivar el cron exacto `romax-gmail-attachments` → `sudo systemctl disable --now romax-work romax-scan romax-box romax-clamd` → parar la EC2. Quitar variables de Vercel solo si se decide revertir la pantalla; usar la reversión de la migración únicamente tras exportar evidencia y aprobarlo.

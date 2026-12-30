@@ -14,6 +14,8 @@ RuntimeDirectoryMode=0755
 # a socket made by systemd belongs to root and the scanner refuses it.
 ExecStart=/usr/sbin/clamd --foreground=true
 Restart=on-failure
+# It parses untrusted attachments: it never needs to gain privileges.
+NoNewPrivileges=true
 TimeoutStartSec=300
 
 [Install]
