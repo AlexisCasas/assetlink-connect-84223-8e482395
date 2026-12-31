@@ -6,7 +6,9 @@ export type DraftItem={id?:string;item_type:string;description:string;quantity:s
 /** `lineSources` is present only when the caller keeps the origin of text lines; without it nothing is recorded. */
 export type Draft={requestedService:string;scope:string;missingInformation:string;technicalConsiderations:string;risks:string;items:DraftItem[];lineSources?:LineSource[]};
 /** Where in a document an item came from. Ids point at the reviewed proposal; nothing here is a price or a quantity. */
-export type DocumentOrigin={type:'document_proposal';attachment_id:string;run_id:string;candidate:number;revision:number;decision:'accepted'|'corrected';filename:string;location:Candidate['location']};
+export type DocumentOrigin={type:'document_proposal';attachment_id:string;run_id:string;candidate:number;revision:number;decision:'accepted'|'corrected';filename:string;location:Candidate['location']}&Partial<AssistedOrigin>;
+/** Extra trace of a line worded by the assisted draft. `claims: false`: it cites the proposal without standing for it. */
+export type AssistedOrigin={claims:boolean;assisted:string;received_at:string|null};
 export type LineField='requested_service'|'scope_of_work'|'missing_information'|'technical_considerations'|'risks';
 /** Where a line of the analysis text came from. `line` is the exact saved text: an edited line no longer claims the document. */
 export type LineSource=Omit<DocumentOrigin,'type'>&{field:LineField;line:string};
@@ -14,7 +16,8 @@ export const draftField:Record<LineField,keyof Pick<Draft,'requestedService'|'sc
  requested_service:'requestedService',scope_of_work:'scope',missing_information:'missingInformation',technical_considerations:'technicalConsiderations',risks:'risks'};
 /** Only the sources whose line is still written, word for word, in its field. */
 export const liveSources=(draft:Draft):LineSource[]=>(draft.lineSources??[]).filter(s=>draft[draftField[s.field]].split('\n').some(l=>l.trim()===s.line));
-export type Reviewed={candidate:Candidate;filename:string;attachment_id?:string;run_id?:string};
+/** `shared`: one proposal may back several text lines, so only the text itself tells a repeat apart. */
+export type Reviewed={candidate:Candidate;filename:string;attachment_id?:string;run_id?:string;shared?:boolean;extra?:AssistedOrigin};
 export type Skipped={description:string;reason:string};
 export const maxItems=100;
 
@@ -34,14 +37,14 @@ const amount=(quantity:string,unit:string)=>(quantity||'sin cantidad')+(unit?' '
 export function addReviewed(draft:Draft,reviewed:Reviewed[]):{draft:Draft;added:number;noted:number;skipped:Skipped[]}{
  const next:Draft={...draft,items:draft.items.filter(i=>i.description.trim()).map(i=>({...i})),...(draft.lineSources?{lineSources:[...draft.lineSources]}:{})};
  const skipped:Skipped[]=[];let added=0,noted=0;
- for(const {candidate,filename,attachment_id,run_id} of reviewed){
+ for(const {candidate,filename,attachment_id,run_id,shared,extra} of reviewed){
   const decision=candidate.decision;
   const value=decision==='corrected'?candidate.correction:candidate.proposal;
   const description=value?.description.replace(/\s+/g,' ').trim();
   if(!value||!description)continue;
   const skip=(reason:string)=>skipped.push({description,reason});
-  const known=run_id?[...next.items.map(i=>i.source_reference as DocumentOrigin|null|undefined),...(next.lineSources??[])]
-   .find(o=>!!o&&o.run_id===run_id&&o.candidate===candidate.ordinal&&!('line' in o&&o.line.startsWith('Conflicto por resolver: «'))):undefined;
+  const known=run_id&&!shared?[...next.items.map(i=>i.source_reference as DocumentOrigin|null|undefined),...(next.lineSources??[])]
+   .find(o=>!!o&&o.claims!==false&&o.run_id===run_id&&o.candidate===candidate.ordinal&&!('line' in o&&o.line.startsWith('Conflicto por resolver: «'))):undefined;
   // Pending and rejected proposals never pass.
   if(decision!=='accepted'&&decision!=='corrected'){
    if(known&&decision==='rejected')skip('Esta propuesta ya estaba en el borrador y ahora está rechazada. Quite lo que vino de ella o revísela de nuevo antes de guardar.');
@@ -51,7 +54,7 @@ export function addReviewed(draft:Draft,reviewed:Reviewed[]):{draft:Draft;added:
    if(known.revision<candidate.revision)skip('La propuesta se corrigió después de agregarla. El borrador no se cambió: compárelo a mano.');
    continue;
   }
-  const origin=attachment_id&&run_id?{attachment_id,run_id,candidate:candidate.ordinal,revision:candidate.revision,decision,filename,location:candidate.location}:null;
+  const origin=attachment_id&&run_id?{attachment_id,run_id,candidate:candidate.ordinal,revision:candidate.revision,decision,filename,location:candidate.location,...extra}:null;
   const itemOrigin=():DocumentOrigin=>({type:'document_proposal',...origin!});
   const record=(field:LineField,line:string)=>{
    if(origin&&next.lineSources&&!next.lineSources.some(s=>s.field===field&&s.line===line)){next.lineSources.push({...origin,field,line});return true;}

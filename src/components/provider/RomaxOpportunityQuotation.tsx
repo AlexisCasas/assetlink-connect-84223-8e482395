@@ -143,7 +143,7 @@ export function RomaxOpportunityQuotation({opportunityId,organizationId,refreshK
      {list.map((card,i)=><div key={card.item.id} className="space-y-2 rounded-md border p-3" data-testid={'item-'+card.item.id}>
       <div className="flex flex-wrap items-center justify-between gap-2">
        <span className="text-sm font-medium">{i+1}. {card.item.description} · {card.item.quantity??'sin cantidad'} {card.item.unit_code||'und'}</span>
-       <span className={'text-xs '+(card.decided?'':'text-destructive')}>{card.decided?`Confirmado: ${ORIGIN_LABEL[card.decided.price_origin]??card.decided.price_origin} · ${money(Number(card.decided.unit_price))}`:card.state==='sin_tarifa'?'Sin tarifa en el catálogo: ingresa el precio':'Precio sin confirmar'}</span>
+       <span className={'text-xs '+(card.decided?'':'text-destructive')}>{card.decided?`Confirmado: ${ORIGIN_LABEL[card.decided.price_origin]??card.decided.price_origin} · ${money(Number(card.decided.unit_price))}`:card.state==='sin_tarifa'?'Pendiente de precio · sin tarifa en el catálogo':'Pendiente de precio · sin confirmar'}</span>
       </div>
       {card.decided?.reason&&<p className="text-xs text-muted-foreground">Motivo: {card.decided.reason}</p>}
       {!card.quantity_ok&&<p className="text-xs text-destructive">Falta la cantidad en el análisis técnico.</p>}

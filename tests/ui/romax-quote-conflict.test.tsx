@@ -73,7 +73,7 @@ test('another error shows a message and keeps what was typed', async () => {
 
 test('no rate: nothing is priced and saving is blocked until a person confirms a manual price with a reason', async () => {
   show();
-  expect(await screen.findByText(/Sin tarifa en el catálogo/)).toBeTruthy();
+  expect(await screen.findByText('Pendiente de precio · sin tarifa en el catálogo')).toBeTruthy();
   expect((await save()).disabled).toBe(true);
   const confirm = screen.getByRole('button', { name: 'Confirmar precio manual' }) as HTMLButtonElement;
   fireEvent.change(await manualInput(), { target: { value: '85.50' } });
@@ -95,7 +95,7 @@ test('a pending rate is labelled, needs a reason, and is never applied by itself
   db.candidates = [candidate({ status: 'pending_review' })];
   show();
   expect(await screen.findByText(/Tarifa por revisar \(sin aprobar\)/)).toBeTruthy();
-  expect(screen.getByText('Precio sin confirmar')).toBeTruthy();
+  expect(screen.getByText('Pendiente de precio · sin confirmar')).toBeTruthy();
   expect((await save()).disabled).toBe(true);
   const accept = screen.getByRole('button', { name: 'Aceptar esta tarifa' }) as HTMLButtonElement;
   expect(accept.disabled).toBe(true);
