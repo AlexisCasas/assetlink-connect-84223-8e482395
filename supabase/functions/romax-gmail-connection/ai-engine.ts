@@ -16,10 +16,19 @@ export type SourceMessage = {
   /** Attached documents. Their content is never read. */
   documents?: number;
 };
-export type Job = { id: string; organizationId: string; messageId: string; threadId: string; leaseToken: string };
+export type Job = {
+  id: string; organizationId: string; messageId: string; threadId: string; leaseToken: string;
+  /** Times this job has been claimed, this one included. */
+  attempts?: number;
+};
 export type ErrorCode = "provider" | "timeout" | "invalid_response" | "internal";
 export type Payload =
   | { action: "retry"; error_code: ErrorCode }
+  /** The mailbox no longer has the message: closed with no mail data at all. */
+  | {
+    action: "exclude"; reason: "message_not_found"; intent: null; classifier_version: string;
+    evidence: []; references: []; policy_version: string;
+  }
   | {
     action: "create" | "link" | "alert" | "exclude"; reason: string; intent: string | null;
     classifier_version: string; evidence: { messageId: string; excerpt: string }[]; references: string[];
@@ -153,15 +162,22 @@ export async function processJob(job: Job, deps: Deps): Promise<ApplyResult | { 
     }
   };
   const retry = (error_code: ErrorCode) => apply({ action: "retry", error_code });
+  // Mail deleted before it was read: one more look, then an audited close instead of five
+  // failures and an alert asking a person to review a message that is not there.
+  const gone = () =>
+    (job.attempts ?? 0) < 2 ? retry("internal") : apply({
+      action: "exclude", reason: "message_not_found", intent: null, classifier_version: deps.classifierVersion,
+      evidence: [], references: [], policy_version: POLICY_VERSION,
+    });
 
   let thread: Awaited<ReturnType<Deps["loadThread"]>>;
   try {
     thread = await deps.loadThread(job);
   } catch (e) {
-    return retry(errorCode(e, "internal"));
+    return (e as { status?: unknown } | null)?.status === 404 ? gone() : retry(errorCode(e, "internal"));
   }
   const target = thread.messages.find((m) => m.id === job.messageId);
-  if (!target) return retry("internal");
+  if (!target) return gone();
 
   const fresh = `${target.subject}\n${currentText(target)}`;
   const references = extractReferences(fresh);

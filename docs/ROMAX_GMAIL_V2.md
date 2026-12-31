@@ -42,6 +42,12 @@ publicidad masiva sin intención comercial se excluye y queda recuperable.
 El cliente, la sede y el contacto se **sugieren** con ID-01. No se crean clientes, no se
 sobrescriben vínculos confirmados y no se generan cotizaciones.
 
+Si el correo se borró de Gmail antes de leerlo (la conversación responde «no existe» o ya no
+contiene el mensaje), el motor lo intenta una vez más y luego cierra el trabajo como excluido con
+motivo `message_not_found`. Queda la decisión auditada, sin asunto ni remitente, no se consulta al
+modelo y nadie recibe una alerta. Excepción: si la conversación ya tiene una solicitud, la base de
+datos lo convierte en alerta. Cualquier otro error de Gmail se sigue reintentando.
+
 ## 3. Corrección humana
 
 En el detalle de una solicitud "Confirmada por IA": confirmar, corregir la clasificación o
@@ -75,6 +81,7 @@ para la regla fija del remitente. No entrena a Gemini.
 | Q20 Evaluación IA fuera de pestañas | `tests/ui/opportunities-v2.test.tsx` |
 | Q21 flag apagado | `ai-engine.test.ts` Q21; `gmail-v2/corrections.sql` |
 | Q22 lote mayor que la capacidad | `ai-worker.test.ts` Q22 |
+| Correo borrado antes de leerlo | `ai-engine.test.ts` G1 a G7; `ai-worker.test.ts` |
 
 Las pruebas SQL corren en CI sobre una base desechable. No se hicieron pruebas de escritura sobre
 datos comerciales reales.
@@ -133,5 +140,6 @@ autorice el flag.
   cada 30 minutos, un atraso grande tarda varias ejecuciones; "Sincronizar ahora" lo adelanta.
 - Un correo que falla cinco veces queda en "Error de procesamiento" y esta interfaz no ofrece un
   botón para reintentarlo.
+- Si se conecta otro buzón con correos en cola, esos correos se cierran como `message_not_found`.
 - El historial de conversación solo existe para correos procesados después de la migración.
 - El clasificador de Gmail no lee archivos. Una solicitud clara puede crear la oportunidad antes de procesarlos; el worker de adjuntos realiza después la cuarentena, el escaneo y la lectura aislada. Un formato no admitido o un fallo de seguridad se queda en estado de revisión/error y no produce propuestas utilizables.

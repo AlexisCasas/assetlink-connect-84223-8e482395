@@ -20,7 +20,7 @@ const refresh_ciphertext = await seal(await importKey(KEY), "synthetic-refresh",
 
 type World = {
   switches?: { sync_enabled: boolean; classification_enabled: boolean };
-  busy?: boolean; historyStatus?: number; queued?: number;
+  busy?: boolean; historyStatus?: number; queued?: number; threadStatus?: number; attempts?: number;
 };
 function harness(world: World) {
   const rpc: [string, Record<string, unknown>][] = [];
@@ -40,7 +40,7 @@ function harness(world: World) {
       rpc.push([name, args]);
       const data = name === "romax_gmail_ai_run_begin" ? (world.busy ? null : "run-1")
         : name === "romax_gmail_ai_ingest" ? { applied: true, enqueued: 2 }
-        : name === "romax_gmail_ai_claim" ? (queued-- > 0 ? [{ id: "j", organization_id: ORG, message_id: "m", thread_id: "t", lease_token: "l" }] : [])
+        : name === "romax_gmail_ai_claim" ? (queued-- > 0 ? [{ id: "j", organization_id: ORG, message_id: "m", thread_id: "t", lease_token: "l", attempts: world.attempts }] : [])
         : true;
       return Promise.resolve({ data, error: null });
     },
@@ -52,6 +52,7 @@ function harness(world: World) {
     if (url.hostname === "oauth2.googleapis.com") return reply({ access_token: "synthetic-access" });
     if (url.pathname.endsWith("/profile")) return reply({ emailAddress: "box@example.test", historyId: "200" });
     if (url.pathname.endsWith("/history")) return reply({ historyId: "200", history: [] }, world.historyStatus ?? 200);
+    if (url.pathname.includes("/threads/")) return reply({}, world.threadStatus ?? 500);
     return reply({}, 500);
   }) as typeof fetch;
   let asked = 0;
@@ -63,7 +64,8 @@ function harness(world: World) {
   };
   const names = () => rpc.map(([n]) => n.replace("romax_gmail_ai_", ""));
   const ended = () => rpc.find(([n]) => n === "romax_gmail_ai_run_end")?.[1];
-  return { call, names, ended, google, classifierAsked: () => asked };
+  const applied = () => rpc.filter(([n]) => n === "romax_gmail_ai_apply").map(([, a]) => a.p_decision as Record<string, unknown>);
+  return { call, names, ended, applied, google, classifierAsked: () => asked };
 }
 const on = (sync_enabled: boolean, classification_enabled: boolean) => ({ sync_enabled, classification_enabled });
 
@@ -130,4 +132,12 @@ Deno.test("Q22 a backlog above one run's capacity is finished by the next run, n
   const total = h.names().filter((n) => n === "claim").length;
   // One run claims at most 40; the second takes the remaining five and one empty claim.
   equal([first, total - first], [40, 6], "claims");
+});
+
+Deno.test("a claimed message Gmail no longer has is closed on its second attempt", async () => {
+  for (const [attempts, expected] of [[1, ["retry", undefined]], [2, ["exclude", "message_not_found"]]] as const) {
+    const h = harness({ switches: on(false, true), queued: 1, threadStatus: 404, attempts });
+    await h.call();
+    equal(h.applied().map((d) => [d.action, d.reason]), [expected], `attempt ${attempts}`);
+  }
 });
