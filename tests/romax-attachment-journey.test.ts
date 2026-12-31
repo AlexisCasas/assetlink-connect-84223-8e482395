@@ -19,7 +19,8 @@ test('step 1: only readable formats of this request can be chosen; an image or a
   assert.equal(canExtract(att('a1','alcance.xlsx',XLSX)),true);
   assert.equal(canExtract(att('a2','foto.png','image/png')),false,'images are not read: there is no OCR');
   assert.equal(canExtract(att('a3','plano.jpg','image/jpeg')),false);
-  assert.equal(canExtract({...att('a4','x.xlsx',XLSX),scan_status:'clean'}),false);
+  assert.equal(canExtract({...att('a4','x.xlsx',XLSX),scan_status:'clean'}),true,'a clean receipt does not take the reading away');
+  assert.equal(canExtract({...att('a4','x.xlsx',XLSX),scan_status:'infected'}),false);
   assert.equal(canExtract({...att('a5','x.xlsx',XLSX),restriction_code:'blocked'}),false);
   assert.match(limitationNote(job({status:'failed',error_code:'no_text'}),'application/pdf')!,/OCR/);
 });

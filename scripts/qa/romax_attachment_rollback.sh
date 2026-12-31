@@ -41,7 +41,10 @@ gate(){ # $1 = t when the one-document gate is installed
 
 automation(){ expect "select (to_regnamespace('romax_automation_private') is not null)::text" "$1"; }
 
-echo "== the automatic reading depends on the migrations below, so it is rolled back first"
+echo "== remove scan-status triggers/functions first; synthetic rollback keeps receipts and attachment state"
+psql "$DB" -q -v ON_ERROR_STOP=1 -c "SET romax.allow_scan_status_rollback='yes'" -f "$R/20261231120000_romax_scan_attachment_status_sync.sql" >/dev/null
+expect "select (count(*)=0)::text from pg_trigger where tgname in ('romax_scan_sync_attachment_status','romax_scan_sync_revoked_status') and not tgisinternal" t
+echo "== the automatic reading depends on the migrations below, so it is rolled back next"
 automation t
 psql "$DB" -q -v ON_ERROR_STOP=1 -f "$R/20261230120000_romax_attachment_automation.sql" >/dev/null
 automation f
@@ -102,6 +105,8 @@ expect "select count(*)::text from romax_extract_private.document_gate" 1
 expect "select count(*)::text from romax_extract_private.document_authorizations" 0
 psql "$DB" -q -v ON_ERROR_STOP=1 -f "$M/20261230120000_romax_attachment_automation.sql" >/dev/null
 automation t
+psql "$DB" -q -v ON_ERROR_STOP=1 --single-transaction -f "$M/20261231120000_romax_scan_attachment_status_sync.sql" >/dev/null
+expect "select (count(*)=2)::text from pg_trigger where tgname in ('romax_scan_sync_attachment_status','romax_scan_sync_revoked_status') and not tgisinternal" t
 # Reading stays off: the switch table is empty and no application role can write to it.
 expect "select count(*)::text from romax_extract_private.reading_switch" 0
 echo "OK: rollback and re-apply verified"

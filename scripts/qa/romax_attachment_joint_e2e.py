@@ -471,7 +471,7 @@ def virus(a):
     item = document(a, EICAR)
     s, _ = nothing_saved("EICAR: blocked before any reader", item, "failed:unsafe_structure", 0)
     assert receipts(item) == "infected"
-    must_refuse_claim(s, "source")
+    must_refuse_claim(s, "infected")
     twin = document(a, EICAR)
     refused(*ask(twin), "Source blocked by antivirus")
     print("PASS EICAR: the same bytes cannot be requested again")
