@@ -127,6 +127,24 @@ update public.romax_gmail_ai_pilots set starts_at=clock_timestamp()-interval '10
   where organization_id='a5a00000-0000-4000-8000-00000000000a' and stopped_at is null;
 set local role service_role;
 select pg_temp.check('a pilot still expires',pg_temp.run('a','m-11','buyer11@example.test'),'alert:pilot_expired');
+
+-- A message deleted before it was read closes with no source: audited, no alert, nothing kept.
+select public.romax_gmail_ai_enqueue('a5a00000-0000-4000-8000-00000000000a','gone-1','t-gone-1');
+do $$
+declare j public.romax_gmail_ai_queue; r jsonb; o uuid:='a5a00000-0000-4000-8000-00000000000a';
+begin
+  select * into strict j from public.romax_gmail_ai_claim(o,1);
+  perform pg_temp.check('gone claimed',j.message_id,'gone-1');
+  r:=public.romax_gmail_ai_apply(o,j.id,j.lease_token,jsonb_build_object('action','exclude','reason','message_not_found',
+    'intent',null,'classifier_version','mock-1','evidence','[]'::jsonb,'references','[]'::jsonb,'policy_version','gmail-v2-p1'));
+  perform pg_temp.check('gone closes',(r->>'outcome')||':'||(r->>'action')||':'||(r->>'reason'),'applied:exclude:message_not_found');
+  perform pg_temp.check('gone job done',(select state from public.romax_gmail_ai_queue where id=j.id),'done');
+  perform pg_temp.check('gone is audited',(select count(*)::text from public.romax_gmail_ai_decisions where queue_id=j.id),'1');
+  perform pg_temp.check('gone keeps nothing',(
+    (select count(*) from public.romax_gmail_ai_alerts where thread_id='t-gone-1')+
+    (select count(*) from public.romax_gmail_ai_exclusions where thread_id='t-gone-1')+
+    (select count(*) from public.romax_gmail_ai_messages where thread_id='t-gone-1'))::text,'0');
+end $$;
 reset role;
 rollback;
 \echo ROMAX_ACT_05_AUTOMATION=PASS

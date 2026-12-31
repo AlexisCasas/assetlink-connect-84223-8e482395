@@ -100,8 +100,8 @@ Deno.test("the request to the provider carries no personal data and keeps what t
 
 Deno.test("evidence quoted from masked text is accepted and the original stays inside", async () => {
   const { applied } = await run([message("m1", FIRST), message("m2", TARGET)]);
-  ok(applied && applied.action !== "retry", "no decision");
-  if (!applied || applied.action === "retry") return;
+  ok(applied && "source" in applied, "no decision");
+  if (!applied || !("source" in applied)) return;
   ok(applied.action === "create", "masking turned a valid request into: " + applied.reason);
   ok(applied.source.sender === "marisol.quispe@clienteandino.example", "sender must stay original");
   ok(applied.source.subject.includes("Marisol Quispe"), "subject must stay original");

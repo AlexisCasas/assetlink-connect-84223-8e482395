@@ -1,5 +1,6 @@
 // Synthetic fixtures only. Case numbers follow the IA-01C acceptance list.
 import { type Deps, extractReferences, type Job, type Payload, processJob, type SourceMessage } from "./ai-engine.ts";
+import { GmailError } from "./ai-gmail.ts";
 
 function equal(actual: unknown, expected: unknown, label = "") {
   const a = JSON.stringify(actual), e = JSON.stringify(expected);
@@ -14,6 +15,7 @@ type Setup = {
   sender?: "authenticated" | "failed" | "unknown" | "unverified";
   feedback?: "commercial" | "noncommercial" | "none";
   documents?: number; earlier?: string;
+  attempts?: number; gmailStatus?: number; vanished?: boolean;
 };
 
 async function run(s: Setup) {
@@ -27,8 +29,8 @@ async function run(s: Setup) {
   };
   const deps: Deps = {
     classifierVersion: "mock-1",
-    loadThread: () => s.loadFails ? Promise.reject(new Error("gmail down")) : Promise.resolve({
-      messages: s.earlier ? [{ ...message, id: "m0", body: s.earlier, documents: 0 }, message] : [message], complete: s.complete ?? true,
+    loadThread: () => s.loadFails ? Promise.reject(new Error("gmail down")) : s.gmailStatus ? Promise.reject(new GmailError(s.gmailStatus)) : Promise.resolve({
+      messages: s.vanished ? [] : s.earlier ? [{ ...message, id: "m0", body: s.earlier, documents: 0 }, message] : [message], complete: s.complete ?? true,
     }),
     classify: s.classify ?? ((received) => {
       classifierCalls++;
@@ -45,7 +47,7 @@ async function run(s: Setup) {
       return Promise.resolve({ outcome: payload.action === "retry" ? "retry" : "applied" });
     },
   };
-  const result = await processJob(job, deps);
+  const result = await processJob({ ...job, attempts: s.attempts }, deps);
   const last = sent[sent.length - 1];
   return { result, sent, last, classifierCalls };
 }
@@ -194,4 +196,18 @@ Deno.test("Q10 a masking failure sends nothing to the model", async () => {
 Deno.test("policy version travels with every decision", async () => {
   const r = await run({ body: "Solicitamos cotización de pintado." });
   equal((r.last as { policy_version?: string }).policy_version, "gmail-v2-p1");
+});
+
+// ---- Mail deleted before it could be read
+t("G1 a missing conversation gets one more try", { body: "x", gmailStatus: 404, attempts: 1 }, "retry:internal");
+t("G2 a conversation still missing is closed", { body: "x", gmailStatus: 404, attempts: 2 }, "exclude:message_not_found");
+t("G3 a conversation without the message is closed too", { body: "x", vanished: true, attempts: 2 }, "exclude:message_not_found");
+t("G4 the first try without the message waits", { body: "x", vanished: true, attempts: 1 }, "retry:internal");
+t("G5 other Gmail failures never close a message", { body: "x", gmailStatus: 429, attempts: 5 }, "retry:internal");
+t("G6 an unknown attempt count never closes a message", { body: "x", gmailStatus: 404 }, "retry:internal");
+
+Deno.test("G7 closing a missing message keeps no mail data and asks no model", async () => {
+  const r = await run({ body: "x", gmailStatus: 404, attempts: 2 });
+  equal(r.classifierCalls, 0);
+  equal("source" in r.last, false);
 });

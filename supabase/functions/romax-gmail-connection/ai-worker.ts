@@ -142,7 +142,7 @@ export function createWorker(deps: WorkerDeps) {
           if (error) throw new ServiceError(503, "database");
           const row = data?.[0];
           if (!row) break;
-          const job: Job = { id: row.id, organizationId: row.organization_id, messageId: row.message_id, threadId: row.thread_id, leaseToken: row.lease_token };
+          const job: Job = { id: row.id, organizationId: row.organization_id, messageId: row.message_id, threadId: row.thread_id, leaseToken: row.lease_token, attempts: row.attempts };
           const { outcome } = await processJob(job, engineDeps(db, gmail, classifier, job));
           jobs[outcome] = (jobs[outcome] ?? 0) + 1;
           // The provider is unusable right now: leave the rest of the queue untouched.
