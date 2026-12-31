@@ -57,6 +57,7 @@ SELECT throws_ok($q$SELECT public.romax_scan_record('e5ca0000-0000-4000-8000-000
 RESET ROLE;
 SET LOCAL ROLE romax_scanner;
 SELECT public.romax_scan_record('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000004','e5ca0000-0000-4000-8000-000000000011',encode(sha256(convert_to('synthetic file B','UTF8')),'hex'),1024,'clean','1.4.0','100',now());
+RESET ROLE;
 SELECT is((SELECT scan_status FROM public.romax_opportunity_attachments WHERE id='e5ca0000-0000-4000-8000-000000000011'),'clean','clean receipt updates attachment metadata');
 SELECT is((SELECT availability_status FROM public.romax_opportunity_attachments WHERE id='e5ca0000-0000-4000-8000-000000000011'),'quarantined','clean receipt keeps the object quarantined');
 
