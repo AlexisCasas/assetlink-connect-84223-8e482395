@@ -191,6 +191,8 @@ Conteos en Cloud el 11/12/2026:
 - **Dependencias:** para la propuesta técnica, 6.3. Documentos (6.5), tarifas (6.7) y similares (6.8) la mejoran a medida que estén disponibles.
 - **Aceptación:** exactitud aritmética 100 %; 100 % de precios con origen; en 10 casos, el cotizador acepta con correcciones menores al menos 7 borradores técnicos.
 - **Incrementos:** `TEC-01` (alcance), `ECO-01` (motor de costos).
+- **En repositorio, apagado:** primer corte de `TEC-01` a partir de propuestas documentales revisadas
+  (`ROMAX_QUOTE_ASSIST.md`).
 
 ### 6.10 Validación humana de precios, alcances y emisión
 
