@@ -88,6 +88,7 @@ INSERT INTO qa_scan VALUES('lb',public.romax_extract_claim('e5ca0000-0000-4000-8
 RESET ROLE;
 SET LOCAL ROLE romax_scanner;
 SELECT public.romax_scan_record('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000004','e5ca0000-0000-4000-8000-000000000011',encode(sha256(convert_to('synthetic file B','UTF8')),'hex'),1024,'infected','1.4.0','101',now());
+RESET ROLE;
 SELECT is((SELECT scan_status FROM public.romax_opportunity_attachments WHERE id='e5ca0000-0000-4000-8000-000000000011'),'infected','infected receipt updates attachment metadata');
 SELECT is((SELECT availability_status FROM public.romax_opportunity_attachments WHERE id='e5ca0000-0000-4000-8000-000000000011'),'blocked','infected receipt blocks the attachment');
 
