@@ -116,10 +116,6 @@ export const isAutomaticSender = (from: string) =>
 const ATTACHMENT_CUE =
   /\badjunt|\b(se anexa|anexamos)\b|\b(ver|revisar|segun|en el) (el |la )?(pdf|documento|archivo|excel|plano)|\bterminos de referencia\b|\btdr\b|\bbases del\b/;
 export const mentionsAttachment = (text: string) => ATTACHMENT_CUE.test(fold(text));
-/** There is a file nobody analysed and the message points to it or says too little by itself. */
-export const dependsOnAttachment = (text: string, documents: number) =>
-  documents > 0 && (mentionsAttachment(text) || text.split(/\s+/).filter(Boolean).length < 15);
-
 export function isRecall(m: Pick<SourceMessage, "subject" | "body">): boolean {
   return /^\s*(recall|recuperar|recuperacion)\s*:/.test(fold(m.subject)) ||
     /(quiere|desea) recuperar el mensaje|would like to recall the message|message recall/.test(fold(m.subject + "\n" + m.body));
@@ -274,7 +270,6 @@ export async function processJob(job: Job, deps: Deps): Promise<ApplyResult | { 
   // complete thread, no conflict/duplicate, and the organization's automation switch.
   // The attachment worker then quarantines, scans and reads eligible files for this opportunity.
   // A message with no clear request cannot reach "create" because decide() requires the body cue.
-  const documents = target.documents ?? 0;
   if (decision.action === "exclude" && !target.listUnsubscribe && (documents > 0 || mentionsAttachment(fresh))) {
     return send("alert", "attachment_unread", result);
   }
