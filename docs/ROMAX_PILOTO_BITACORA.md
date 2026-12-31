@@ -27,6 +27,7 @@ Procedimiento completo: [ROMAX_CANARIO_CHECKLIST.md](ROMAX_CANARIO_CHECKLIST.md)
 | No se procesa el histórico | Los adjuntos anteriores figuran como «Anterior a la activación» y no se creó ningún trabajo |
 | Prueba real controlada: correo desde una cuenta externa con un PDF inventado | La IA lo dejó como alerta, una persona pulsó «Crear oportunidad», el adjunto se conservó, ClamAV lo dio por limpio y el lector generó 9 propuestas |
 | Propuestas visibles en One | El propietario las vio en la solicitud; no se incorporó ninguna a una cotización |
+| Solicitud de la prueba controlada marcada como descartada, con autorización del propietario | No se borró nada: el archivo y la lectura quedan como evidencia |
 | Dos solicitudes de prueba sin correo real marcadas como descartadas, con autorización del propietario | Daban fallos en cada vuelta; la siguiente salió con `failed: 0`. No se borró nada |
 
 Los scripts están en [`workers/romax-extraction/deploy/`](../workers/romax-extraction/deploy/). Ninguno guarda secretos: `configure_env.sh` los pide al ejecutarse, genera las contraseñas dentro del servidor y solo muestra sus hashes.
@@ -34,8 +35,7 @@ Los scripts están en [`workers/romax-extraction/deploy/`](../workers/romax-extr
 ## Falta
 
 1. Confirmar la suscripción por correo de las alarmas (llega de *AWS Notifications*).
-2. Descartar la solicitud creada para la prueba controlada.
-3. Revisión a los 30 días, incluidos los casos de error (antivirus caído, formato no admitido, aislamiento entre organizaciones).
+2. Revisión a los 30 días, incluidos los casos de error (antivirus caído, formato no admitido, aislamiento entre organizaciones).
 
 ## Decisiones
 
