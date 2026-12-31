@@ -163,9 +163,9 @@ Deno.test("05 the model learns who sent each message and whether a machine did",
   equal(seen, [["sent", false]]);
 });
 
-t("Q03 a request that depends on an attachment goes to a person", { body: "Solicitamos cotización de pintado según los términos de referencia adjuntos.", documents: 1 }, "alert:attachment_unread");
-t("Q03b a short message with only a document goes to a person", { body: "Solicitamos cotización.", documents: 2 }, "alert:attachment_unread");
-t("Q03c attachment-dependent request with the flag off says why", { body: "Solicitamos cotización, ver adjunto.", documents: 1, auto: false }, "alert:attachment_unread");
+t("Q03 a clear request creates an opportunity before attachment reading", { body: "Solicitamos cotización de pintado según los términos de referencia adjuntos.", documents: 1 }, "create:verified_new_request");
+t("Q03b an explicit short quote request with documents creates an opportunity", { body: "Solicitamos cotización.", documents: 2 }, "create:verified_new_request");
+t("Q03c an attachment request still respects the organization switch", { body: "Solicitamos cotización, ver adjunto.", documents: 1, auto: false }, "alert:automation_disabled");
 t("Q03d an unread document is never discarded on its own", { body: "Le ofrecemos nuestro catalogo.", intent: "promotion", documents: 1 }, "alert:attachment_unread");
 t("Q04 bulk advertising with a file is still excluded", { body: "Aprovecha las ofertas, ver catálogo adjunto.", intent: "promotion", labels: ["CATEGORY_PROMOTIONS"], listUnsubscribe: true, documents: 1 }, "exclude:verified_noncommercial");
 t("Q05 a reply with follow-up intent links without a second request", { body: "Seguimiento a lo solicitado.", earlier: "Solicitamos cotización de pintado.", intent: "follow_up", match: "unique" }, "link:verified_existing_opportunity");
