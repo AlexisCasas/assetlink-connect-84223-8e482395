@@ -20,6 +20,8 @@ test('4D quarantine/release remains unscanned, Office exception allowed, failed 
  assert.equal(canDownloadUnscanned({...q,restriction_code:'unsafe_file',mime_type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}),false);
  assert.equal(canDownloadUnscanned({...q,availability_status:'failed'}),false);
  assert.match(documentStatus({...q,availability_status:'released_unscanned'}),/sin escaneo/);
+ assert.equal(canDownloadUnscanned({...q,availability_status:'quarantined',scan_status:'clean'}),true);
+ assert.match(documentStatus({...q,availability_status:'quarantined',scan_status:'clean'}),/escaneo limpio/);
 });
 test('4D filename is forced to expected safe extension and strips path controls',()=>{
  assert.equal(documentFilename({...base,filename:'../evil\u202e.exe'}),'.._evil_.pdf');

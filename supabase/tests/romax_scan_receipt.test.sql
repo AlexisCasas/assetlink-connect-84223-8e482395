@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
-SELECT plan(32);
+SELECT plan(42);
 DELETE FROM romax_extract_private.document_gate; -- these cases predate the one-document gate
 INSERT INTO auth.users(id,email) VALUES ('e5ca0000-0000-4000-8000-000000000002','scan-owner@qa.invalid');
 INSERT INTO public.organizations(id,name,organization_type,status) VALUES ('e5ca0000-0000-4000-8000-000000000001','Synthetic scan','provider_company','active');
@@ -109,7 +109,7 @@ RESET ROLE;
 INSERT INTO romax_scan_private.receipts(organization_id,opportunity_id,attachment_id,source_attempt_id,source_hash,source_size,verdict,engine_version,database_version,database_published_at)
  VALUES('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000004','e5ca0000-0000-4000-8000-000000000012','e5ca0000-0000-4000-8000-000000000022',encode(sha256(convert_to('synthetic file C','UTF8')),'hex'),1024,'clean','1.4.0','90',now()-interval '49 hours');
 SET LOCAL ROLE service_role;
-SELECT public.romax_extract_cancel('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000004','e5ca0000-0000-4000-8000-000000000002',(SELECT (v->>'job_id')::uuid FROM qa_scan WHERE name='b'));
+SELECT is(public.romax_extract_finish('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_scan WHERE name='b'),(SELECT (v->>'lease')::uuid FROM qa_scan WHERE name='lb'),encode(sha256(convert_to('synthetic file B','UTF8')),'hex'),'failed','unsafe_structure','[]'::jsonb,'[]'::jsonb)->>'status','failed','the running job can still be closed as unsafe, publishing nothing');
 RESET ROLE;
 SET LOCAL ROLE service_role;
 INSERT INTO qa_scan VALUES('c',public.romax_extract_enqueue('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000004','e5ca0000-0000-4000-8000-000000000002','e5ca0000-0000-4000-8000-000000000012','synthetic-v1',repeat('b',64),'e5ca0000-0000-4000-8000-000000000032',true,false));
@@ -117,6 +117,29 @@ RESET ROLE;
 SET LOCAL ROLE service_role;
 SELECT throws_ok($q$SELECT public.romax_extract_claim('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_scan WHERE name='c'))$q$,'55000',NULL,'expired receipt is rejected');
 RESET ROLE;
+SELECT is((SELECT scan_status FROM public.romax_opportunity_attachments WHERE id='e5ca0000-0000-4000-8000-000000000012'),'pending','an expired clean receipt does not mark the file clean');
+-- A state that was marked clean and then aged out must still allow asking for a new reading.
+SET LOCAL ROLE service_role;
+SELECT public.romax_extract_cancel('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000004','e5ca0000-0000-4000-8000-000000000002',(SELECT (v->>'job_id')::uuid FROM qa_scan WHERE name='c'));
+RESET ROLE;
+UPDATE public.romax_opportunity_attachments SET availability_status='quarantined',scan_status='clean' WHERE id='e5ca0000-0000-4000-8000-000000000012';
+SET LOCAL ROLE service_role;
+SELECT lives_ok($q$INSERT INTO qa_scan VALUES('d',public.romax_extract_enqueue('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000004','e5ca0000-0000-4000-8000-000000000002','e5ca0000-0000-4000-8000-000000000012','synthetic-v2',repeat('b',64),'e5ca0000-0000-4000-8000-000000000033',true,false))$q$,'an aged clean state does not block a new request');
+SELECT throws_ok($q$SELECT public.romax_extract_claim('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_scan WHERE name='d'))$q$,'55000',NULL,'but it is not read without a current receipt');
+-- The owner can still download a file that is now marked clean, without releasing it.
+SELECT is(public.romax_unscanned_document_access('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000004','e5ca0000-0000-4000-8000-000000000002','e5ca0000-0000-4000-8000-000000000010',true,true,'e5ca0000-0000-4000-8000-000000000020',encode(sha256(convert_to('synthetic file A','UTF8')),'hex'))->>'status','released_unscanned','a clean file can still be downloaded');
+RESET ROLE;
+SELECT is((SELECT availability_status||':'||scan_status FROM public.romax_opportunity_attachments WHERE id='e5ca0000-0000-4000-8000-000000000010'),'quarantined:clean','downloading a clean file keeps it quarantined');
+CREATE TEMP TABLE qa_receipt AS SELECT id FROM romax_scan_private.receipts WHERE attachment_id='e5ca0000-0000-4000-8000-000000000010' AND verdict='clean';
+GRANT SELECT ON qa_receipt TO romax_scanner;
+SET LOCAL ROLE romax_scanner;
+SELECT lives_ok($q$SELECT public.romax_scan_revoke((SELECT id FROM qa_receipt),'synthetic withdrawal')$q$,'the issuer withdraws the receipt');
+RESET ROLE;
+SELECT is((SELECT scan_status FROM public.romax_opportunity_attachments WHERE id='e5ca0000-0000-4000-8000-000000000010'),'pending','a withdrawn receipt takes the clean state back');
+SET LOCAL ROLE romax_scanner;
+SELECT lives_ok($q$SELECT public.romax_scan_record('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000004','e5ca0000-0000-4000-8000-000000000010',encode(sha256(convert_to('synthetic file A','UTF8')),'hex'),1024,'clean','1.4.0','105',now())$q$,'the file can be scanned again');
+RESET ROLE;
+SELECT is((SELECT scan_status FROM public.romax_opportunity_attachments WHERE id='e5ca0000-0000-4000-8000-000000000010'),'clean','and a new receipt marks it clean again');
 SELECT throws_ok($q$UPDATE romax_scan_private.receipts SET verdict='clean'$q$,'42501',NULL,'receipts are immutable');
 SELECT throws_ok($q$DELETE FROM romax_scan_private.receipts$q$,'42501',NULL,'receipts cannot be removed');
 SELECT * FROM finish();
