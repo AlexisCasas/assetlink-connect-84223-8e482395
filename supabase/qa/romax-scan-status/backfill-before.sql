@@ -26,7 +26,12 @@ SELECT CASE a.id
   WHEN 'e5ca0000-0000-4000-8000-000000001012'::uuid THEN 'e5ca0000-0000-4000-8000-000000001022'::uuid
   ELSE 'e5ca0000-0000-4000-8000-000000001023'::uuid END,
  a.organization_id,a.opportunity_id,a.id,'e5ca0000-0000-4000-8000-000000001002','2026-01-01T00:00:00Z'::timestamptz,'2026-01-01T00:03:00Z'::timestamptz,
- 'quarantine/'||a.organization_id||'/'||a.opportunity_id||'/'||a.id||'/backfill','quarantined',a.checksum_sha256,a.size_bytes,now()
+ 'quarantine/'||a.organization_id||'/'||a.opportunity_id||'/'||a.id||'/'||
+ CASE a.id
+  WHEN 'e5ca0000-0000-4000-8000-000000001010'::uuid THEN 'e5ca0000-0000-4000-8000-000000001020'
+  WHEN 'e5ca0000-0000-4000-8000-000000001011'::uuid THEN 'e5ca0000-0000-4000-8000-000000001021'
+  WHEN 'e5ca0000-0000-4000-8000-000000001012'::uuid THEN 'e5ca0000-0000-4000-8000-000000001022'
+  ELSE 'e5ca0000-0000-4000-8000-000000001023' END,'quarantined',a.checksum_sha256,a.size_bytes,now()
 FROM public.romax_opportunity_attachments a
 WHERE a.organization_id='e5ca0000-0000-4000-8000-000000001001';
 
