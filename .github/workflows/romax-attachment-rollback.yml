@@ -7,6 +7,9 @@ on:
       - "supabase/rollback/202612182*.sql"
       - "supabase/migrations/20261230120000_romax_attachment_automation.sql"
       - "supabase/rollback/20261230120000_romax_attachment_automation.sql"
+      - "supabase/migrations/20261231120000_romax_scan_attachment_status_sync.sql"
+      - "supabase/qa/romax-scan-status/**"
+      - "scripts/qa/romax_scan_status_backfill.sh"
       - "scripts/qa/romax_attachment_rollback.sh"
       - ".github/workflows/romax-attachment-rollback.yml"
   workflow_dispatch:
@@ -33,3 +36,16 @@ jobs:
         run: docker logs "$(docker ps -aqf name=supabase_db | head -1)" 2>&1 | tail -60
       - if: always()
         run: supabase stop --no-backup
+
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: "2.79.0"
+      - name: Seed legacy receipts, apply scan-status migration, verify reconciliation and full pgTAP
+        run: bash scripts/qa/romax_scan_status_backfill.sh
