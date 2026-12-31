@@ -19,6 +19,8 @@ Se puede crear desde AWS CloudShell con `workers/romax-extraction/deploy/aws_lau
 - [x] IMDSv2 obligatorio, sin rol IAM en la instancia y protección contra terminación activada.
 - [x] Verificar en *Volumes*: `Encrypted = Yes`. La instancia del ensayo queda detenida; no borrarla sin decidirlo aparte.
 
+Si el SSH directo no conecta, permitir en el security group la lista `com.amazonaws.us-east-2.ec2-instance-connect` y entrar con EC2 Instance Connect. Para configurar y arrancar están `deploy/configure_env.sh` y `deploy/start_services.sh`.
+
 **2. Instalar** (SSH desde tu PC; la llave no sale de ella):
 ```bash
 git clone https://github.com/AlexisCasas/assetlink-connect-84223-8e482395.git romax && cd romax
@@ -32,7 +34,7 @@ sudo install -m 600 $d/box.env.example /etc/romax/box.env
 id -u clamav; id -u romax-scan; id -u romax-work; id -u romax-box
 getent group romax-av; getent group romax-link
 ```
-- [ ] Copiar solo las cuatro líneas `ROMAX_READER_IMAGE_*` al `box.env`. Verificar `/var/lib/romax-box` como `romax-box:romax-link`. Ningún servicio ROMAX activo.
+- [x] Copiar solo las cuatro líneas `ROMAX_READER_IMAGE_*` al `box.env`. Verificar `/var/lib/romax-box` como `romax-box:romax-link`. Ningún servicio ROMAX activo.
 
 **3. Base de producción** (proyecto `hplchnsseylngjopgbtl`):
 Como el historial de migraciones de producción no coincide con el repositorio, primero comprobar que existe todo lo que la migración usa. Pegar en el SQL Editor del proyecto `hplchnsseylngjopgbtl`; es solo lectura y debe devolver **cero filas**:
@@ -67,7 +69,7 @@ WHERE jobname='romax-gmail-attachments' AND active;
 - [x] Aplicar el contenido completo de la migración nueva y ningún otro archivo de migración.
 - [x] Ejecutar el SQL de operador del documento principal para la organización ROMAX elegida y una clave de firma nueva; no definir expiración.
 - [x] Verificar marca permanente, una sola clave, exactamente una organización elegible, sin fecha de vencimiento, y ninguna política encendida.
-- [ ] Renovar y desbloquear las cuentas de servicio con sus roles correspondientes.
+- [x] Renovar y desbloquear las cuentas de servicio con sus roles correspondientes.
 
 **4. Configurar EC2**: completar los tres `.env` con la clave anon, usuarios, contraseñas nuevas, clave de firma, UID/GID e IDs de imagen. Mantener `ROMAX_ATTACHMENTS_ENABLED=false` mientras se preparan credenciales; antes del preflight autorizado, ponerlo en `true`.
 ```bash
@@ -79,8 +81,8 @@ for r in scanner:romax-scan worker:romax-work; do sudo systemd-run --pipe --wait
 sudo systemctl enable --now romax-clamd romax-box romax-scan romax-work
 systemctl is-enabled romax-clamd romax-box romax-scan romax-work
 ```
-- [ ] Las cuatro líneas de `is-enabled` dicen `enabled` (sin eso los workers no vuelven tras un reinicio). Reiniciar una vez la instancia y comprobar que los cuatro quedan `active`.
-- [ ] Preflight y servicios pasan; si ClamAV aún no tiene firmas, esperar a `clamav-freshclam`.
+- [x] Las cuatro líneas de `is-enabled` dicen `enabled` (sin eso los workers no vuelven tras un reinicio). Reiniciar una vez la instancia y comprobar que los cuatro quedan `active`.
+- [x] Preflight y servicios pasan; si ClamAV aún no tiene firmas, esperar a `clamav-freshclam`.
 
 **5. One y worker Gmail** (el secreto se guarda antes en Vault como `romax_attachment_worker_secret`; el mismo valor va en el secreto de función `ROMAX_GMAIL_ATTACHMENT_WORKER_SECRET` y en ningún otro lugar)
 - [x] En Vercel Production activar `VITE_ROMAX_EXTRACTION_REVIEW_ENABLED=true` y `VITE_ROMAX_AUTOMATION_ENABLED=true`; desplegar manualmente el commit aprobado.
@@ -89,7 +91,7 @@ systemctl is-enabled romax-clamd romax-box romax-scan romax-work
 - [x] Programar solo `romax-gmail-attachments` cada 5 minutos, con timeout de 150 s. Confirmar que el cron existente de sincronización Gmail conserva su configuración.
 - [ ] En One, el propietario ROMAX pulsa «Encender». Desde entonces se procesan adjuntos nuevos elegibles; archivos históricos requieren aprobación individual por huella.
 
-**6. Alarmas:** crear el presupuesto de AWS y la alarma de estado de la instancia descritos en «Salud y costo» del documento principal.
+**6. Alarmas** (hechas con `deploy/aws_alarms.sh`; falta confirmar el correo): crear el presupuesto de AWS y la alarma de estado de la instancia descritos en «Salud y costo» del documento principal.
 
 **Para actualizar o revertir el código en la EC2:** `git checkout <commit>` en el clon, detener los cuatro servicios, repetir `host_setup_podman.sh` (conserva los `.env`), reconstruir los lectores si cambiaron (copiando los IDs nuevos a `box.env`) y volver a arrancar.
 

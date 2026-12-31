@@ -4,7 +4,7 @@ Estado al **2026-12-30**. Este repositorio es público: aquí no se anotan secre
 
 Procedimiento completo: [ROMAX_CANARIO_CHECKLIST.md](ROMAX_CANARIO_CHECKLIST.md). Funcionamiento, costos y salud: [ROMAX_LECTURA_AUTOMATICA.md](ROMAX_LECTURA_AUTOMATICA.md).
 
-> **Todavía no está comprobado que la lectura funcione en producción.** No se ha procesado ningún archivo real y el interruptor de One sigue apagado.
+> **El servidor está funcionando, pero todavía no está comprobado el recorrido completo.** No se ha procesado ningún archivo real y el interruptor de One sigue apagado.
 
 ## Hecho
 
@@ -17,41 +17,45 @@ Procedimiento completo: [ROMAX_CANARIO_CHECKLIST.md](ROMAX_CANARIO_CHECKLIST.md)
 | Función `romax-gmail-attachment-worker` publicada (solo esa) | Aparece activa en el proyecto de producción |
 | Secretos de la función y secreto de Vault `romax_attachment_worker_secret` | Cargados por el propietario; la función acepta la llamada del cron |
 | Cron `romax-gmail-attachments` cada 5 minutos | Responde `200` con `{"skipped":"disabled"}`; el cron `romax-gmail-ai-sync` quedó sin cambios |
-| Instancia EC2 nueva en `us-east-2` (`m7i-flex.large`, 40 GB) | Creada con [aws_launch_instance.sh](../workers/romax-extraction/deploy/aws_launch_instance.sh), que informa el disco cifrado |
+| Instancia EC2 nueva en `us-east-2` (`m7i-flex.large`, 40 GB cifrados) | Creada con `aws_launch_instance.sh` |
+| ClamAV, Podman sin root y los cuatro lectores instalados en el commit `3604bb5` | El instalador y la construcción terminaron sin errores |
+| Configuración de los tres `.env` y contraseñas nuevas para las tres cuentas de servicio | `configure_env.sh`; las tres cuentas desbloqueadas y la clave de firma coincide con la de la base |
+| Cuatro servicios habilitados | `start_services.sh`: 11 controles en `PASS`, incluidos los cuatro lectores y la detección del virus de prueba EICAR |
+| Vuelven solos tras reiniciar | Los cuatro `active` y el worker volvió a reportar a producción |
+| Presupuesto de US$90 al mes (antes de créditos) y alarma de estado de la instancia | `aws_alarms.sh` |
 
-La instancia se creó con una sola entrada (SSH desde la IP del propietario), IMDSv2 obligatorio, sin rol IAM y con protección contra terminación. El script lo pide así a AWS; de esos puntos solo el cifrado y el origen de SSH aparecen en su salida.
+Los scripts están en [`workers/romax-extraction/deploy/`](../workers/romax-extraction/deploy/). Ninguno guarda secretos: `configure_env.sh` los pide al ejecutarse, genera las contraseñas dentro del servidor y solo muestra sus hashes.
 
 ## Falta
 
-1. Entrar por SSH, instalar con `host_setup_podman.sh` y construir los lectores.
-2. Renovar y desbloquear las tres cuentas de servicio.
-3. Completar `scanner.env`, `worker.env` y `box.env` en la instancia.
-4. Preflight, habilitar los cuatro servicios y comprobar que vuelven tras un reinicio.
-5. Crear el presupuesto de AWS y la alarma de estado de la instancia.
-6. El propietario pulsa «Encender» en One.
-7. Prueba real controlada de punta a punta. Recién después puede afirmarse que funciona.
-
-No pulsar «Encender» antes de terminar los pasos 1 a 5.
+1. Confirmar la suscripción por correo de las alarmas (llega de *AWS Notifications*).
+2. El propietario pulsa «Encender» en One.
+3. Prueba real controlada de punta a punta con un adjunto de prueba. Recién después puede afirmarse que funciona.
+4. Comprobar que aparece la señal de vida `mail`, que solo se registra con el interruptor encendido.
+5. Revisión a los 30 días.
 
 ## Decisiones
 
-- **AWS para el piloto**, pagado con los créditos de la cuenta. El costo estimado es de unos US$77 al mes. Se revisa a los 30 días con datos de memoria; los workers no dependen de AWS y pueden moverse a un VPS.
+- **AWS para el piloto**, pagado con los créditos de la cuenta. El costo estimado es de unos US$77 al mes. Se revisa a los 30 días: en reposo la máquina reporta unos 6 GB libres de 8. Los workers no dependen de AWS y pueden moverse a un VPS.
 - **`romax-box` usa `NoNewPrivileges=false`**, aceptado por el propietario para que Podman sin root pueda aislar los lectores.
-- **La máquina del ensayo no se reutiliza:** su disco no está cifrado. Se ordenó detenerla y sigue sin eliminar.
+- **La máquina del ensayo no se reutiliza:** su disco no está cifrado. Está detenida y sigue sin eliminar.
 
 ## Para tener presente
 
+- **SSH:** el grupo de seguridad admite la IP del propietario y el servicio EC2 Instance Connect de AWS. El SSH directo desde la PC del propietario no conectó (tiempo agotado, causa sin identificar); se administra con EC2 Instance Connect desde la consola.
+- En esa terminal del navegador el pegado puede duplicarse. Los scripts lo toleran.
 - La cuenta de AWS solo permite EC2 en `us-east-2`.
 - El plan gratuito termina cuando se agotan los créditos o vence su plazo. Para operar de forma permanente hay que pasar antes a un plan de pago.
-- La instancia no tiene IP fija: cambia al detenerla y arrancarla. Si cambia la IP del propietario, hay que actualizar la regla SSH del security group.
+- La instancia no tiene IP fija: cambia al detenerla y arrancarla (no al reiniciar).
+- Las alarmas avisan de la instancia y del gasto. **Ninguna alerta de los workers llega por correo**; se ven en One o en la base.
 - La Supabase CLI usa una sola sesión por equipo. Antes de publicar funciones hay que entrar con la cuenta dueña del proyecto (`supabase login`).
 
 ## Cómo revertir
 
 | Parte | Cómo |
 |---|---|
-| Lectura | `SELECT romax_extract_private.stop_reading('canario');` |
+| Lectura | Apagar en One, o `SELECT romax_extract_private.stop_reading('canario');` |
 | Cron de adjuntos | `SELECT cron.unschedule('romax-gmail-attachments');` |
 | One | Quitar las dos variables de Vercel y volver al despliegue del commit `814d8dd` |
 | Base de datos | Script en `supabase/rollback/`, solo después de exportar la evidencia |
-| EC2 | Deshabilitar los servicios y detener la instancia. Eliminarla es definitivo y requiere quitar antes la protección |
+| EC2 | `sudo systemctl disable --now romax-work romax-scan romax-box romax-clamd` y detener la instancia. Eliminarla es definitivo y requiere quitar antes la protección |
