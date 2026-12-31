@@ -8,6 +8,7 @@ on:
       - "supabase/migrations/20261230120000_romax_attachment_automation.sql"
       - "supabase/rollback/20261230120000_romax_attachment_automation.sql"
       - "supabase/migrations/20261231120000_romax_scan_attachment_status_sync.sql"
+      - "supabase/rollback/20261231120000_romax_scan_attachment_status_sync.sql"
       - "supabase/qa/romax-scan-status/**"
       - "scripts/qa/romax_scan_status_backfill.sh"
       - "scripts/qa/romax_attachment_rollback.sh"
