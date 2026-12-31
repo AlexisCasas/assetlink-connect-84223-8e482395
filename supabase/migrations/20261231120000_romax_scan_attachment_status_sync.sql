@@ -58,6 +58,62 @@ END $$;
 REVOKE ALL ON FUNCTION romax_scan_private.sync_attachment_status()
   FROM PUBLIC,anon,authenticated,service_role;
 
+
+-- Once the UI state is clean, extraction still accepts the source only when the exact
+-- quarantine attempt has a current clean receipt. This preserves the byte/attempt gate.
+CREATE OR REPLACE FUNCTION romax_extract_private.source(p_org uuid,p_op uuid,p_doc uuid)
+RETURNS jsonb LANGUAGE plpgsql SET search_path='' AS $
+DECLARE
+  d public.romax_opportunity_attachments%ROWTYPE;
+  a romax_docs_private.download_attempts%ROWTYPE;
+BEGIN
+  SELECT * INTO d
+  FROM public.romax_opportunity_attachments
+  WHERE organization_id=p_org AND opportunity_id=p_op AND id=p_doc
+  FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Access denied' USING ERRCODE='42501'; END IF;
+
+  IF d.source_system<>'gmail'
+     OR d.availability_status NOT IN ('quarantined','released_unscanned')
+     OR d.scan_status NOT IN ('pending','clean')
+     OR d.processing_status<>'downloaded'
+     OR d.restriction_code IS NOT NULL
+     OR d.storage_path IS NOT NULL
+     OR d.checksum_sha256 IS NULL
+     OR d.size_bytes IS NULL
+     OR d.size_bytes NOT BETWEEN 1 AND 10485760
+     OR d.mime_type IS NULL
+     OR d.mime_type NOT IN ('application/pdf','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  THEN RAISE EXCEPTION 'Source not eligible' USING ERRCODE='22023'; END IF;
+
+  SELECT * INTO a
+  FROM romax_docs_private.download_attempts
+  WHERE organization_id=p_org AND opportunity_id=p_op AND attachment_id=p_doc
+    AND state='quarantined' AND checksum_sha256=d.checksum_sha256 AND size_bytes=d.size_bytes
+  ORDER BY created_at DESC,id
+  LIMIT 1 FOR SHARE;
+  IF NOT FOUND
+     OR NOT EXISTS(SELECT 1 FROM storage.objects
+                   WHERE bucket_id='romax-request-attachments'
+                     AND name=a.object_path
+                     AND metadata->>'size'=d.size_bytes::text)
+  THEN RAISE EXCEPTION 'Source not available' USING ERRCODE='22023'; END IF;
+
+  IF d.scan_status='clean' AND (
+       NOT EXISTS(SELECT 1 FROM romax_scan_private.receipts r
+                  WHERE r.organization_id=p_org AND r.opportunity_id=p_op AND r.attachment_id=p_doc
+                    AND r.source_attempt_id=a.id AND r.source_hash=d.checksum_sha256
+                    AND r.source_size=d.size_bytes AND r.verdict='clean'
+                    AND r.database_published_at>clock_timestamp()-interval '48 hours')
+       OR EXISTS(SELECT 1 FROM romax_scan_private.receipts r
+                 WHERE r.source_hash=d.checksum_sha256 AND r.verdict='infected')
+  )
+  THEN RAISE EXCEPTION 'Current exact scan receipt required' USING ERRCODE='55000'; END IF;
+
+  RETURN jsonb_build_object('attempt',a.id,'hash',d.checksum_sha256,'size',d.size_bytes,
+                            'mime',d.mime_type,'path',a.object_path);
+END $;
+
 CREATE TRIGGER romax_scan_sync_attachment_status
 AFTER INSERT ON romax_scan_private.receipts
 FOR EACH ROW EXECUTE FUNCTION romax_scan_private.sync_attachment_status();
