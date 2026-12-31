@@ -104,7 +104,8 @@ BEGIN
                   WHERE r.organization_id=p_org AND r.opportunity_id=p_op AND r.attachment_id=p_doc
                     AND r.source_attempt_id=a.id AND r.source_hash=d.checksum_sha256
                     AND r.source_size=d.size_bytes AND r.verdict='clean'
-                    AND r.database_published_at>clock_timestamp()-interval '48 hours')
+                    AND r.database_published_at>clock_timestamp()-interval '48 hours'
+                    AND NOT EXISTS(SELECT 1 FROM romax_scan_private.revocations x WHERE x.receipt_id=r.id))
        OR EXISTS(SELECT 1 FROM romax_scan_private.receipts r
                  WHERE r.source_hash=d.checksum_sha256 AND r.verdict='infected')
   )
@@ -149,6 +150,7 @@ SELECT
         AND r.source_size=a.size_bytes
         AND r.verdict='clean'
         AND r.database_published_at>clock_timestamp()-interval '48 hours'
+                    AND NOT EXISTS(SELECT 1 FROM romax_scan_private.revocations x WHERE x.receipt_id=r.id)
     )
     THEN 'clean'
     ELSE a.scan_status
@@ -176,6 +178,7 @@ SELECT
         AND r.source_size=a.size_bytes
         AND r.verdict='clean'
         AND r.database_published_at>clock_timestamp()-interval '48 hours'
+                    AND NOT EXISTS(SELECT 1 FROM romax_scan_private.revocations x WHERE x.receipt_id=r.id)
     )
     THEN 'quarantined'
     ELSE a.availability_status
@@ -202,6 +205,7 @@ WHERE a.checksum_sha256 IS NOT NULL
            AND r.source_size=a.size_bytes
            AND r.verdict='clean'
            AND r.database_published_at>clock_timestamp()-interval '48 hours'
+                    AND NOT EXISTS(SELECT 1 FROM romax_scan_private.revocations x WHERE x.receipt_id=r.id)
        ));
 
 UPDATE public.romax_opportunity_attachments a
