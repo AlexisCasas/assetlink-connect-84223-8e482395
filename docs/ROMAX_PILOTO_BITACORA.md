@@ -4,7 +4,7 @@ Estado al **2026-12-30**. Este repositorio es público: aquí no se anotan secre
 
 Procedimiento completo: [ROMAX_CANARIO_CHECKLIST.md](ROMAX_CANARIO_CHECKLIST.md). Funcionamiento, costos y salud: [ROMAX_LECTURA_AUTOMATICA.md](ROMAX_LECTURA_AUTOMATICA.md).
 
-> **El servidor está funcionando, pero todavía no está comprobado el recorrido completo.** No se ha procesado ningún archivo real y el interruptor de One sigue apagado.
+> **La lectura está encendida, pero todavía no está comprobado el recorrido completo.** Aún no se ha leído ningún archivo.
 
 ## Hecho
 
@@ -23,16 +23,17 @@ Procedimiento completo: [ROMAX_CANARIO_CHECKLIST.md](ROMAX_CANARIO_CHECKLIST.md)
 | Cuatro servicios habilitados | `start_services.sh`: 11 controles en `PASS`, incluidos los cuatro lectores y la detección del virus de prueba EICAR |
 | Vuelven solos tras reiniciar | Los cuatro `active` y el worker volvió a reportar a producción |
 | Presupuesto de US$90 al mes (antes de créditos) y alarma de estado de la instancia | `aws_alarms.sh` |
+| El propietario pulsó «Encender» en One | El cron responde `200` revisando 10 solicitudes por vuelta y aparece la señal de vida `mail` |
+| No se procesa el histórico | Los adjuntos anteriores figuran como «Anterior a la activación» y no se creó ningún trabajo |
+| Dos solicitudes de prueba sin correo real marcadas como descartadas, con autorización del propietario | Daban fallos en cada vuelta; la siguiente salió con `failed: 0`. No se borró nada |
 
 Los scripts están en [`workers/romax-extraction/deploy/`](../workers/romax-extraction/deploy/). Ninguno guarda secretos: `configure_env.sh` los pide al ejecutarse, genera las contraseñas dentro del servidor y solo muestra sus hashes.
 
 ## Falta
 
 1. Confirmar la suscripción por correo de las alarmas (llega de *AWS Notifications*).
-2. El propietario pulsa «Encender» en One.
-3. Prueba real controlada de punta a punta con un adjunto de prueba. Recién después puede afirmarse que funciona.
-4. Comprobar que aparece la señal de vida `mail`, que solo se registra con el interruptor encendido.
-5. Revisión a los 30 días.
+2. Prueba real controlada de punta a punta con un adjunto de prueba. Recién después puede afirmarse que funciona.
+3. Revisión a los 30 días.
 
 ## Decisiones
 
