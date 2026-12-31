@@ -61,7 +61,8 @@ Propuesta: un host dedicado y pequeño, separado de otros sistemas, con `freshcl
 3. Qué fecha manda si correo y documento difieren (recomendado: siempre decide una persona).
 4. Qué partidas son globales y cuáles se valorizan una por una.
 5. Qué clientes exigen formato propio y en qué archivo se entrega (PDF o Excel).
-6. Si los documentos pueden enviarse a un proveedor de IA (hoy: no).
+6. Si los documentos pueden enviarse a un proveedor de IA (hoy: no). El borrador asistido
+   (`ROMAX_QUOTE_ASSIST.md`) queda cerrado hasta que exista esa decisión.
 
 ## 6. Antes de activar
 

@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - "src/components/provider/**"
+      - "supabase/functions/romax-quote-assist/**"
+      - "supabase/functions/romax-gmail-connection/ai-provider.ts"
+      - "supabase/functions/romax-gmail-ai-shadow/mask.ts"
       - "tests/romax-document-*.test.ts"
       - ".github/workflows/romax-doc-ia-web.yml"
   workflow_dispatch:
@@ -31,5 +34,12 @@ jobs:
           ! grep "error TS" /tmp/tsc.log | grep -v "^src/pages/Index.tsx("
           test "$(grep -c 'error TS' /tmp/tsc.log)" -le 3
       - run: node --experimental-strip-types --test tests/romax-document-*.test.ts
-      - run: npx eslint src/components/provider/romaxDocument*.ts src/components/provider/Document*.tsx src/components/provider/RequestExtraction.tsx src/components/provider/RequestDocuments.tsx
+      - run: npx eslint src/components/provider/romaxDocument*.ts src/components/provider/Document*.tsx src/components/provider/RequestExtraction.tsx src/components/provider/RequestDocuments.tsx src/components/provider/romaxQuoteAssist.ts src/components/provider/QuoteAssistPanel.tsx supabase/functions/romax-quote-assist
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.4.5
+      - name: Assisted quote function, with a fake provider and database
+        run: |
+          deno check --no-config supabase/functions/romax-quote-assist/index.ts supabase/functions/romax-quote-assist/handler.test.ts
+          deno test --no-config supabase/functions/romax-quote-assist/handler.test.ts
       - run: VITE_ROMAX_EXTRACTION_REVIEW_ENABLED=true npm run build

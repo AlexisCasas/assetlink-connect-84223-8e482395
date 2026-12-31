@@ -63,3 +63,7 @@ verify_jwt = true
 # Server to server only: authenticated by its own secret header.
 [functions.romax-gmail-attachment-worker]
 verify_jwt = false
+
+# Assisted quote draft: signed-in users only; reads run with their own session.
+[functions.romax-quote-assist]
+verify_jwt = true
