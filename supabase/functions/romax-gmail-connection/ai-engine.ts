@@ -264,12 +264,15 @@ export async function processJob(job: Job, deps: Deps): Promise<ApplyResult | { 
     if (match === "unique") return send("link", "internal_message", result);
     return send("alert", match === "conflict" ? "conflicting_match" : "internal_sender", result);
   }
-  // An attachment can supply the scope and technical details after the request is safely
-  // registered. Creation still requires the existing independent safeguards: authenticated
-  // sender, an explicit request cue in this message, verified quote_request classification,
-  // complete thread, no conflict/duplicate, and the organization's automation switch.
-  // The attachment worker then quarantines, scans and reads eligible files for this opportunity.
-  // A message with no clear request cannot reach "create" because decide() requires the body cue.
+  // An attachment may supply scope and technical details, but never the request itself: with a
+  // file attached the body has to ask by its own words. A subject line plus "see attached"
+  // would otherwise let a file nobody has read decide what is being requested.
+  const documents = target.documents ?? 0;
+  if ((decision.action === "create" || decision.reason === "automation_disabled") &&
+    documents > 0 && !hasRequestCue(currentText(target))) {
+    return send("alert", "attachment_unread", result);
+  }
+  // Such a message is never discarded on its own either.
   if (decision.action === "exclude" && !target.listUnsubscribe && (documents > 0 || mentionsAttachment(fresh))) {
     return send("alert", "attachment_unread", result);
   }
