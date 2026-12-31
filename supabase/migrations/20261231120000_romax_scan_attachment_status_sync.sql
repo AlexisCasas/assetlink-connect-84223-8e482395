@@ -24,7 +24,23 @@ BEGIN
       OR EXISTS (SELECT 1 FROM romax_scan_private.receipts
                  WHERE source_hash=NEW.source_hash AND verdict='infected')
     THEN 'infected'
-    ELSE 'clean'
+    WHEN NEW.verdict='clean'
+      AND NEW.database_published_at>clock_timestamp()-interval '48 hours'
+      AND NEW.database_published_at<=clock_timestamp()
+      AND NOT EXISTS (SELECT 1 FROM romax_scan_private.revocations
+                      WHERE receipt_id=NEW.id)
+      AND EXISTS (
+        SELECT 1 FROM romax_docs_private.download_attempts da
+        WHERE da.id=NEW.source_attempt_id
+          AND da.organization_id=NEW.organization_id
+          AND da.opportunity_id=NEW.opportunity_id
+          AND da.attachment_id=NEW.attachment_id
+          AND da.state='quarantined'
+          AND da.checksum_sha256=NEW.source_hash
+          AND da.size_bytes=NEW.source_size
+      )
+    THEN 'clean'
+    ELSE d.scan_status
   END;
   -- released_unscanned is constrained to pending scans. Once a clean receipt exists,
   -- return the object to quarantine until the separate extraction/review lifecycle finishes.
