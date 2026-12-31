@@ -26,7 +26,13 @@ BEGIN
     THEN 'infected'
     ELSE 'clean'
   END;
-  next_availability:=CASE WHEN next_scan='infected' THEN 'blocked' ELSE d.availability_status END;
+  -- released_unscanned is constrained to pending scans. Once a clean receipt exists,
+  -- return the object to quarantine until the separate extraction/review lifecycle finishes.
+  next_availability:=CASE
+    WHEN next_scan='infected' THEN 'blocked'
+    WHEN d.availability_status='released_unscanned' THEN 'quarantined'
+    ELSE d.availability_status
+  END;
 
   IF d.scan_status IS DISTINCT FROM next_scan
      OR d.availability_status IS DISTINCT FROM next_availability THEN
