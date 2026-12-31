@@ -89,7 +89,7 @@ systemctl is-enabled romax-clamd romax-box romax-scan romax-work
 - [x] Desplegar solo `romax-gmail-attachment-worker`; no redesplegar `romax-gmail-connection`.
 - [x] Configurar los secretos solo en Supabase: `ROMAX_GMAIL_ATTACHMENT_AUTOMATION_ENABLED=true`, secreto nuevo `ROMAX_GMAIL_ATTACHMENT_WORKER_SECRET` (32+ caracteres), y switches de discovery/quarantine en `true`.
 - [x] Programar solo `romax-gmail-attachments` cada 5 minutos, con timeout de 150 s. Confirmar que el cron existente de sincronización Gmail conserva su configuración.
-- [ ] En One, el propietario ROMAX pulsa «Encender». Desde entonces se procesan adjuntos nuevos elegibles; archivos históricos requieren aprobación individual por huella.
+- [x] En One, el propietario ROMAX pulsa «Encender». Desde entonces se procesan adjuntos nuevos elegibles; archivos históricos requieren aprobación individual por huella.
 
 **6. Alarmas** (hechas con `deploy/aws_alarms.sh`; falta confirmar el correo): crear el presupuesto de AWS y la alarma de estado de la instancia descritos en «Salud y costo» del documento principal.
 

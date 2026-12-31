@@ -4,7 +4,7 @@ Estado al **2026-12-30**. Este repositorio es público: aquí no se anotan secre
 
 Procedimiento completo: [ROMAX_CANARIO_CHECKLIST.md](ROMAX_CANARIO_CHECKLIST.md). Funcionamiento, costos y salud: [ROMAX_LECTURA_AUTOMATICA.md](ROMAX_LECTURA_AUTOMATICA.md).
 
-> **La lectura está encendida, pero todavía no está comprobado el recorrido completo.** Aún no se ha leído ningún archivo.
+> **El recorrido completo se comprobó en producción el 2026-12-30 con un correo de prueba y un PDF inventado.** No se ha probado en producción un archivo infectado, uno no admitido ni la caída de un servicio.
 
 ## Hecho
 
@@ -25,6 +25,8 @@ Procedimiento completo: [ROMAX_CANARIO_CHECKLIST.md](ROMAX_CANARIO_CHECKLIST.md)
 | Presupuesto de US$90 al mes (antes de créditos) y alarma de estado de la instancia | `aws_alarms.sh` |
 | El propietario pulsó «Encender» en One | El cron responde `200` revisando 10 solicitudes por vuelta y aparece la señal de vida `mail` |
 | No se procesa el histórico | Los adjuntos anteriores figuran como «Anterior a la activación» y no se creó ningún trabajo |
+| Prueba real controlada: correo desde una cuenta externa con un PDF inventado | La IA lo dejó como alerta, una persona pulsó «Crear oportunidad», el adjunto se conservó, ClamAV lo dio por limpio y el lector generó 9 propuestas |
+| Propuestas visibles en One | El propietario las vio en la solicitud; no se incorporó ninguna a una cotización |
 | Dos solicitudes de prueba sin correo real marcadas como descartadas, con autorización del propietario | Daban fallos en cada vuelta; la siguiente salió con `failed: 0`. No se borró nada |
 
 Los scripts están en [`workers/romax-extraction/deploy/`](../workers/romax-extraction/deploy/). Ninguno guarda secretos: `configure_env.sh` los pide al ejecutarse, genera las contraseñas dentro del servidor y solo muestra sus hashes.
@@ -32,8 +34,8 @@ Los scripts están en [`workers/romax-extraction/deploy/`](../workers/romax-extr
 ## Falta
 
 1. Confirmar la suscripción por correo de las alarmas (llega de *AWS Notifications*).
-2. Prueba real controlada de punta a punta con un adjunto de prueba. Recién después puede afirmarse que funciona.
-3. Revisión a los 30 días.
+2. Descartar la solicitud creada para la prueba controlada.
+3. Revisión a los 30 días, incluidos los casos de error (antivirus caído, formato no admitido, aislamiento entre organizaciones).
 
 ## Decisiones
 
@@ -43,6 +45,10 @@ Los scripts están en [`workers/romax-extraction/deploy/`](../workers/romax-extr
 
 ## Para tener presente
 
+- Si el mensaje depende de un adjunto («adjunto los términos de referencia»), la solicitud no se crea sola: queda en **Por evaluar** hasta que una persona pulsa «Crear oportunidad». Es un clic por solicitud, no por archivo.
+- Una línea fuera de las secciones conocidas (por ejemplo un título) marca la lectura como «en parte».
+- El detalle de la solicitud no se actualiza solo: hay que recargar la página.
+- «La solicitud de lectura no está activada» se refiere al pedido manual de lectura, apagado a propósito. La lectura automática no lo necesita.
 - **SSH:** el grupo de seguridad admite la IP del propietario y el servicio EC2 Instance Connect de AWS. El SSH directo desde la PC del propietario no conectó (tiempo agotado, causa sin identificar); se administra con EC2 Instance Connect desde la consola.
 - En esa terminal del navegador el pegado puede duplicarse. Los scripts lo toleran.
 - La cuenta de AWS solo permite EC2 en `us-east-2`.
