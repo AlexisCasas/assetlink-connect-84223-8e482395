@@ -116,10 +116,6 @@ export const isAutomaticSender = (from: string) =>
 const ATTACHMENT_CUE =
   /\badjunt|\b(se anexa|anexamos)\b|\b(ver|revisar|segun|en el) (el |la )?(pdf|documento|archivo|excel|plano)|\bterminos de referencia\b|\btdr\b|\bbases del\b/;
 export const mentionsAttachment = (text: string) => ATTACHMENT_CUE.test(fold(text));
-/** There is a file nobody analysed and the message points to it or says too little by itself. */
-export const dependsOnAttachment = (text: string, documents: number) =>
-  documents > 0 && (mentionsAttachment(text) || text.split(/\s+/).filter(Boolean).length < 15);
-
 export function isRecall(m: Pick<SourceMessage, "subject" | "body">): boolean {
   return /^\s*(recall|recuperar|recuperacion)\s*:/.test(fold(m.subject)) ||
     /(quiere|desea) recuperar el mensaje|would like to recall the message|message recall/.test(fold(m.subject + "\n" + m.body));
@@ -268,12 +264,15 @@ export async function processJob(job: Job, deps: Deps): Promise<ApplyResult | { 
     if (match === "unique") return send("link", "internal_message", result);
     return send("alert", match === "conflict" ? "conflicting_match" : "internal_sender", result);
   }
+  // An attachment may supply scope and technical details, but never the request itself: with a
+  // file attached the body has to ask by its own words. A subject line plus "see attached"
+  // would otherwise let a file nobody has read decide what is being requested.
   const documents = target.documents ?? 0;
-  const body = currentText(target);
-  // A request that needs an unread file is for a person, and such a message is never discarded on its own.
-  if (decision.action === "create" || decision.reason === "automation_disabled") {
-    if (dependsOnAttachment(body, documents)) return send("alert", "attachment_unread", result);
+  if ((decision.action === "create" || decision.reason === "automation_disabled") &&
+    documents > 0 && !hasRequestCue(currentText(target))) {
+    return send("alert", "attachment_unread", result);
   }
+  // Such a message is never discarded on its own either.
   if (decision.action === "exclude" && !target.listUnsubscribe && (documents > 0 || mentionsAttachment(fresh))) {
     return send("alert", "attachment_unread", result);
   }

@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
-SELECT plan(62);
+SELECT plan(66);
 
 -- Two providers. Only the first is made eligible. Synthetic rows only.
 INSERT INTO auth.users(id,email) VALUES
@@ -173,6 +173,29 @@ SELECT ok(NOT (SELECT enabled FROM romax_extract_private.reading_switch WHERE or
 SET LOCAL ROLE authenticated;
 SELECT lives_ok($$SELECT public.romax_automation_set('a0700000-0000-4000-8000-000000000001',true)$$,'the owner turns it on again');
 RESET ROLE;
+
+-- A request the mail engine creates on its own (no person, no client) is picked up as any other.
+-- Same row the engine writes; inserted directly so this still runs where that engine is not installed.
+INSERT INTO public.romax_gmail_connections(organization_id,status,mailbox_email,refresh_ciphertext,connected_by,connected_at)
+VALUES('a0700000-0000-4000-8000-000000000001','connected','auto@qa.invalid','synthetic','a0700000-0000-4000-8000-000000000002','2026-01-01T00:00:00Z');
+INSERT INTO public.romax_opportunities(id,organization_id,source_system,source_thread_id,source_message_id,subject,sender_email,received_at,
+  classification,classification_reason,status,match_status,created_by)
+VALUES('a0700000-0000-4000-8000-000000000034','a0700000-0000-4000-8000-000000000001','gmail','thread-ai','message-ai','Synthetic AI request',
+  'buyer@qa.invalid',now(),'quote_request','gmail_ai:verified_new_request','new','unmatched',null);
+CREATE TEMP TABLE qa_targets AS SELECT public.romax_automation_mail_targets('a0700000-0000-4000-8000-000000000001',20) t;
+SELECT ok((SELECT t->'opportunities' FROM qa_targets) @> '[{"id":"a0700000-0000-4000-8000-000000000034","thread":"thread-ai"}]'::jsonb,
+ 'the attachment worker is told to read its thread');
+SELECT is((public.romax_register_gmail_attachment_metadata('a0700000-0000-4000-8000-000000000001','a0700000-0000-4000-8000-000000000034',
+ (SELECT (t->>'actor')::uuid FROM qa_targets),'2026-01-01T00:00:00Z','thread-ai',
+ jsonb_build_array(jsonb_build_object('message_id','message-ai','locator','attachment-ai','locator_kind','attachment_id',
+  'filename','synthetic.xlsx','mime_type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','size_bytes',1024,
+  'received_at',to_char((now()+interval '3 minutes') AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),'direction','incoming')))->>'registered')::int,
+ 1,'its attachment can be registered');
+CREATE TEMP TABLE qa_downloads AS SELECT romax_automation_private.download_candidates('a0700000-0000-4000-8000-000000000001','a0700000-0000-4000-8000-000000000034') ids;
+SELECT is((SELECT jsonb_array_length(ids) FROM qa_downloads),1,'the attachment is selected for quarantine');
+SELECT is((SELECT jsonb_array_length(public.romax_claim_attachment_downloads('a0700000-0000-4000-8000-000000000001',
+ 'a0700000-0000-4000-8000-000000000034',(SELECT (t->>'actor')::uuid FROM qa_targets),'2026-01-01T00:00:00Z',
+ (SELECT array_agg(x::uuid) FROM qa_downloads, jsonb_array_elements_text(ids) x))->'claims')),1,'and the download is reserved');
 
 -- Stop everything.
 DELETE FROM romax_automation_private.policies WHERE organization_id='a0700000-0000-4000-8000-000000000011';
