@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
-SELECT plan(26);
+SELECT plan(30);
 DELETE FROM romax_extract_private.document_gate; -- these cases predate the one-document gate
 INSERT INTO auth.users(id,email) VALUES ('e5ca0000-0000-4000-8000-000000000002','scan-owner@qa.invalid');
 INSERT INTO public.organizations(id,name,organization_type,status) VALUES ('e5ca0000-0000-4000-8000-000000000001','Synthetic scan','provider_company','active');
@@ -57,6 +57,9 @@ SELECT throws_ok($q$SELECT public.romax_scan_record('e5ca0000-0000-4000-8000-000
 RESET ROLE;
 SET LOCAL ROLE romax_scanner;
 SELECT public.romax_scan_record('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000004','e5ca0000-0000-4000-8000-000000000011',encode(sha256(convert_to('synthetic file B','UTF8')),'hex'),1024,'clean','1.4.0','100',now());
+SELECT is((SELECT scan_status FROM public.romax_opportunity_attachments WHERE id='e5ca0000-0000-4000-8000-000000000011'),'clean','clean receipt updates attachment metadata');
+SELECT is((SELECT availability_status FROM public.romax_opportunity_attachments WHERE id='e5ca0000-0000-4000-8000-000000000011'),'quarantined','clean receipt keeps the object quarantined');
+
 RESET ROLE;
 SET LOCAL ROLE service_role;
 SELECT throws_ok($q$SELECT public.romax_extract_claim('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_scan WHERE name='a'))$q$,'55000',NULL,'receipt of another file does not count');
@@ -84,6 +87,9 @@ INSERT INTO qa_scan VALUES('lb',public.romax_extract_claim('e5ca0000-0000-4000-8
 RESET ROLE;
 SET LOCAL ROLE romax_scanner;
 SELECT public.romax_scan_record('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000004','e5ca0000-0000-4000-8000-000000000011',encode(sha256(convert_to('synthetic file B','UTF8')),'hex'),1024,'infected','1.4.0','101',now());
+SELECT is((SELECT scan_status FROM public.romax_opportunity_attachments WHERE id='e5ca0000-0000-4000-8000-000000000011'),'infected','infected receipt updates attachment metadata');
+SELECT is((SELECT availability_status FROM public.romax_opportunity_attachments WHERE id='e5ca0000-0000-4000-8000-000000000011'),'blocked','infected receipt blocks the attachment');
+
 RESET ROLE;
 SET LOCAL ROLE service_role;
 SELECT throws_ok($q$SELECT public.romax_extract_finish('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_scan WHERE name='b'),(SELECT (v->>'lease')::uuid FROM qa_scan WHERE name='lb'),encode(sha256(convert_to('synthetic file B','UTF8')),'hex'),'succeeded',NULL,'[{"location":{"page":1,"block":1},"excerpt":"Synthetic requirement"}]'::jsonb,'[]'::jsonb)$q$,'55000',NULL,'detection after claim blocks publication');
