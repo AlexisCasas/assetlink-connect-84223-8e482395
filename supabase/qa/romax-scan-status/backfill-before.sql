@@ -20,7 +20,11 @@ VALUES
 
 INSERT INTO romax_docs_private.download_attempts(
  id,organization_id,opportunity_id,attachment_id,actor_id,connection_at,lease_until,object_path,state,checksum_sha256,size_bytes,finished_at)
-SELECT ('e5ca0000-0000-4000-8000-00000000102'||right(a.id::text,2))::uuid,
+SELECT CASE a.id
+  WHEN 'e5ca0000-0000-4000-8000-000000001010'::uuid THEN 'e5ca0000-0000-4000-8000-000000001020'::uuid
+  WHEN 'e5ca0000-0000-4000-8000-000000001011'::uuid THEN 'e5ca0000-0000-4000-8000-000000001021'::uuid
+  WHEN 'e5ca0000-0000-4000-8000-000000001012'::uuid THEN 'e5ca0000-0000-4000-8000-000000001022'::uuid
+  ELSE 'e5ca0000-0000-4000-8000-000000001023'::uuid END,
  a.organization_id,a.opportunity_id,a.id,'e5ca0000-0000-4000-8000-000000001002',now(),now()+interval '180 seconds',
  'quarantine/'||a.organization_id||'/'||a.opportunity_id||'/'||a.id||'/backfill','quarantined',a.checksum_sha256,a.size_bytes,now()
 FROM public.romax_opportunity_attachments a
@@ -28,7 +32,11 @@ WHERE a.organization_id='e5ca0000-0000-4000-8000-000000001001';
 
 INSERT INTO romax_scan_private.receipts(
  id,organization_id,opportunity_id,attachment_id,source_attempt_id,source_hash,source_size,verdict,engine_version,database_version,database_published_at)
-SELECT ('e5ca0000-0000-4000-8000-00000000103'||right(a.id::text,2))::uuid,
+SELECT CASE a.id
+  WHEN 'e5ca0000-0000-4000-8000-000000001010'::uuid THEN 'e5ca0000-0000-4000-8000-000000001030'::uuid
+  WHEN 'e5ca0000-0000-4000-8000-000000001011'::uuid THEN 'e5ca0000-0000-4000-8000-000000001031'::uuid
+  WHEN 'e5ca0000-0000-4000-8000-000000001012'::uuid THEN 'e5ca0000-0000-4000-8000-000000001032'::uuid
+  ELSE 'e5ca0000-0000-4000-8000-000000001033'::uuid END,
  a.organization_id,a.opportunity_id,a.id,da.id,a.checksum_sha256,a.size_bytes,
  CASE WHEN a.id='e5ca0000-0000-4000-8000-000000001011' THEN 'infected' ELSE 'clean' END,
  '1.5.5',CASE WHEN a.id='e5ca0000-0000-4000-8000-000000001010' THEN '91'
