@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap;
-SELECT plan(30);
+SELECT plan(31);
 DELETE FROM romax_extract_private.document_gate; -- these cases predate the one-document gate
 INSERT INTO auth.users(id,email) VALUES ('e5ca0000-0000-4000-8000-000000000002','scan-owner@qa.invalid');
 INSERT INTO public.organizations(id,name,organization_type,status) VALUES ('e5ca0000-0000-4000-8000-000000000001','Synthetic scan','provider_company','active');
@@ -98,7 +98,7 @@ SELECT throws_ok($q$SELECT public.romax_extract_finish('e5ca0000-0000-4000-8000-
 RESET ROLE;
 SELECT is((SELECT count(*) FROM romax_extract_private.runs WHERE job_id=(SELECT (v->>'job_id')::uuid FROM qa_scan WHERE name='b')),0::bigint,'blocked publication stores nothing');
 SET LOCAL ROLE romax_scanner;
-SELECT public.romax_scan_record('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000004','e5ca0000-0000-4000-8000-000000000011',encode(sha256(convert_to('synthetic file B','UTF8')),'hex'),1024,'clean','1.4.0','102',now());
+SELECT throws_ok($q$SELECT public.romax_scan_record('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000004','e5ca0000-0000-4000-8000-000000000011',encode(sha256(convert_to('synthetic file B','UTF8')),'hex'),1024,'clean','1.4.0','102',now())$q$,'55000',NULL,'an infected object cannot be re-certified as clean');
 RESET ROLE;
 SET LOCAL ROLE service_role;
 SELECT public.romax_extract_finish('e5ca0000-0000-4000-8000-000000000001','e5ca0000-0000-4000-8000-000000000004',(SELECT (v->>'job_id')::uuid FROM qa_scan WHERE name='b'),(SELECT (v->>'lease')::uuid FROM qa_scan WHERE name='lb'),encode(sha256(convert_to('synthetic file B','UTF8')),'hex'),'retry','timeout','[]'::jsonb,'[]'::jsonb);
