@@ -117,3 +117,111 @@ END $;
 CREATE TRIGGER romax_scan_sync_attachment_status
 AFTER INSERT ON romax_scan_private.receipts
 FOR EACH ROW EXECUTE FUNCTION romax_scan_private.sync_attachment_status();
+
+-- Reconcile receipts written before this migration so existing clean/infected files
+-- receive the same safe, user-visible state as future receipts.
+CREATE TEMP TABLE romax_scan_status_backfill ON COMMIT DROP AS
+SELECT
+  a.organization_id,
+  a.opportunity_id,
+  a.id AS attachment_id,
+  a.availability_status AS old_availability,
+  a.scan_status AS old_scan,
+  CASE
+    WHEN EXISTS (SELECT 1 FROM romax_scan_private.receipts r
+                 WHERE r.source_hash=a.checksum_sha256 AND r.verdict='infected')
+    THEN 'infected'
+    WHEN EXISTS (
+      SELECT 1
+      FROM romax_scan_private.receipts r
+      JOIN romax_docs_private.download_attempts da
+        ON da.id=r.source_attempt_id
+       AND da.organization_id=a.organization_id
+       AND da.opportunity_id=a.opportunity_id
+       AND da.attachment_id=a.id
+       AND da.state='quarantined'
+       AND da.checksum_sha256=a.checksum_sha256
+       AND da.size_bytes=a.size_bytes
+      WHERE r.organization_id=a.organization_id
+        AND r.opportunity_id=a.opportunity_id
+        AND r.attachment_id=a.id
+        AND r.source_hash=a.checksum_sha256
+        AND r.source_size=a.size_bytes
+        AND r.verdict='clean'
+        AND r.database_published_at>clock_timestamp()-interval '48 hours'
+    )
+    THEN 'clean'
+    ELSE a.scan_status
+  END AS new_scan,
+  CASE
+    WHEN EXISTS (SELECT 1 FROM romax_scan_private.receipts r
+                 WHERE r.source_hash=a.checksum_sha256 AND r.verdict='infected')
+    THEN 'blocked'
+    WHEN a.availability_status='released_unscanned'
+     AND EXISTS (
+      SELECT 1
+      FROM romax_scan_private.receipts r
+      JOIN romax_docs_private.download_attempts da
+        ON da.id=r.source_attempt_id
+       AND da.organization_id=a.organization_id
+       AND da.opportunity_id=a.opportunity_id
+       AND da.attachment_id=a.id
+       AND da.state='quarantined'
+       AND da.checksum_sha256=a.checksum_sha256
+       AND da.size_bytes=a.size_bytes
+      WHERE r.organization_id=a.organization_id
+        AND r.opportunity_id=a.opportunity_id
+        AND r.attachment_id=a.id
+        AND r.source_hash=a.checksum_sha256
+        AND r.source_size=a.size_bytes
+        AND r.verdict='clean'
+        AND r.database_published_at>clock_timestamp()-interval '48 hours'
+    )
+    THEN 'quarantined'
+    ELSE a.availability_status
+  END AS new_availability
+FROM public.romax_opportunity_attachments a
+WHERE a.checksum_sha256 IS NOT NULL
+  AND (EXISTS (SELECT 1 FROM romax_scan_private.receipts r
+               WHERE r.source_hash=a.checksum_sha256 AND r.verdict='infected')
+       OR EXISTS (
+         SELECT 1
+         FROM romax_scan_private.receipts r
+         JOIN romax_docs_private.download_attempts da
+           ON da.id=r.source_attempt_id
+          AND da.organization_id=a.organization_id
+          AND da.opportunity_id=a.opportunity_id
+          AND da.attachment_id=a.id
+          AND da.state='quarantined'
+          AND da.checksum_sha256=a.checksum_sha256
+          AND da.size_bytes=a.size_bytes
+         WHERE r.organization_id=a.organization_id
+           AND r.opportunity_id=a.opportunity_id
+           AND r.attachment_id=a.id
+           AND r.source_hash=a.checksum_sha256
+           AND r.source_size=a.size_bytes
+           AND r.verdict='clean'
+           AND r.database_published_at>clock_timestamp()-interval '48 hours'
+       ));
+
+UPDATE public.romax_opportunity_attachments a
+SET scan_status=b.new_scan,
+    availability_status=b.new_availability,
+    updated_at=clock_timestamp()
+FROM romax_scan_status_backfill b
+WHERE a.organization_id=b.organization_id
+  AND a.opportunity_id=b.opportunity_id
+  AND a.id=b.attachment_id
+  AND (a.scan_status IS DISTINCT FROM b.new_scan
+       OR a.availability_status IS DISTINCT FROM b.new_availability);
+
+INSERT INTO romax_docs_private.attachment_events(
+  organization_id,opportunity_id,attachment_id,actor_id,operation,previous_state,next_state,reason_code
+)
+SELECT b.organization_id,b.opportunity_id,b.attachment_id,NULL,'state_changed',
+       format('availability=%s;scan=%s',b.old_availability,b.old_scan),
+       format('availability=%s;scan=%s',b.new_availability,b.new_scan),
+       CASE WHEN b.new_scan='infected' THEN 'antivirus_infected' ELSE 'antivirus_clean' END
+FROM romax_scan_status_backfill b
+WHERE b.old_scan IS DISTINCT FROM b.new_scan
+   OR b.old_availability IS DISTINCT FROM b.new_availability;
