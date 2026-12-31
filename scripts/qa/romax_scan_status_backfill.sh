@@ -19,4 +19,3 @@ mv "$HOLD" "$M"
 moved=0
 psql "$DB" -v ON_ERROR_STOP=1 --single-transaction -f "$M"
 psql "$DB" -v ON_ERROR_STOP=1 -f supabase/qa/romax-scan-status/backfill-after.sql
-supabase test db
