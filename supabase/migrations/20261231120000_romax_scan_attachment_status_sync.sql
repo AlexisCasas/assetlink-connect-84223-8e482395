@@ -62,7 +62,7 @@ REVOKE ALL ON FUNCTION romax_scan_private.sync_attachment_status()
 -- Once the UI state is clean, extraction still accepts the source only when the exact
 -- quarantine attempt has a current clean receipt. This preserves the byte/attempt gate.
 CREATE OR REPLACE FUNCTION romax_extract_private.source(p_org uuid,p_op uuid,p_doc uuid)
-RETURNS jsonb LANGUAGE plpgsql SET search_path='' AS $
+RETURNS jsonb LANGUAGE plpgsql SET search_path='' AS $source_fn$
 DECLARE
   d public.romax_opportunity_attachments%ROWTYPE;
   a romax_docs_private.download_attempts%ROWTYPE;
@@ -112,7 +112,7 @@ BEGIN
 
   RETURN jsonb_build_object('attempt',a.id,'hash',d.checksum_sha256,'size',d.size_bytes,
                             'mime',d.mime_type,'path',a.object_path);
-END $;
+END $source_fn$;
 
 CREATE TRIGGER romax_scan_sync_attachment_status
 AFTER INSERT ON romax_scan_private.receipts
