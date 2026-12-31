@@ -25,11 +25,13 @@ Se crea la solicitud solo si se cumple todo. Si algo falla, el correo va a **Por
 | Remitente autenticado (SPF, DKIM o DMARC) y no interno | motor |
 | Hilo completo y enmascarado; si el enmascarado falla, no se envía nada | motor |
 | Sin solicitud existente por hilo o referencia, sin posible duplicado | motor y base de datos |
-| Sin ambigüedad, fechas contradictorias ni adjunto del que dependa | motor |
+| Sin ambigüedad ni fechas contradictorias; un adjunto puede aportar alcance si el mensaje contiene por sí mismo una solicitud clara | motor |
 | Presupuesto de IA disponible | proveedor |
 | `auto_actions_enabled` encendido | motor y base de datos |
 
 No hay umbral numérico de confianza: el porcentaje del modelo no decide.
+
+Cuando el mensaje pide explícitamente una cotización y el adjunto aporta sus especificaciones, One puede crear la oportunidad sin esperar un clic. La creación no aprueba ni cotiza nada. Después, el worker de adjuntos registra el archivo en cuarentena, lo escanea y, si el tipo está admitido y el escaneo es limpio, genera propuestas para revisión. Si el correo no expresa una solicitud clara, el remitente no está autenticado, el hilo está incompleto, hay fechas contradictorias o aparece una posible duplicidad, queda en **Por evaluar**.
 
 Decisión confirmada el 14/12: los envíos de plataformas o listas pueden crear solicitud si cumplen
 todo lo anterior; con dudas de autenticidad o intención van a una persona. La
@@ -51,7 +53,7 @@ para la regla fija del remitente. No entrena a Gemini.
 | --- | --- |
 | Q01 pedido explícito | `ai-engine.test.ts` Q01; `gmail-v2/corrections.sql` |
 | Q02 ambiguo | `ai-engine.test.ts` Q02 |
-| Q03 depende de adjunto | `ai-engine.test.ts` Q03, Q03b, Q03c, Q03d |
+| Q03 solicitud clara con adjunto | `ai-engine.test.ts` Q03, Q03b, Q03c, Q03d |
 | Q04 publicidad | `ai-engine.test.ts` Q04 |
 | Q05 respuesta a solicitud existente | `ai-engine.test.ts` Q05, Q05b; `gmail-v2/conversations.sql` |
 | Q06 ya procesado | `gmail-ia-01c/test.sql` (repetición sin duplicado) |
@@ -130,4 +132,4 @@ autorice el flag.
 - Un correo que falla cinco veces queda en "Error de procesamiento" y esta interfaz no ofrece un
   botón para reintentarlo.
 - El historial de conversación solo existe para correos procesados después de la migración.
-- Un adjunto no se lee: esos casos dependen de una persona.
+- El clasificador de Gmail no lee archivos. Una solicitud clara puede crear la oportunidad antes de procesarlos; el worker de adjuntos realiza después la cuarentena, el escaneo y la lectura aislada. Un formato no admitido o un fallo de seguridad se queda en estado de revisión/error y no produce propuestas utilizables.
