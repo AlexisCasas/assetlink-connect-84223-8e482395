@@ -72,6 +72,7 @@ BEGIN
   WHERE organization_id=p_org AND opportunity_id=p_op AND id=p_doc
   FOR SHARE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Access denied' USING ERRCODE='42501'; END IF;
+  IF d.scan_status='infected' THEN RAISE EXCEPTION 'Source blocked by antivirus' USING ERRCODE='55000'; END IF;
 
   IF d.source_system<>'gmail'
      OR d.availability_status NOT IN ('quarantined','released_unscanned')
@@ -83,7 +84,7 @@ BEGIN
      OR d.size_bytes IS NULL
      OR d.size_bytes NOT BETWEEN 1 AND 10485760
      OR d.mime_type IS NULL
-     OR d.mime_type NOT IN ('application/pdf','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+     OR d.mime_type NOT IN ('application/pdf','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.wordprocessingml.document','text/plain')
   THEN RAISE EXCEPTION 'Source not eligible' USING ERRCODE='22023'; END IF;
 
   SELECT * INTO a
