@@ -22,7 +22,7 @@ Procedimiento completo: [ROMAX_CANARIO_CHECKLIST.md](ROMAX_CANARIO_CHECKLIST.md)
 | Configuración de los tres `.env` y contraseñas nuevas para las tres cuentas de servicio | `configure_env.sh`; las tres cuentas desbloqueadas y la clave de firma coincide con la de la base |
 | Cuatro servicios habilitados | `start_services.sh`: 11 controles en `PASS`, incluidos los cuatro lectores y la detección del virus de prueba EICAR |
 | Vuelven solos tras reiniciar | Los cuatro `active` y el worker volvió a reportar a producción |
-| Presupuesto de US$90 al mes (antes de créditos) y alarma de estado de la instancia | `aws_alarms.sh` |
+| Presupuesto de US$90 al mes (antes de créditos) y alarma de estado de la instancia | `aws_alarms.sh`; el propietario confirmó la suscripción por correo |
 | El propietario pulsó «Encender» en One | El cron responde `200` revisando 10 solicitudes por vuelta y aparece la señal de vida `mail` |
 | No se procesa el histórico | Los adjuntos anteriores figuran como «Anterior a la activación» y no se creó ningún trabajo |
 | Prueba real controlada: correo desde una cuenta externa con un PDF inventado | La IA lo dejó como alerta, una persona pulsó «Crear oportunidad», el adjunto se conservó, ClamAV lo dio por limpio y el lector generó 9 propuestas |
@@ -34,8 +34,7 @@ Los scripts están en [`workers/romax-extraction/deploy/`](../workers/romax-extr
 
 ## Falta
 
-1. Confirmar la suscripción por correo de las alarmas (llega de *AWS Notifications*).
-2. Revisión a los 30 días, incluidos los casos de error (antivirus caído, formato no admitido, aislamiento entre organizaciones).
+1. Revisión a los 30 días, incluidos los casos de error (antivirus caído, formato no admitido, aislamiento entre organizaciones).
 
 ## Decisiones
 

@@ -91,7 +91,7 @@ systemctl is-enabled romax-clamd romax-box romax-scan romax-work
 - [x] Programar solo `romax-gmail-attachments` cada 5 minutos, con timeout de 150 s. Confirmar que el cron existente de sincronización Gmail conserva su configuración.
 - [x] En One, el propietario ROMAX pulsa «Encender». Desde entonces se procesan adjuntos nuevos elegibles; archivos históricos requieren aprobación individual por huella.
 
-**6. Alarmas** (hechas con `deploy/aws_alarms.sh`; falta confirmar el correo): crear el presupuesto de AWS y la alarma de estado de la instancia descritos en «Salud y costo» del documento principal.
+**6. Alarmas** (hechas con `deploy/aws_alarms.sh`; correo confirmado): crear el presupuesto de AWS y la alarma de estado de la instancia descritos en «Salud y costo» del documento principal.
 
 **Para actualizar o revertir el código en la EC2:** `git checkout <commit>` en el clon, detener los cuatro servicios, repetir `host_setup_podman.sh` (conserva los `.env`), reconstruir los lectores si cambiaron (copiando los IDs nuevos a `box.env`) y volver a arrancar.
 
